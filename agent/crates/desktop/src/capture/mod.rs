@@ -31,7 +31,7 @@ use serde::Serialize;
 pub const BYTES_PER_PIXEL: usize = 4;
 
 /// A rectangle in pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,

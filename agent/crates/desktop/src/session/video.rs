@@ -2,8 +2,9 @@
 //! tiles and packed into tile batches (SPEC-DESKTOP 4.2). The session
 //! decides when to capture; this decides what goes out.
 
+use super::viewport::Picture;
 use super::{text, Outgoing};
-use crate::capture::{view_id, Capturer, Damage, Frame, View};
+use crate::capture::{view_id, Capturer, Damage, Frame, Rect, View};
 use crate::control::{AgentMessage, Codec};
 use crate::encode::{scale, tiles::TileEncoder};
 use crate::frame::{self, FrameInfo};
@@ -16,6 +17,7 @@ pub(super) struct StreamKey {
     pub width: u32,
     pub height: u32,
     pub scale: f64,
+    pub crop: Option<Rect>,
 }
 
 impl StreamKey {
@@ -40,6 +42,7 @@ pub(super) struct Video {
     /// The downscaled frame, when the scale is below 1.
     scaled: Frame,
     stream: Option<StreamKey>,
+    cursor_stream: Option<StreamKey>,
     seq: u32,
     figures: Figures,
 }
@@ -66,14 +69,15 @@ impl Video {
             encoder: TileEncoder::new(),
             scaled: Frame::new(0, 0),
             stream: None,
+            cursor_stream: None,
             seq: 0,
             figures: Figures::default(),
         }
     }
 
-    /// The stream as last announced, once a frame has gone out.
-    pub fn stream(&self) -> Option<StreamKey> {
-        self.stream
+    /// The cursor uses the overview geometry even when only a crop is sent.
+    pub fn cursor_stream(&self) -> Option<StreamKey> {
+        self.cursor_stream
     }
 
     /// The seq of the last frame (0 before the first).
@@ -100,15 +104,15 @@ impl Video {
     pub fn restart(&mut self) {
         self.encoder.reset();
         self.stream = None;
+        self.cursor_stream = None;
     }
 
-    /// Captures and encodes one frame at the factor `factor` gives for the
-    /// captured size, and JPEG `quality`. Returns the frame sent, or `None`
-    /// when nothing changed.
+    /// Captures and encodes the overview or visible region at JPEG `quality`.
+    /// Returns `None` when nothing changed.
     pub fn produce(
         &mut self,
         capturer: &mut dyn Capturer,
-        factor: &dyn Fn(u32, u32) -> f64,
+        picture: Picture,
         keyframe: bool,
         quality: u8,
         pts: u64,
@@ -120,36 +124,62 @@ impl Video {
         self.figures.capture_time += captured.elapsed();
         let encoding = Instant::now();
         let source = capturer.frame();
-        let factor = factor(source.width, source.height);
-        let (width, height) = scale::scaled_size(source.width, source.height, factor);
-        let scaled = (width, height) != (source.width, source.height);
+        let fit = picture.factor(source.width, source.height);
+        let (full_width, full_height) = scale::scaled_size(source.width, source.height, fit);
+        let crop = picture.detail(source.width, source.height, fit);
+        let region = crop.as_ref().map_or_else(
+            || Rect::new(0, 0, source.width, source.height),
+            |crop| crop.source,
+        );
+        let factor = crop.as_ref().map_or(fit, |crop| crop.factor);
+        let (width, height) = scale::scaled_size(region.width, region.height, factor);
+        let resampled = crop.is_some() || (width, height) != (source.width, source.height);
+        let view = capturer.view();
         let key = StreamKey {
-            view: capturer.view(),
+            view,
             width,
             height,
-            scale: if scaled { factor } else { 1.0 },
+            scale: if (width, height) == (region.width, region.height) {
+                1.0
+            } else {
+                factor
+            },
+            crop: crop.as_ref().map(|crop| crop.region),
         };
         let new_stream = self.stream != Some(key);
-        let damage = if scaled {
-            if (self.scaled.width, self.scaled.height) != (width, height) {
-                self.scaled = Frame::new(width, height);
-            }
-            // A new stream (another scale, display or size) starts from a
-            // scaled frame that is empty or stale, so it is drawn in full
-            // even when the capture saw no change: a still KMS screen reports
-            // none, which sent a black keyframe at every scale below 100%.
-            if new_stream || damage != Damage::None {
-                scale::downscale(source, &mut self.scaled);
-            }
-            if new_stream {
-                Damage::Unknown
+        let damage = if let (true, Damage::Rects(rects)) = (crop.is_some(), &damage) {
+            let visible: Vec<_> = rects
+                .iter()
+                .filter_map(|rect| {
+                    rect.intersect(&region)
+                        .map(|rect| rect.offset(region.x, region.y))
+                })
+                .collect();
+            if visible.is_empty() {
+                Damage::None
             } else {
-                scale::scale_damage(&damage, (source.width, source.height), (width, height))
+                Damage::Rects(visible)
             }
         } else {
             damage
         };
-        let frame = if scaled { &self.scaled } else { source };
+        let damage = if resampled {
+            if (self.scaled.width, self.scaled.height) != (width, height) {
+                self.scaled = Frame::new(width, height);
+            }
+            // A new region still needs pixels when the remote screen is idle.
+            if new_stream || damage != Damage::None {
+                scale::sample_region(source, region, &mut self.scaled);
+            }
+            if new_stream {
+                Damage::Unknown
+            } else {
+                scale::scale_damage(&damage, (region.width, region.height), (width, height))
+            }
+        } else {
+            damage
+        };
+        let frame = if resampled { &self.scaled } else { source };
 
         let size_changed = self
             .stream
@@ -170,8 +200,15 @@ impl Video {
                 width,
                 height,
                 scale: key.scale,
+                crop: key.crop,
             }));
             self.stream = Some(key);
+            self.cursor_stream = Some(StreamKey {
+                width: full_width,
+                height: full_height,
+                crop: None,
+                ..key
+            });
         }
 
         self.seq = match self.seq.wrapping_add(1) {

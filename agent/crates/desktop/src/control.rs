@@ -105,6 +105,13 @@ pub enum ClientMessage {
     Hello {
         codecs: Vec<Codec>,
         viewport: Viewport,
+        #[serde(default)]
+        viewport_crop: bool,
+    },
+    ViewportCrop {
+        generation: u32,
+        region: Option<crate::capture::Rect>,
+        zoom: f64,
     },
     Keyframe,
     AskApproval,
@@ -161,8 +168,9 @@ pub enum ClientMessage {
     Disconnect,
 }
 
-const KNOWN_TYPES: [&str; 17] = [
+const KNOWN_TYPES: [&str; 18] = [
     "hello",
+    "viewport-crop",
     "keyframe",
     "ask-approval",
     "ack",
@@ -299,6 +307,8 @@ pub enum AgentMessage {
         /// Whether `select-display` with `all` works now. Older agents
         /// leave it out, so the browser never offers it to them.
         all_screens: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        viewport_generation: Option<u32>,
     },
     Stream {
         display: String,
@@ -306,6 +316,8 @@ pub enum AgentMessage {
         width: u32,
         height: u32,
         scale: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        crop: Option<crate::capture::Rect>,
     },
     /// What the screen at the machine shows; sent after `hello` and
     /// whenever it changes.
@@ -535,6 +547,7 @@ mod tests {
             AgentMessage::Displays {
                 list: Vec::new(),
                 current: "all".into(),
+                viewport_generation: None,
                 all_screens: true
             }
             .to_json(),

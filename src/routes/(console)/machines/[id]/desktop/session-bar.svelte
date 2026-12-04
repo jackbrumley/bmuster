@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { IconArrowsMaximize, IconWindowMaximize } from '@tabler/icons-svelte-runes';
-	import ChipGroup from '#lib/ui/chip-group.svelte';
 	import type { SessionChrome } from './session-chrome.svelte.ts';
 	import SessionTools from './session-tools.svelte';
 	import ToolButton from './tool-button.svelte';
@@ -23,18 +22,6 @@
 </script>
 
 <div class="bar">
-	{#if chrome.has('display')}
-		<ChipGroup
-			label="Display"
-			options={chrome.displays}
-			bind:value={
-				() => chrome.display,
-				(value: string | null) => {
-					if (value !== null) chrome.selectDisplay(value);
-				}
-			}
-		/>
-	{/if}
 	<div class="tools">
 		<SessionTools {chrome} look="bar" after={() => undefined}>
 			{#snippet frame()}

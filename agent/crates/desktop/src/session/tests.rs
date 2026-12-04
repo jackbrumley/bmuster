@@ -843,3 +843,124 @@ fn c29_sharing_needs_control_and_a_failed_sync_is_quiet() {
     );
     assert!(h.session.ended.is_none());
 }
+
+#[test]
+fn viewport_crop_preserves_source_detail() {
+    let mut h = harness(Mode::Watch);
+    let generation = crop_generation(&h.send(VIEWPORT_HELLO));
+    h.screen.lock().unwrap().paint = vec![(Rect::new(64, 0, 64, 32), [10, 200, 30, 0])];
+    let overview = h.tick();
+    assert_eq!(texts(&overview)[0]["width"], 64);
+    h.send(r#"{"type":"ack","seq":1}"#);
+    request_crop(&mut h, generation, 64, 64);
+    let detailed = h.tick();
+    let metadata = texts(&detailed);
+    assert_eq!(metadata[0]["width"], 64);
+    assert_eq!(metadata[0]["crop"]["x"], 64);
+    assert_eq!(metadata[0]["scale"], 1.0);
+    assert!(frames(&detailed)
+        .iter()
+        .any(|batch| batch.windows(4).any(|w| w == [30, 200, 10, 255])));
+}
+
+const VIEWPORT_HELLO: &str = r#"{"type":"hello","codecs":["jpeg"],"viewport":{"width":64,"height":32,"pixelRatio":1},"viewportCrop":true}"#;
+
+fn crop_generation(out: &[Outgoing]) -> u64 {
+    texts(out)
+        .iter()
+        .find_map(|message| message["viewportGeneration"].as_u64())
+        .unwrap()
+}
+
+fn request_crop(h: &mut Harness, generation: u64, x: i32, width: u32) {
+    h.send(&format!(
+        r#"{{"type":"viewport-crop","generation":{generation},"region":{{"x":{x},"y":0,"width":{width},"height":32}},"zoom":2}}"#
+    ));
+}
+
+fn ack_frames(h: &mut Harness, out: &[Outgoing]) {
+    if let Some(last) = frames(out).last() {
+        h.send(&format!(r#"{{"type":"ack","seq":{}}}"#, seq_of(last)));
+    }
+}
+
+#[test]
+fn viewport_crop_maps_damage_and_restores_fit() {
+    let mut h = harness(Mode::Watch);
+    let generation = crop_generation(&h.send(VIEWPORT_HELLO));
+    let selected = h.send(r#"{"type":"select-display","display":"all"}"#);
+    let current = crop_generation(&selected);
+    assert_ne!(current, generation);
+    let overview = h.tick();
+    ack_frames(&mut h, &overview);
+    request_crop(&mut h, current, 128, 64);
+    let cropped = h.tick();
+    assert_eq!(texts(&cropped)[0]["display"], "all");
+    assert_eq!(texts(&cropped)[0]["crop"]["x"], 128);
+    ack_frames(&mut h, &cropped);
+
+    h.screen.lock().unwrap().paint = vec![(Rect::new(0, 0, 40, 20), [17, 20, 30, 0])];
+    assert!(frames(&h.tick()).is_empty());
+    h.screen.lock().unwrap().paint = vec![(Rect::new(128, 0, 64, 32), [17, 20, 30, 0])];
+    let changed = h.tick();
+    assert!(!frames(&changed).is_empty());
+    ack_frames(&mut h, &changed);
+
+    h.send(&format!(
+        r#"{{"type":"viewport-crop","generation":{current},"region":null,"zoom":1}}"#
+    ));
+    let restored = h.tick();
+    let stream = texts(&restored);
+    assert_eq!(stream[0]["width"], 64);
+    assert!(stream[0]["crop"].is_null());
+    assert_eq!(frames(&restored)[0][2] & FLAG_KEYFRAME, FLAG_KEYFRAME);
+}
+
+#[test]
+fn viewport_crop_resets_with_capture_generation() {
+    let mut h = harness(Mode::Watch);
+    let generation = crop_generation(&h.send(VIEWPORT_HELLO));
+    request_crop(&mut h, generation, 64, 64);
+    let cropped = h.tick();
+    assert_eq!(texts(&cropped)[0]["crop"]["x"], 64);
+    ack_frames(&mut h, &cropped);
+    h.screen.lock().unwrap().layout_changed = true;
+    let reset = h.tick();
+    assert_ne!(crop_generation(&reset), generation);
+    assert!(texts(&reset)
+        .iter()
+        .all(|message| message["crop"].is_null()));
+    ack_frames(&mut h, &reset);
+    request_crop(&mut h, generation, 32, 64);
+    assert!(texts(&h.tick())
+        .iter()
+        .all(|message| message["crop"].is_null()));
+}
+
+#[test]
+fn viewport_crop_bounds_and_coalesces_requests() {
+    let mut h = harness(Mode::Watch);
+    let generation = crop_generation(&h.send(VIEWPORT_HELLO));
+    request_crop(&mut h, generation, 0, 48);
+    request_crop(&mut h, generation, 32, 48);
+    request_crop(&mut h, generation, 64, u32::MAX);
+    request_crop(&mut h, generation, -1, 32);
+    let crop = h.tick();
+    assert_eq!(texts(&crop)[0]["crop"]["x"], 32);
+    ack_frames(&mut h, &crop);
+    request_crop(&mut h, generation, 64, 48);
+    assert!(frames(&h.session.tick(h.now + Duration::from_millis(50))).is_empty());
+    let next = h.session.tick(h.now + Duration::from_millis(200));
+    assert_eq!(texts(&next)[0]["crop"]["x"], 64);
+}
+
+#[test]
+fn viewport_crop_in_watch_keeps_input_disabled() {
+    let mut h = harness(Mode::Watch);
+    let generation = crop_generation(&h.send(VIEWPORT_HELLO));
+    request_crop(&mut h, generation, 32, 48);
+    let cropped = h.tick();
+    assert_eq!(texts(&cropped)[0]["crop"]["x"], 32);
+    h.send(r#"{"type":"pointer","x":10,"y":10,"buttons":1}"#);
+    assert!(h.recorder.take().is_empty());
+}

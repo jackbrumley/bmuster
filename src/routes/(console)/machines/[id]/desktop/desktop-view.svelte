@@ -8,6 +8,7 @@
 	import { showToast } from '#lib/ui/toast.svelte.ts';
 	import { attachClipboardSharing } from './clipboard.svelte.ts';
 	import { DesktopCanvas } from './desktop-canvas.ts';
+	import DesktopPicture from './desktop-picture.svelte';
 	import { DesktopFiles, sendBlock } from './desktop-files.svelte.ts';
 	import { DesktopSession } from './desktop-session.svelte.ts';
 	import { attachDropGuard } from './drop-guard.ts';
@@ -38,8 +39,9 @@
 	import StageOverlay from './stage-overlay.svelte';
 	import { connectingTitle, stageGeometry, stageViewport } from './stage-state.ts';
 	import UnderScreenInput from './under-screen-input.svelte';
+	import { visibleRegion } from './viewport-crop.ts';
 	import { watchViewport } from './viewport-watch.ts';
-	import { NO_ZOOM, zoomTransform, type Zoom } from './zoom.ts';
+	import { NO_ZOOM, visibleArea, zoomAt, type Zoom } from './zoom.ts';
 
 	/**
 	 * One desktop view (SPEC-DESKTOP 23.4, 1): the machine's screen drawn on
@@ -89,6 +91,9 @@
 	let session = $state<DesktopSession>();
 	/** The picture's pinch zoom, drawn here only (SPEC-DESKTOP-FLOATING, option A). */
 	let zoom = $state<Zoom>(NO_ZOOM);
+	let detailCanvas = $state<HTMLCanvasElement>();
+	let pictureWidth = $state(0);
+	let pictureHeight = $state(0);
 	/** This browser has put the touch gestures hint away; read on mount. */
 	let hintGone = $state(true);
 	/** A file was dropped where files cannot be sent at all. */
@@ -128,7 +133,31 @@
 	}
 	const sending = filesFor();
 
+	let inputBlocked = $state(false);
+
 	const chrome = new SessionChrome({
+		zoom: {
+			scale: () => zoom.scale,
+			step: (factor) => {
+				const shape = stageGeometry(picture, frameSize, display);
+				if (shape !== undefined) {
+					const area = visibleArea(shape.box, zoom, shape.picture);
+					zoom = zoomAt(
+						zoom,
+						factor,
+						{
+							x: area.left + area.width / 2,
+							y: area.top + area.height / 2
+						},
+						shape.box,
+						shape.picture
+					);
+				}
+			},
+			reset: () => {
+				zoom = NO_ZOOM;
+			}
+		},
 		session: () => session,
 		files: sending,
 		canControl: () => canControl,
@@ -143,8 +172,23 @@
 	const watchOnly = $derived(chrome.watchOnly);
 	/** The session moved to the window this tab opened: the stage hides behind the notice. */
 	const poppedOut = $derived(connection.kind === 'moved' && popOut.opened);
+	$effect(() => {
+		if (session?.displayRevision !== undefined) {
+			zoom = NO_ZOOM;
+		}
+	});
+
 	const frameSize = $derived(session?.frameSize);
 	const display = $derived(shownSize(session?.displays ?? [], session?.current));
+	const pictureBox = $derived({ width: pictureWidth, height: pictureHeight });
+	$effect(() => {
+		const visible =
+			frameSize !== undefined && display !== undefined
+				? visibleRegion({ ...pictureBox, left: 0, top: 0 }, frameSize, display, zoom)
+				: undefined;
+		session?.updateCrop(visible, display, zoom.scale);
+	});
+
 	/** Until the first picture arrives the stage waits under the veil, saying what it waits for. */
 	const waiting = $derived(connectingTitle(connection, frameSize !== undefined, machine.name));
 	/** The first control session on a touch device explains the gestures, once. */
@@ -299,6 +343,7 @@
 			surface === undefined ||
 			box === undefined ||
 			screenCanvas === undefined ||
+			detailCanvas === undefined ||
 			cursorCanvas === undefined
 		) {
 			return;
@@ -311,7 +356,7 @@
 		});
 		const current = new DesktopSession(
 			machine.id,
-			new DesktopCanvas(screenCanvas, cursor),
+			new DesktopCanvas(screenCanvas, detailCanvas, cursor),
 			cursor,
 			() => stageViewport(surface, over),
 			route
@@ -328,6 +373,8 @@
 		const detachInput = attachStageInput(surface, current, {
 			geometry,
 			touchMode: () => chrome.touchMode,
+			readZoom: () => zoom,
+			canPan: () => !inputBlocked && chrome.panel === 'none',
 			zoom: (next) => {
 				zoom = next;
 			},
@@ -375,6 +422,12 @@
 	class:filling={screenMode.filling}
 	class:hidden={!inWindow && (chrome.choosing || poppedOut)}
 	class:watching={watchOnly}
+	onfocusin={(event) => {
+		inputBlocked = event.target !== stage;
+	}}
+	onfocusout={() => {
+		inputBlocked = false;
+	}}
 	bind:this={stage}
 	style:aspect-ratio={over
 		? undefined
@@ -385,20 +438,19 @@
 	aria-label="Screen of {machine.name}"
 	aria-busy={waiting !== undefined}
 >
-	<div class="picture" bind:this={picture}>
-		<canvas
-			class="screen"
-			bind:this={screenCanvas}
-			style:transform={zoomTransform(zoom)}
-			aria-hidden="true"
-		></canvas>
-		<canvas
-			class="cursor"
-			bind:this={cursorCanvas}
-			style:transform={zoomTransform(zoom)}
-			aria-hidden="true"
-		></canvas>
-	</div>
+	<DesktopPicture
+		bind:picture
+		bind:screenCanvas
+		bind:detailCanvas
+		bind:cursorCanvas
+		bind:pictureWidth
+		bind:pictureHeight
+		filling={screenMode.filling}
+		{frameSize}
+		{display}
+		{zoom}
+		crop={session?.crop}
+	/>
 	<StageOverlay
 		screen={running ? session?.screen : undefined}
 		{waiting}
@@ -482,38 +534,12 @@
 		height: 100dvh;
 	}
 
-	/* The picture keeps clear of the notch and the home bar; the controls do too. */
-	.stage.filling .picture {
-		top: var(--safe-top);
-		right: var(--safe-right);
-		bottom: var(--safe-bottom);
-		left: var(--safe-left);
-	}
-
 	.stage:not(.watching) {
 		touch-action: none;
 	}
 
 	.stage:focus-visible {
 		outline-offset: -2px;
-	}
-
-	/* Where the picture is drawn at 1x; a pinch zoom scales the canvases from its top-left corner. */
-	.picture {
-		position: absolute;
-		inset: 0;
-		pointer-events: none;
-	}
-
-	.screen,
-	.cursor {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		object-fit: contain;
-		transform-origin: 0 0;
-		pointer-events: none;
 	}
 
 	/* The start floats over the window's screen, under the controls. */

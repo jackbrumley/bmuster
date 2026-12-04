@@ -580,11 +580,10 @@ pub fn unpremultiply_argb(pixels: &[u32]) -> Vec<u8> {
         let alpha = (pixel >> 24) & 0xFF;
         let channel = |shift: u32| {
             let value = (pixel >> shift) & 0xFF;
-            if alpha == 0 {
-                0
-            } else {
-                ((value * 255 + alpha / 2) / alpha).min(255) as u8
-            }
+            (value * 255 + alpha / 2)
+                .checked_div(alpha)
+                .unwrap_or(0)
+                .min(255) as u8
         };
         out.extend_from_slice(&[channel(16), channel(8), channel(0), alpha as u8]);
     }

@@ -8,6 +8,7 @@ import {
 import {
 	DEFAULT_DESKTOP_SETTINGS,
 	type AutoLevel,
+	type DesktopRegion,
 	type DesktopSettings,
 	type InputMessage,
 	type ViewerMessage
@@ -21,6 +22,8 @@ import { DesktopClipboard } from './clipboard.svelte.ts';
 import type { DesktopCanvas } from './desktop-canvas.ts';
 import type { LocalCursor } from './local-cursor.ts';
 import type { Handover } from './pop-out.ts';
+import { containsRegion, padRegion } from './viewport-crop.ts';
+import type { Size } from './input.ts';
 
 /**
  * One desktop session as the page sees it (SPEC-DESKTOP): the shared session
@@ -50,6 +53,9 @@ function nextSeq(seq: number): number {
 export class DesktopSession {
 	mode = $state<DesktopMode | undefined>(undefined);
 	displays = $state<DesktopDisplay[]>([]);
+	displayRevision = $state(0);
+	viewportGeneration = $state<number | undefined>(undefined);
+	crop = $state<DesktopRegion | undefined>(undefined);
 	/** A display id, or `all` for every display in one picture. */
 	current = $state<string | undefined>(undefined);
 	/** The agent can show every display at once (SPEC-DESKTOP-ALL-SCREENS). */
@@ -84,6 +90,14 @@ export class DesktopSession {
 	/** Batches of the frame being received; drawn when its last part comes. */
 	#parts: { seq: number; tiles: Tile[] } | undefined;
 	#lastDrawn: number | undefined;
+	#receivedCrop: DesktopRegion | undefined;
+	#cropNeedsKeyframe = false;
+	#awaitingDisplays = false;
+	#hasOverview = $state(false);
+	#imageEpoch = 0;
+	#connectionEpoch = 0;
+	#requestedCrop: { region: DesktopRegion; zoom: number } | undefined;
+	#cropTimer: ReturnType<typeof setTimeout> | undefined;
 	#drawing: Promise<void> = Promise.resolve();
 	#frames = 0;
 	#bytes = 0;
@@ -104,7 +118,9 @@ export class DesktopSession {
 		this.#machineId = machineId;
 		this.#autoStart = readAutoStart(machineId);
 		this.#link = new SessionLink(route, machineId, {
-			attached: () => undefined,
+			attached: () => {
+				this.#connectionEpoch += 1;
+			},
 			ready: () => {
 				this.#greet();
 			},
@@ -115,8 +131,10 @@ export class DesktopSession {
 				this.#onText(text);
 			},
 			ended: () => {
+				this.#connectionEpoch += 1;
 				this.#clearApprovalTimer();
 				// The next session is a fresh choice: only a reattach keeps the mode.
+				this.#resetCrop();
 				this.mode = undefined;
 				this.screen = undefined;
 				this.clipboard.stop();
@@ -251,6 +269,47 @@ export class DesktopSession {
 		}
 	}
 
+	/** Requests detail after the view settles, keeping the current crop while it covers the view. */
+	updateCrop(visible: DesktopRegion | undefined, display: Size | undefined, zoom: number): void {
+		clearTimeout(this.#cropTimer);
+		const generation = this.viewportGeneration;
+		const connection = this.connection;
+		if (generation === undefined || connection.kind !== 'live' || !connection.ready) {
+			return;
+		}
+		const requested = this.#requestedCrop;
+		const needed = this.settings.scale === 'fit' && this.#hasOverview ? visible : undefined;
+		if (
+			requested !== undefined &&
+			(needed === undefined || !containsRegion(requested.region, needed))
+		) {
+			this.#requestedCrop = undefined;
+			this.#send({ type: 'viewport-crop', generation, region: null, zoom: 1 });
+		}
+		if (
+			needed === undefined ||
+			display === undefined ||
+			(requested?.zoom === zoom && containsRegion(requested.region, needed))
+		) {
+			return;
+		}
+		const region = padRegion(needed, display);
+		this.#cropTimer = setTimeout(() => {
+			this.#requestedCrop = { region, zoom };
+			this.#send({ type: 'viewport-crop', generation, region, zoom });
+		}, 140);
+	}
+
+	#resetCrop(): void {
+		clearTimeout(this.#cropTimer);
+		this.#requestedCrop = undefined;
+		this.#receivedCrop = undefined;
+		this.#cropNeedsKeyframe = false;
+		this.#hasOverview = false;
+		this.crop = undefined;
+		this.#imageEpoch += 1;
+	}
+
 	/** Ends the session on the machine. */
 	end(): void {
 		this.input({ type: 'release-all' });
@@ -266,6 +325,8 @@ export class DesktopSession {
 		this.input({ type: 'release-all' });
 		this.#stopClock();
 		this.#clearApprovalTimer();
+		this.#connectionEpoch += 1;
+		this.#resetCrop();
 		this.clipboard.stop();
 		this.#link.detach();
 	}
@@ -276,12 +337,15 @@ export class DesktopSession {
 
 	/** `hello` on every (re)attach, then the settings; the agent answers with a keyframe. */
 	#greet(): void {
+		this.#resetCrop();
+		this.viewportGeneration = undefined;
+		this.#awaitingDisplays = true;
 		this.#parts = undefined;
 		this.#lastDrawn = undefined;
 		this.#cursor.forget();
 		const viewport = this.#viewport();
 		this.#sentViewport = viewport;
-		this.#send({ type: 'hello', codecs: ['jpeg'], viewport });
+		this.#send({ type: 'hello', codecs: ['jpeg'], viewport, viewportCrop: true });
 		this.#sendSettings();
 		this.#send({ type: 'keyframe' });
 		if (this.mode === 'control') {
@@ -340,12 +404,37 @@ export class DesktopSession {
 		}
 		const message = parsed.data;
 		switch (message.type) {
-			case 'displays':
+			case 'displays': {
+				const changed =
+					message.current !== this.current ||
+					JSON.stringify(message.list) !== JSON.stringify(this.displays);
+				if (
+					changed ||
+					(!this.#awaitingDisplays &&
+						this.viewportGeneration !== undefined &&
+						message.viewportGeneration !== this.viewportGeneration)
+				) {
+					if (this.viewportGeneration !== undefined) {
+						this.#canvas.clearOverview();
+						this.frameSize = undefined;
+					}
+					this.#resetCrop();
+					this.#parts = undefined;
+					this.displayRevision += 1;
+				}
+				this.#awaitingDisplays = false;
+				this.viewportGeneration = message.viewportGeneration;
 				this.displays = message.list;
 				this.current = message.current;
 				this.allScreens = message.allScreens;
 				return;
+			}
 			case 'stream':
+				if (this.viewportGeneration !== undefined && message.display === this.current) {
+					this.#receivedCrop = message.crop;
+					this.#cropNeedsKeyframe = true;
+					this.#parts = undefined;
+				}
 				return;
 			case 'state':
 				this.#clearApprovalTimer();
@@ -436,22 +525,37 @@ export class DesktopSession {
 		if (!keyframe && this.#lastDrawn !== undefined && seq !== nextSeq(this.#lastDrawn)) {
 			this.requestKeyframe();
 		}
+		if (this.#cropNeedsKeyframe && !keyframe) {
+			this.requestKeyframe();
+			this.#send({ type: 'ack', seq });
+			return;
+		}
+		this.#cropNeedsKeyframe = false;
+		const crop = this.#receivedCrop;
+		const epoch = this.#imageEpoch;
+		const connection = this.#connectionEpoch;
+		const current = () => epoch === this.#imageEpoch;
 		this.#lastDrawn = seq;
 		this.stalled = false;
 		this.#drawing = this.#drawing
-			.then(() => this.#canvas.draw(header, parts.tiles))
+			.then(() => this.#canvas.draw(header, parts.tiles, crop !== undefined, current))
 			.then(
-				() => {
+				(drawn) => {
+					if (!drawn || !current()) return;
 					this.#frames += 1;
-					this.frameSize = { width: header.width, height: header.height };
+					this.crop = crop;
+					if (crop === undefined) {
+						this.frameSize = { width: header.width, height: header.height };
+						this.#hasOverview = true;
+					}
 				},
 				() => {
 					// A tile that would not decode: draw everything again.
-					this.requestKeyframe();
+					if (current()) this.requestKeyframe();
 				}
 			)
 			.then(() => {
-				this.#send({ type: 'ack', seq });
+				if (connection === this.#connectionEpoch) this.#send({ type: 'ack', seq });
 			});
 	}
 }

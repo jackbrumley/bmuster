@@ -3,6 +3,9 @@
 		DesktopSettings as PictureSettings,
 		InputMessage
 	} from '#lib/domain/desktop/messages.ts';
+	import ChipGroup from '#lib/ui/chip-group.svelte';
+	import Panel from '#lib/ui/panel.svelte';
+	import ZoomControls from './zoom-controls.svelte';
 	import ClipboardPanel from './clipboard-panel.svelte';
 	import { CONTROLS_SHORTCUT } from './controls-shortcut.ts';
 	import DesktopSettings from './desktop-settings.svelte';
@@ -32,12 +35,63 @@
 		floating: boolean;
 	} = $props();
 
+	let picker = $state<HTMLElement>();
+	const pickerOpen = $derived(chrome.panel === 'display' || chrome.panel === 'zoom');
+
+	function dismissOutside(event: PointerEvent): void {
+		const target = event.target;
+		if (
+			picker instanceof HTMLElement &&
+			target instanceof Node &&
+			!picker.contains(target) &&
+			!chrome.isPickerTrigger(target)
+		) {
+			chrome.dismissPicker(false);
+		}
+	}
+
+	function dismissWithEscape(event: KeyboardEvent): void {
+		if (pickerOpen && event.key === 'Escape' && !event.defaultPrevented) {
+			event.preventDefault();
+			event.stopPropagation();
+			chrome.dismissPicker(true);
+		}
+	}
+
+	function focusPicker(element: HTMLElement): void {
+		(
+			element.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ??
+			element.querySelector<HTMLButtonElement>('button:not(:disabled)')
+		)?.focus();
+	}
+
 	function send(message: InputMessage): void {
 		chrome.send(message);
 	}
 </script>
 
-{#if chrome.panel === 'settings' && chrome.session !== undefined}
+<svelte:window onpointerdown={dismissOutside} onkeydowncapture={dismissWithEscape} />
+
+{#if pickerOpen}
+	<div class="picker" bind:this={picker} use:focusPicker>
+		<Panel heading={undefined} actions={undefined} tone="normal" padding="normal">
+			{#if chrome.panel === 'display'}
+				<ChipGroup
+					label="Display"
+					options={chrome.displays}
+					bind:value={
+						() => chrome.display,
+						(value: string | null) => {
+							if (value !== null) chrome.selectDisplay(value);
+						}
+					}
+				/>
+			{:else}
+				<ZoomControls controls={chrome.zoom} />
+			{/if}
+		</Panel>
+	</div>
+{:else if chrome.panel === 'settings' && chrome.session !== undefined}
 	<DesktopSettings
 		settings={chrome.session.settings}
 		autoLevel={chrome.session.autoLevel}
@@ -84,6 +138,11 @@
 {/if}
 
 <style>
+	.picker {
+		justify-self: start;
+		max-width: 100%;
+	}
+
 	.touch {
 		display: grid;
 		gap: var(--space-2);

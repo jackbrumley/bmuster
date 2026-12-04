@@ -433,6 +433,7 @@ describe('the desktop tab', () => {
 		await expect.element(screen.getByRole('group', { name: 'Display' })).not.toBeInTheDocument();
 		// Two displays from an agent that says nothing about all screens.
 		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, allScreens: undefined }));
+		await screen.getByRole('button', { name: 'Displays' }).click();
 		const picker = screen.getByRole('group', { name: 'Display' });
 		await expect.element(picker.getByRole('button', { name: 'Left' })).toBeVisible();
 		await expect
@@ -446,6 +447,7 @@ describe('the desktop tab', () => {
 	it('A9, A10: All screens sends select-display all, and pointer positions span the combined picture', async () => {
 		const { screen, socket } = await open(CONTROL, 'Connect');
 		socket.receive(JSON.stringify(TWO_DISPLAYS));
+		await screen.getByRole('button', { name: 'Displays' }).click();
 		await screen
 			.getByRole('group', { name: 'Display' })
 			.getByRole('button', { name: 'All screens' })
@@ -454,9 +456,11 @@ describe('the desktop tab', () => {
 			.poll(() => socket.messages())
 			.toContainEqual({ type: 'select-display', display: 'all' });
 		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, current: 'all' }));
+		await screen.getByRole('button', { name: 'Displays' }).click();
 		await expect
 			.element(screen.getByRole('button', { name: 'All screens' }))
 			.toHaveAttribute('aria-pressed', 'true');
+		await screen.getByRole('button', { name: 'Displays' }).click();
 		// The agent's combined frame: 384x128, the box around both displays.
 		socket.receive(
 			batch(1, 1 | 4, [{ x: 320, y: 0, rgb: [9, 9, 9] }], { width: 384, height: 128 })
@@ -487,7 +491,8 @@ describe('the desktop tab', () => {
 		socket.receive(batch(1, 1 | 4, [{ x: 0, y: 0, rgb: [1, 2, 3] }]));
 		await screen.getByRole('button', { name: 'Full screen' }).click();
 		await expect.poll(() => document.fullscreenElement !== null).toBe(true);
-		const picker = screen.getByRole('group', { name: 'Screen' });
+		await screen.getByRole('button', { name: 'Displays' }).click();
+		const picker = screen.getByRole('group', { name: 'Display' });
 		await picker.getByRole('button', { name: 'All screens' }).click();
 		await expect
 			.poll(() => socket.messages())

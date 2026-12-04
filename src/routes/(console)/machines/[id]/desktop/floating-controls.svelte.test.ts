@@ -49,6 +49,7 @@ async function setup(
 		position,
 		onmoved,
 		expand: undefined,
+		zoom: { scale: () => 1, step: () => undefined, reset: () => undefined },
 		actions: availableActions({
 			running: mode !== undefined,
 			watchOnly: mode === 'watch',

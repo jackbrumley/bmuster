@@ -19,6 +19,7 @@ export const CHROME_ACTIONS = [
 	'transfers',
 	'settings',
 	'display',
+	'zoom',
 	'disconnect'
 ] as const;
 
@@ -55,6 +56,7 @@ export function availableActions(state: ActionState): ChromeAction[] {
 		transfers: state.canSend || state.transfersOpen,
 		settings: state.running,
 		display: state.running && state.displays > 1,
+		zoom: state.running,
 		disconnect: state.running
 	};
 	return CHROME_ACTIONS.filter((action) => shown[action]);

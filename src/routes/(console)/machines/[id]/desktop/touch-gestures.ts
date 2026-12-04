@@ -159,9 +159,15 @@ export class TouchGestures {
 		this.#later = later;
 	}
 
-	/** The picture's zoom, for mapping a mouse through it too. */
 	get zoom(): Zoom {
 		return this.#zoom;
+	}
+
+	/** Picks up the view when the toolbar or a mouse changed it between touch gestures. */
+	syncZoom(zoom: Zoom): void {
+		if (this.#fingers.size === 0) {
+			this.#zoom = zoom;
+		}
 	}
 
 	down(id: number, x: number, y: number, at: number): void {

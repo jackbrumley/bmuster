@@ -7,6 +7,8 @@
 		IconDownload,
 		IconEye,
 		IconKeyboard,
+		IconDeviceDesktop,
+		IconZoomIn,
 		IconPlugConnectedX,
 		IconPointer,
 		IconUpload
@@ -150,6 +152,30 @@
 		})}
 	>
 		<IconAdjustmentsHorizontal size={20} />
+	</ToolButton>
+{/if}
+{#if chrome.has('display')}
+	<ToolButton
+		label="Displays"
+		pressed={chrome.panel === 'display'}
+		disabled={false}
+		onclick={(event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
+			chrome.togglePicker('display', event.currentTarget);
+		}}
+	>
+		<IconDeviceDesktop size={20} />
+	</ToolButton>
+{/if}
+{#if chrome.has('zoom')}
+	<ToolButton
+		label="Zoom"
+		pressed={chrome.panel === 'zoom'}
+		disabled={false}
+		onclick={(event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
+			chrome.togglePicker('zoom', event.currentTarget);
+		}}
+	>
+		<IconZoomIn size={20} />
 	</ToolButton>
 {/if}
 {@render frame?.()}

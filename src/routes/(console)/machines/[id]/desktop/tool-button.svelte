@@ -16,7 +16,7 @@
 		label: string;
 		pressed: boolean | undefined;
 		disabled: boolean;
-		onclick: () => void;
+		onclick: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
 		children: Snippet;
 	} = $props();
 </script>

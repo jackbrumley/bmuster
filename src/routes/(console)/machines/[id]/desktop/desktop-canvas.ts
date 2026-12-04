@@ -38,29 +38,44 @@ function solid(tile: Tile): ImageData {
 
 export class DesktopCanvas {
 	readonly #screen: HTMLCanvasElement;
+	readonly #detail: HTMLCanvasElement;
 	readonly #cursor: LocalCursor;
 
-	constructor(screen: HTMLCanvasElement, cursor: LocalCursor) {
+	constructor(screen: HTMLCanvasElement, detail: HTMLCanvasElement, cursor: LocalCursor) {
 		this.#screen = screen;
+		this.#detail = detail;
 		this.#cursor = cursor;
 	}
 
-	/** The picture's size in stream pixels; 0 before the first frame. */
-	get size(): { width: number; height: number } {
-		return { width: this.#screen.width, height: this.#screen.height };
+	clearOverview(): void {
+		this.#screen
+			.getContext('2d', { alpha: false })
+			?.clearRect(0, 0, this.#screen.width, this.#screen.height);
+		this.#cursor.forget();
 	}
 
 	/** Draws one whole frame (every batch of it). Decoding runs in parallel; drawing in order. */
-	async draw(header: FrameHeader, tiles: readonly Tile[]): Promise<void> {
+	async draw(
+		header: FrameHeader,
+		tiles: readonly Tile[],
+		detailed: boolean,
+		current: () => boolean
+	): Promise<boolean> {
 		const images = await Promise.all(tiles.map(decode));
-		if (this.#screen.width !== header.width || this.#screen.height !== header.height) {
-			this.#screen.width = header.width;
-			this.#screen.height = header.height;
-			this.#cursor.resize(header.width, header.height);
+		const canvas = detailed ? this.#detail : this.#screen;
+		if (!current()) {
+			for (const image of images) image?.close();
+			return false;
 		}
-		const context = this.#screen.getContext('2d', { alpha: false });
+		if (canvas.width !== header.width || canvas.height !== header.height) {
+			canvas.width = header.width;
+			canvas.height = header.height;
+			if (!detailed) this.#cursor.resize(header.width, header.height);
+		}
+		const context = canvas.getContext('2d', { alpha: false });
 		if (context === null) {
-			return;
+			for (const image of images) image?.close();
+			return false;
 		}
 		tiles.forEach((tile, index) => {
 			const image = images[index];
@@ -71,5 +86,6 @@ export class DesktopCanvas {
 				context.putImageData(solid(tile), tile.x, tile.y);
 			}
 		});
+		return true;
 	}
 }

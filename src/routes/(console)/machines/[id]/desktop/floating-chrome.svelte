@@ -121,6 +121,7 @@
 			mode={chrome.mode}
 			canSwitch={chrome.canControl}
 			touchMode={chrome.touchMode}
+			zoom={chrome.zoom}
 			displays={chrome.displays}
 			display={chrome.display}
 			settings={chrome.session.settings}

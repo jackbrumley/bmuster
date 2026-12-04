@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { IconArrowsMinimize, IconGripVertical, IconX } from '@tabler/icons-svelte-runes';
-	import ChipGroup from '#lib/ui/chip-group.svelte';
 	import {
 		barAtGrip,
 		barCorner,
@@ -88,9 +87,7 @@
 	const room = $derived(
 		Math.max((below ? areaHeight - corner.y - barHeight : corner.y) - HANG_GAP_PX, 0)
 	);
-	const hanging = $derived(
-		chrome.has('display') || chrome.panel !== 'none' || chrome.transfersOpen
-	);
+	const hanging = $derived(chrome.panel !== 'none' || chrome.transfersOpen);
 
 	/** The area's and the bar's sizes now, measured (the bound sizes follow a frame later). */
 	function sizes(): { area: DOMRect; bar: DOMRect } | undefined {
@@ -269,23 +266,6 @@
 				style:width="{Math.min(440, areaWidth)}px"
 				style:max-height="{room}px"
 			>
-				{#if chrome.has('display')}
-					<div class="screens">
-						<ChipGroup
-							label="Screen"
-							options={chrome.displays}
-							bind:value={
-								() => chrome.display,
-								(value: string | null) => {
-									if (value !== null) {
-										chrome.selectDisplay(value);
-										chrome.focusScreen();
-									}
-								}
-							}
-						/>
-					</div>
-				{/if}
 				<SessionPanels {chrome} {touch} floating={true} />
 			</div>
 		{/if}
@@ -377,14 +357,5 @@
 	.hanging.right {
 		right: 0;
 		left: auto;
-	}
-
-	.screens {
-		justify-self: start;
-		max-width: 100%;
-		padding: var(--space-1) var(--space-2);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-pill);
-		background: var(--surface-overlay);
 	}
 </style>

@@ -10,6 +10,8 @@
 	import Panel from '#lib/ui/panel.svelte';
 	import TabBar from '#lib/ui/tab-bar.svelte';
 	import { CONTROLS_SHORTCUT } from './controls-shortcut.ts';
+	import ZoomControls from './zoom-controls.svelte';
+	import type { ZoomControls as ViewerZoom } from './zoom.ts';
 	import DesktopSettings from './desktop-settings.svelte';
 	import FloatingButton from './floating-button.svelte';
 	import { BUTTON_SIZE, type FloatingPosition } from './floating-position.ts';
@@ -50,6 +52,7 @@
 		mode,
 		canSwitch,
 		touchMode,
+		zoom,
 		displays,
 		display,
 		settings,
@@ -89,6 +92,7 @@
 		/** The person may control, so they may change mode. */
 		canSwitch: boolean;
 		touchMode: TouchMode;
+		zoom: ViewerZoom;
 		/** The machine's displays; the Screen tab shows when there is more than one. */
 		displays: readonly { value: string; label: string; count: undefined }[];
 		display: string | null;
@@ -276,6 +280,7 @@
 									{:else if shown === 'clipboard' && control}
 										<ClipboardPanel {clipboard} getCopied={files?.getCopied} />
 									{:else if shown === 'picture' && mode !== undefined}
+										<ZoomControls controls={zoom} />
 										<DesktopSettings {settings} {autoLevel} {agentVersion} onchange={onsettings} />
 									{:else if shown === 'screen'}
 										<ChipGroup
@@ -284,7 +289,10 @@
 											bind:value={
 												() => display,
 												(value: string | null) => {
-													if (value !== null) ondisplay(value);
+													if (value !== null) {
+														close();
+														ondisplay(value);
+													}
 												}
 											}
 										/>

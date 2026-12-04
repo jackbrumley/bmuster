@@ -1,9 +1,9 @@
 import type { InputMessage } from '#lib/domain/desktop/messages.ts';
 import type { InputKind } from './cursor-plan.ts';
-import { KeyFilter, toDisplay } from './input.ts';
+import { KeyFilter, toDisplay, type Point } from './input.ts';
 import type { CursorFeed } from './local-cursor.ts';
 import { TouchGestures, type Geometry, type Later, type TouchMode } from './touch-gestures.ts';
-import { zoomedBox, type Zoom } from './zoom.ts';
+import { edgePanned, sameZoom, visibleArea, zoomAt, zoomed, zoomedBox, type Zoom } from './zoom.ts';
 
 /**
  * Joins the viewer's mouse, keyboard and fingers on the screen element to
@@ -29,6 +29,8 @@ export type ScreenInputHost = {
 	touchMode(): TouchMode;
 	/** Draws the picture at this zoom. */
 	zoom(zoom: Zoom): void;
+	readZoom(): Zoom;
+	canPan(): boolean;
 	/** The local cursor (SPEC-DESKTOP 22): told where each pointer message went. */
 	cursor: CursorFeed;
 };
@@ -87,19 +89,64 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 	};
 	let moveScheduled = false;
 
-	const mouseAt = (event: PointerEvent) => {
+	const mouseAt = (point: Point, zoom: Zoom) => {
 		const shape = host.geometry();
 		return shape === undefined
 			? undefined
-			: toDisplay(
-					{ x: event.clientX, y: event.clientY },
-					zoomedBox(shape.box, gestures.zoom),
-					shape.picture,
-					shape.display
-				);
+			: toDisplay(point, zoomedBox(shape.box, zoom), shape.picture, shape.display);
 	};
+	let mouse: (Point & { buttons: number }) | undefined;
+	let mouseFrame: number | undefined;
+	let mouseAtTime = 0;
+	const mousePan = (now: number) => {
+		mouseFrame = undefined;
+		const shape = host.geometry();
+		const current = host.readZoom();
+		if (shape === undefined || mouse === undefined || !zoomed(current) || !host.canPan()) {
+			return;
+		}
+		const area = visibleArea(shape.box, current, shape.picture);
+		if (
+			mouse.x < area.left ||
+			mouse.y < area.top ||
+			mouse.x >= area.left + area.width ||
+			mouse.y >= area.top + area.height
+		) {
+			return;
+		}
+		const elapsed = Math.min(Math.max(now - mouseAtTime, 0), 50);
+		const next = edgePanned(current, shape.box, shape.picture, mouse, elapsed);
+		if (sameZoom(next, current) && elapsed > 0) {
+			return;
+		}
+		mouseAtTime = now;
+		pendingMove = undefined;
+		host.zoom(next);
+		const at = mouseAt(mouse, next);
+		if (at !== undefined) {
+			pointer(at.x, at.y, mouse.buttons, 'mouse');
+		}
+		mouseFrame = requestAnimationFrame(mousePan);
+	};
+	const clearMouse = () => {
+		mouse = undefined;
+		pendingMove = undefined;
+		if (mouseFrame !== undefined) {
+			cancelAnimationFrame(mouseFrame);
+			mouseFrame = undefined;
+		}
+	};
+	const rememberMouse = (event: PointerEvent) => {
+		mouse = { x: event.clientX, y: event.clientY, buttons: event.buttons };
+		if (mouseFrame === undefined && zoomed(host.readZoom())) {
+			mouseAtTime = performance.now();
+			mouseFrame = requestAnimationFrame(mousePan);
+		}
+	};
+
 	const button = (event: PointerEvent) => {
-		const at = mouseAt(event);
+		rememberMouse(event);
+		const at = mouseAt({ x: event.clientX, y: event.clientY }, host.readZoom());
 		if (at !== undefined) {
 			pendingMove = undefined;
 			pointer(at.x, at.y, event.buttons, 'mouse');
@@ -108,6 +155,7 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 	const releaseAll = () => {
 		keys.reset();
 		gestures.cancel();
+		clearMouse();
 		send({ type: 'release-all' });
 	};
 	const onVisibility = () => {
@@ -135,6 +183,8 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 	};
 	on('pointerdown', (event) => {
 		if (event.pointerType === 'touch') {
+			clearMouse();
+			gestures.syncZoom(host.readZoom());
 			gestures.mode = host.touchMode();
 			// The trackpad carries on from where the cursor is shown.
 			const shown = host.cursor.adoptable();
@@ -155,7 +205,8 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 			startPan();
 			return;
 		}
-		const at = mouseAt(event);
+		rememberMouse(event);
+		const at = mouseAt({ x: event.clientX, y: event.clientY }, host.readZoom());
 		if (at === undefined || !host.controlling()) {
 			return;
 		}
@@ -178,13 +229,34 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 		}
 		button(event);
 	});
-	on('pointercancel', () => {
-		gestures.cancel();
-	});
+	on('pointercancel', releaseAll);
+	on('pointerleave', clearMouse);
+	surface.addEventListener('pointerover', enteredControl);
+	function enteredControl(event: PointerEvent): void {
+		if (event.target !== surface) {
+			clearMouse();
+		}
+	}
 	on('contextmenu', (event) => {
 		event.preventDefault();
 	});
 	on('wheel', (event) => {
+		const shape = host.geometry();
+		if (event.ctrlKey && shape !== undefined) {
+			event.preventDefault();
+			const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+			const factor = Math.exp(Math.min(Math.max((-event.deltaY * units) / 200, -2), 2));
+			host.zoom(
+				zoomAt(
+					host.readZoom(),
+					factor,
+					{ x: event.clientX, y: event.clientY },
+					shape.box,
+					shape.picture
+				)
+			);
+			return;
+		}
 		if (!host.controlling()) {
 			return;
 		}
@@ -216,6 +288,8 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 		for (const detach of detachers) {
 			detach();
 		}
+		surface.removeEventListener('pointerover', enteredControl);
+		clearMouse();
 		window.removeEventListener('blur', releaseAll);
 		document.removeEventListener('visibilitychange', onVisibility);
 		keys.reset();

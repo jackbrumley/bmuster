@@ -221,6 +221,7 @@ impl DesktopSession {
             }
         }
         self.input = input;
+        self.crop.reset();
         self.video.restart();
         self.cursor.restart();
         self.pacer.force_keyframe();
@@ -233,6 +234,7 @@ impl DesktopSession {
         self.release_all();
         self.input = None;
         self.capturer = Box::new(NoScreen::new());
+        self.crop.reset();
         if let Some(follow) = self.follow.as_mut() {
             follow.open = None;
             follow.notice = None;

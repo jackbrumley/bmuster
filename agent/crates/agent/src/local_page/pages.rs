@@ -206,12 +206,11 @@ pub fn problem(text: &str) -> String {
 }
 
 pub fn usage_bar(used: u64, total: u64) -> String {
-    let percent = if total == 0 {
-        0
-    } else {
-        used.saturating_mul(100) / total
-    }
-    .min(100);
+    let percent = used
+        .saturating_mul(100)
+        .checked_div(total)
+        .unwrap_or(0)
+        .min(100);
     format!(r#"<div class="bar" role="presentation"><span class="w{percent}"></span></div>"#)
 }
 

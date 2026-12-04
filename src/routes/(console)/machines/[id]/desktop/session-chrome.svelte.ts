@@ -20,6 +20,7 @@ import {
 } from './session-actions.ts';
 import { isRunning } from './stage-state.ts';
 import type { TouchMode } from './touch-gestures.ts';
+import type { ZoomControls } from './zoom.ts';
 import { readTouchMode, saveTouchMode } from './touch-input.ts';
 
 /**
@@ -34,7 +35,7 @@ import { readTouchMode, saveTouchMode } from './touch-input.ts';
 export type ChromeMachine = { id: string; name: string; osFamily: OsFamily; agentVersion: string };
 
 /** The block under the bar: picture settings, the Keys menu or the clipboard, one at a time. */
-export type ChromePanel = 'none' | 'settings' | 'keys' | 'clipboard';
+export type ChromePanel = 'none' | 'settings' | 'keys' | 'clipboard' | 'display' | 'zoom';
 
 /** Files copied on the machine, waiting to be downloaded. */
 export type FilesWaiting = { text: string; download: { label: string; run: () => void } };
@@ -64,6 +65,8 @@ export class SessionChrome {
 	#putAway = $state<string | undefined>(undefined);
 
 	/** Files through the screen; undefined where files are never allowed (a share link). */
+	readonly zoom: ZoomControls;
+	#panelTrigger: HTMLButtonElement | undefined;
 	readonly files: DesktopFiles | undefined;
 	readonly #session: () => DesktopSession | undefined;
 	readonly #canControl: () => boolean;
@@ -73,6 +76,7 @@ export class SessionChrome {
 	constructor(source: {
 		session: () => DesktopSession | undefined;
 		files: DesktopFiles | undefined;
+		zoom: ZoomControls;
 		canControl: () => boolean;
 		machine: () => ChromeMachine;
 		/** Gives the keyboard back to the screen after an action. */
@@ -80,6 +84,7 @@ export class SessionChrome {
 	}) {
 		this.#session = source.session;
 		this.files = source.files;
+		this.zoom = source.zoom;
 		this.#canControl = source.canControl;
 		this.#machine = source.machine;
 		this.#focusScreen = source.focusScreen;
@@ -159,11 +164,11 @@ export class SessionChrome {
 			case 'none':
 				return 'none';
 			case 'settings':
-				return this.has('settings') ? 'settings' : 'none';
 			case 'keys':
-				return this.has('keys') ? 'keys' : 'none';
 			case 'clipboard':
-				return this.has('clipboard') ? 'clipboard' : 'none';
+			case 'display':
+			case 'zoom':
+				return this.has(this.open) ? this.open : 'none';
 		}
 	}
 
@@ -210,6 +215,23 @@ export class SessionChrome {
 		this.open = this.open === panel ? 'none' : panel;
 	}
 
+	isPickerTrigger(target: Node): boolean {
+		return this.#panelTrigger?.contains(target) === true;
+	}
+
+	togglePicker(panel: 'display' | 'zoom', trigger: HTMLButtonElement): void {
+		this.#panelTrigger = trigger;
+		this.toggle(panel);
+	}
+
+	dismissPicker(restoreFocus: boolean): void {
+		this.open = 'none';
+		if (restoreFocus) {
+			this.#panelTrigger?.focus();
+		}
+		this.#panelTrigger = undefined;
+	}
+
 	toggleTransfers(): void {
 		this.files?.togglePanel();
 	}
@@ -237,7 +259,9 @@ export class SessionChrome {
 	}
 
 	selectDisplay(id: string): void {
+		this.dismissPicker(false);
 		this.session?.selectDisplay(id);
+		this.focusScreen();
 	}
 
 	changeSettings(settings: PictureSettings): void {

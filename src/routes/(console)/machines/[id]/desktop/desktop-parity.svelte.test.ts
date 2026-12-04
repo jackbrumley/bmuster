@@ -212,22 +212,8 @@ const ON_BAR: Record<ChromeAction, Finder> = {
 	download: shownButton('Download 2 files (zip)'),
 	transfers: panelToggle('Transfers', page.getByRole('region', { name: 'Transfers' })),
 	settings: panelToggle('Picture settings', page.getByRole('region', { name: 'Picture' })),
-	display: {
-		reach: async (reveal) => {
-			await reveal();
-			await expect
-				.element(
-					page
-						.getByRole('group', { name: /^(Display|Screen)$/ })
-						.getByRole('button', { name: 'Right' })
-				)
-				.toBeVisible();
-		},
-		absent: () =>
-			expect
-				.element(page.getByRole('group', { name: /^(Display|Screen)$/ }))
-				.not.toBeInTheDocument()
-	},
+	display: panelToggle('Displays', page.getByRole('group', { name: 'Display' })),
+	zoom: panelToggle('Zoom', page.getByRole('group', { name: 'Viewer zoom' })),
 	disconnect: shownButton('Disconnect')
 };
 
@@ -277,6 +263,7 @@ const IN_SHEET: Record<ChromeAction, Finder> = {
 		}
 	),
 	settings: inTab('Picture', (sheet) => sheet.getByRole('region', { name: 'Picture' })),
+	zoom: inTab('Picture', (sheet) => sheet.getByRole('button', { name: 'Zoom in' })),
 	display: inTab('Screen', (sheet) => sheet.getByRole('button', { name: 'Right' })),
 	disconnect: inTab('Session', (sheet) => sheet.getByRole('button', { name: 'Disconnect' }))
 };
@@ -335,6 +322,141 @@ async function badgeOnButton(): Promise<void> {
 }
 
 describe('every desktop view offers the same features', () => {
+	it('V1 display picker opens on demand and closes on Escape or selection', async () => {
+		const socket = await openTab();
+		const picker = page.getByRole('group', { name: 'Display' });
+		await expect.element(picker).not.toBeInTheDocument();
+		await button('Displays').click();
+		await expect
+			.element(picker.getByRole('button', { name: 'Left' }))
+			.toHaveAttribute('aria-pressed', 'true');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(picker).not.toBeInTheDocument();
+		await expect.element(button('Displays')).toHaveFocus();
+		await button('Displays').click();
+		await picker.getByRole('button', { name: 'Right' }).click();
+		await expect.element(picker).not.toBeInTheDocument();
+		expect(socket.messages()).toContainEqual({ type: 'select-display', display: 'B' });
+	});
+
+	it('V2 viewer zoom handles pinch wheel locally and forwards ordinary scrolling', async () => {
+		const socket = await openTab();
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
+		const surface = stage().element();
+		const bounds = surface.getBoundingClientRect();
+		const point = { clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2 };
+		surface.dispatchEvent(
+			new WheelEvent('wheel', { ...point, deltaY: -180, ctrlKey: true, cancelable: true })
+		);
+		await expect
+			.poll(() => surface.querySelector('canvas')?.style.transform ?? '')
+			.toContain('scale(');
+		expect(
+			socket
+				.messages()
+				.filter(
+					(message) =>
+						typeof message === 'object' &&
+						message !== null &&
+						'type' in message &&
+						message.type === 'wheel'
+				)
+		).toEqual([]);
+		surface.dispatchEvent(new WheelEvent('wheel', { ...point, deltaY: 12, cancelable: true }));
+		expect(socket.messages()).toContainEqual({ type: 'wheel', dx: 0, dy: 12, mode: 'pixel' });
+		await button('Zoom').click();
+		await button('Reset zoom to Fit').click();
+		await expect.poll(() => surface.querySelector('canvas')?.style.transform).toBe('');
+	});
+
+	it('V3 pointer edge pan follows a held button and stops when the pointer leaves', async () => {
+		const socket = await openTab();
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
+		await button('Zoom').click();
+		await button('Zoom in').click();
+		await userEvent.keyboard('{Escape}');
+		const surface = stage().element();
+		const box = surface.getBoundingClientRect();
+		const canvas = surface.querySelector('canvas');
+		const start = canvas?.style.transform;
+		surface.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerType: 'mouse',
+				buttons: 1,
+				clientX: box.right - 4,
+				clientY: box.top + box.height / 2
+			})
+		);
+		await expect.poll(() => canvas?.style.transform).not.toBe(start);
+		expect(socket.messages()).toContainEqual(
+			expect.objectContaining({ type: 'pointer', buttons: 1 })
+		);
+		surface.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+		const stopped = canvas?.style.transform;
+		await new Promise<void>((resolve) => {
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					resolve();
+				});
+			});
+		});
+		expect(canvas?.style.transform).toBe(stopped);
+	});
+
+	it('V5 crop transitions wait for a complete frame and reset with the display', async () => {
+		const socket = await openTab();
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
+		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, viewportGeneration: 8 }));
+		await button('Zoom').click();
+		await button('Zoom in').click();
+		await expect
+			.poll(() =>
+				socket
+					.messages()
+					.some(
+						(message) =>
+							typeof message === 'object' &&
+							message !== null &&
+							'type' in message &&
+							message.type === 'viewport-crop' &&
+							'generation' in message &&
+							message.generation === 8 &&
+							'region' in message &&
+							typeof message.region === 'object' &&
+							message.region !== null &&
+							'width' in message.region &&
+							typeof message.region.width === 'number'
+					)
+			)
+			.toBe(true);
+		const surface = stage().element();
+		const detail = surface.querySelector<HTMLCanvasElement>('canvas.detail');
+		const region = { x: 30, y: 15, width: 100, height: 50 };
+		const announce = (crop: typeof region) => {
+			socket.receive(
+				JSON.stringify({
+					type: 'stream',
+					display: 'A',
+					codec: 'jpeg',
+					width: 128,
+					height: 64,
+					scale: 1,
+					crop
+				})
+			);
+		};
+		announce(region);
+		socket.receive(batch(2, 1, [{ x: 0, y: 0, rgb: [9, 8, 7] }], { width: 128, height: 64 }));
+		expect(detail?.hidden).toBe(true);
+		socket.receive(batch(2, 1 | 4, [], { width: 128, height: 64 }));
+		await expect.poll(() => detail?.hidden).toBe(false);
+		expect(detail?.getContext('2d')?.getImageData(0, 0, 1, 1).data.slice(0, 3)).toEqual(
+			new Uint8ClampedArray([9, 8, 7])
+		);
+		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, current: 'B', viewportGeneration: 9 }));
+		await expect.poll(() => detail?.hidden).toBe(true);
+	});
+
 	it('DP1, DP3: the tab', async () => {
 		await openTab();
 		await offersEverything(ON_BAR, noReveal, async () => {

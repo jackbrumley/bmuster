@@ -15,6 +15,22 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.5.5',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'On a laptop connected to a machine with several displays, open Displays from the toolbar and switch between a monitor and All screens',
+				'Zoom into fine text on a large remote display using the trackpad or Zoom button, then move the pointer towards an edge and check that the picture pans',
+				'With an updated agent and Picture scale set to Fit, pause after zooming to check that the text sharpens, then drag a window between monitors in All screens'
+			]
+		},
+		changes: [
+			'Displays opens from the remote desktop toolbar, with room for monitor names to wrap',
+			'Zoom in with the toolbar or a laptop trackpad and move the pointer towards the edge to pan',
+			'Updated agents send more detail for the area in view when you zoom in with Fit selected'
+		]
+	},
+	{
 		version: '0.5.4',
 		testing: {
 			kind: 'steps',

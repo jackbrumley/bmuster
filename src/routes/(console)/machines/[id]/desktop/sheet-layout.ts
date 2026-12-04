@@ -68,6 +68,7 @@ const HOME: Record<ChromeAction, SheetTab> = {
 	download: 'session',
 	transfers: 'session',
 	settings: 'picture',
+	zoom: 'picture',
 	display: 'screen',
 	disconnect: 'session'
 };

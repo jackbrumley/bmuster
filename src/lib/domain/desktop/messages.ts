@@ -60,12 +60,16 @@ export const BUTTON_LEFT = 1;
 export const BUTTON_RIGHT = 2;
 
 /** Browser to agent (SPEC-DESKTOP 5.1). */
+export type DesktopRegion = { x: number; y: number; width: number; height: number };
+
 export type ViewerMessage =
 	| {
 			type: 'hello';
 			codecs: ('h264' | 'jpeg' | 'webp')[];
+			viewportCrop: true;
 			viewport: { width: number; height: number; pixelRatio: number };
 	  }
+	| { type: 'viewport-crop'; generation: number; region: DesktopRegion | null; zoom: number }
 	| { type: 'keyframe' }
 	| { type: 'ask-approval' }
 	| { type: 'ack'; seq: number }

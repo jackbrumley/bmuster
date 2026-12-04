@@ -175,7 +175,7 @@ describe('phones open the desktop in full screen', () => {
 		for (const tool of ['Keys', 'Picture settings', 'Full screen', 'Pop out into a window']) {
 			await expect.element(screen.getByRole('button', { name: tool, exact: true })).toBeVisible();
 		}
-		await expect.element(screen.getByRole('group', { name: 'Display' })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Displays' })).toBeVisible();
 		expect(document.fullscreenElement).toBeNull();
 	});
 });

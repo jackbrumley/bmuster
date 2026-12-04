@@ -80,7 +80,8 @@ export const agentDesktopMessageSchema = z.discriminatedUnion('type', [
 		/** A display id, or `all` (SPEC-DESKTOP-ALL-SCREENS). */
 		current: z.string(),
 		/** The agent can show every display at once; older agents leave it out. */
-		allScreens: z.boolean().default(false)
+		allScreens: z.boolean().default(false),
+		viewportGeneration: z.int().min(0).max(0xffff_ffff).optional()
 	}),
 	z.object({
 		type: z.literal('stream'),
@@ -88,7 +89,15 @@ export const agentDesktopMessageSchema = z.discriminatedUnion('type', [
 		codec: z.enum(['h264', 'jpeg', 'webp']),
 		width: z.int(),
 		height: z.int(),
-		scale: z.number()
+		scale: z.number(),
+		crop: z
+			.object({
+				x: z.int().min(0),
+				y: z.int().min(0),
+				width: z.int().positive(),
+				height: z.int().positive()
+			})
+			.optional()
 	}),
 	z.object({ type: z.literal('state'), screen: screenSchema }),
 	z.object({ type: z.literal('stalled') }),

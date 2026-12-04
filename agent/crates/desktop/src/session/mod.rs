@@ -13,6 +13,7 @@ mod clipboard;
 mod cursor;
 mod following;
 mod video;
+mod viewport;
 mod wake;
 
 use crate::capture::{shown_rect, view_id, Capturer, Rect, View, ALL_DISPLAYS};
@@ -28,6 +29,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 pub use video::Figures;
 use video::Video;
+use viewport::{Picture, ViewportCrop};
 
 /// Desktop sessions allowed at once on one machine (R15).
 pub const MAX_SESSIONS: usize = 4;
@@ -96,6 +98,7 @@ pub struct DesktopSession {
     logged_types: HashSet<String>,
     viewport: Option<Viewport>,
     scale: Scale,
+    crop: ViewportCrop,
     ended: Option<EndReason>,
     /// Set when the session follows the screen instead of holding one.
     follow: Option<following::Follow>,
@@ -142,6 +145,7 @@ impl DesktopSession {
             logged_types: HashSet::new(),
             viewport: None,
             scale: Scale::Fit,
+            crop: ViewportCrop::default(),
             ended: None,
             follow: None,
             wants_all: false,
@@ -234,7 +238,11 @@ impl DesktopSession {
 
     fn handle(&mut self, message: ClientMessage, now: Instant, out: &mut Vec<Outgoing>) {
         match message {
-            ClientMessage::Hello { codecs, viewport } => {
+            ClientMessage::Hello {
+                codecs,
+                viewport,
+                viewport_crop,
+            } => {
                 if !codecs.contains(&Codec::Jpeg) {
                     out.push(error(
                         ErrorCode::EncoderFailed,
@@ -245,12 +253,21 @@ impl DesktopSession {
                 }
                 self.greeted = true;
                 self.viewport = Some(viewport);
+                self.crop.set_supported(viewport_crop);
                 // A new page has no cursor shapes and no stream yet.
                 self.cursor.restart();
                 self.video.restart();
                 self.pacer.force_keyframe();
                 out.push(self.displays_message());
                 out.push(self.state_message());
+            }
+            ClientMessage::ViewportCrop {
+                generation,
+                region,
+                zoom,
+            } => {
+                let bounds = self.current_rect();
+                self.crop.request(generation, region, zoom, bounds);
             }
             ClientMessage::AskApproval => self.request_screen_approval(now, out),
             ClientMessage::Keyframe => {
@@ -286,6 +303,7 @@ impl DesktopSession {
                     return;
                 }
                 self.wants_all = view == View::All;
+                self.crop.reset();
                 self.video.refresh();
                 self.pacer.force_keyframe();
                 self.cursor.forget_position();
@@ -366,6 +384,7 @@ impl DesktopSession {
             list,
             current,
             all_screens: self.capturer.can_show_all(),
+            viewport_generation: self.crop.generation(),
         })
     }
 
@@ -383,6 +402,7 @@ impl DesktopSession {
         match self.capturer.poll_layout() {
             Ok(true) => {
                 self.release_all();
+                self.crop.reset();
                 self.video.refresh();
                 self.pacer.force_keyframe();
                 out.push(self.displays_message());
@@ -411,13 +431,17 @@ impl DesktopSession {
             }
             TickDecision::WindowFull => self.video.dropped(),
             TickDecision::Capture { keyframe } => {
-                let (scale, viewport) = (self.scale, self.viewport);
-                let factor = move |width, height| scale_factor(scale, viewport, width, height);
+                let picture = Picture {
+                    scale: self.scale,
+                    viewport: self.viewport,
+                    crop: self.crop.active(now),
+                    display: self.current_rect(),
+                };
                 let quality = self.pacer.jpeg_quality();
                 let pts = self.pts(now);
                 match self.video.produce(
                     &mut *self.capturer,
-                    &factor,
+                    picture,
                     keyframe,
                     quality,
                     pts,
@@ -432,7 +456,7 @@ impl DesktopSession {
                 }
             }
         }
-        if let Some(stream) = self.video.stream() {
+        if let Some(stream) = self.video.cursor_stream() {
             let rect = self.current_rect();
             let (seq, pts) = (self.video.seq(), self.pts(now));
             self.cursor
@@ -460,25 +484,6 @@ impl DesktopSession {
 
     fn pts(&self, now: Instant) -> u64 {
         now.saturating_duration_since(self.started).as_micros() as u64
-    }
-}
-
-/// The encode factor for a captured image of `width × height`: the `scale`
-/// setting, or for `fit` what fits the viewer's viewport (never above 1).
-fn scale_factor(scale: Scale, viewport: Option<Viewport>, width: u32, height: u32) -> f64 {
-    match (scale, viewport) {
-        (Scale::Factor(factor), _) => factor,
-        (Scale::Fit, Some(v)) if v.width > 0.0 && v.height > 0.0 && width > 0 && height > 0 => {
-            let ratio = if v.pixel_ratio > 0.0 {
-                v.pixel_ratio
-            } else {
-                1.0
-            };
-            (v.width * ratio / f64::from(width))
-                .min(v.height * ratio / f64::from(height))
-                .min(1.0)
-        }
-        (Scale::Fit, _) => 1.0,
     }
 }
 

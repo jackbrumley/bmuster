@@ -37,7 +37,14 @@
 
 {#if layout.kind === 'bar' || layout.kind === 'phone'}
 	{#if layout.kind === 'bar'}
-		<SessionBar {chrome} onfullscreen={layout.onfullscreen} onpopout={layout.onpopout} />
+		<div class="bar">
+			<SessionBar {chrome} onfullscreen={layout.onfullscreen} onpopout={layout.onpopout} />
+			{#if chrome.panel === 'display' || chrome.panel === 'zoom'}
+				<div class="flyout">
+					<SessionPanels {chrome} touch={false} floating={false} />
+				</div>
+			{/if}
+		</div>
 	{:else if chrome.running}
 		<PhoneToolbar
 			onfullscreen={layout.onfullscreen}
@@ -46,7 +53,9 @@
 	{/if}
 	<SessionNotices {chrome} over={false} {moved} {refused} />
 	{#if layout.kind === 'bar'}
-		<SessionPanels {chrome} touch={false} floating={false} />
+		{#if chrome.panel !== 'display' && chrome.panel !== 'zoom'}
+			<SessionPanels {chrome} touch={false} floating={false} />
+		{/if}
 		{#if hint !== undefined}
 			<GestureHint ondismiss={hint} />
 		{/if}
@@ -67,6 +76,22 @@
 {/if}
 
 <style>
+	.bar {
+		position: relative;
+	}
+
+	.flyout {
+		position: absolute;
+		top: calc(100% + var(--space-2));
+		right: 0;
+		z-index: 2;
+		display: grid;
+		gap: var(--space-2);
+		width: min(440px, 100%);
+		max-height: 50vh;
+		overflow: auto;
+	}
+
 	/* Over the screen at the bottom centre, under the floating controls (z-index 2). */
 	.notices {
 		position: absolute;

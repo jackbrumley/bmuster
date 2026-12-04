@@ -280,7 +280,7 @@ pub fn displays_from_resources(cards: &[CardResources]) -> Vec<KmsDisplay> {
             ));
         }
     }
-    found.sort_by(|a, b| (card_number(&a.0), a.1).cmp(&(card_number(&b.0), b.1)));
+    found.sort_by_key(|entry| (card_number(&entry.0), entry.1));
     let mut x = 0i32;
     let mut displays: Vec<KmsDisplay> = found.into_iter().map(|(_, _, d)| d).collect();
     for (index, display) in displays.iter_mut().enumerate() {

@@ -10,7 +10,7 @@ import { attachScreenInput, type ScreenInputHost } from './screen-input.ts';
 export function attachStageInput(
 	surface: HTMLElement,
 	session: DesktopSession,
-	host: Pick<ScreenInputHost, 'geometry' | 'touchMode' | 'zoom' | 'cursor'>
+	host: Pick<ScreenInputHost, 'geometry' | 'touchMode' | 'zoom' | 'readZoom' | 'canPan' | 'cursor'>
 ): () => void {
 	const send = (message: Parameters<DesktopSession['input']>[0]) => {
 		session.input(message);

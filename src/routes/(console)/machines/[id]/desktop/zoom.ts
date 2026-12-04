@@ -15,6 +15,22 @@ export const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
 
 export const MAX_ZOOM = 5;
 
+export type ZoomControls = {
+	scale: () => number;
+	step: (factor: number) => void;
+	reset: () => void;
+};
+
+export function zoomAt(start: Zoom, factor: number, point: Point, box: Box, picture: Size): Zoom {
+	return pinched(
+		start,
+		{ mid: point, distance: 1 },
+		{ mid: point, distance: factor },
+		box,
+		picture
+	);
+}
+
 export function zoomed(zoom: Zoom): boolean {
 	return zoom.scale > 1;
 }

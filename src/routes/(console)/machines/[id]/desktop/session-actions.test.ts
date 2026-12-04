@@ -35,7 +35,7 @@ describe('the session actions', () => {
 	it('watching offers no keys, clipboard or files; no session offers nothing', () => {
 		expect(
 			availableActions({ ...CONTROLLING, watchOnly: true, canSend: false, filesWaiting: false })
-		).toEqual(['mode', 'settings', 'display', 'disconnect']);
+		).toEqual(['mode', 'settings', 'display', 'zoom', 'disconnect']);
 		expect(
 			availableActions({
 				...CONTROLLING,
