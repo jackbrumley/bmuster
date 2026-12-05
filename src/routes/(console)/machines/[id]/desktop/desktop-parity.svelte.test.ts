@@ -18,7 +18,7 @@ import DesktopWindow from './window/+page@.svelte';
 // A new ChromeAction must be added to ON_BAR and IN_SHEET below, or this file stops compiling.
 
 const SESSION = '66666666-6666-4666-8666-666666666666';
-const MACHINE = { ...TEST_MACHINE, osFamily: 'windows' as const };
+const MACHINE = { ...TEST_MACHINE, osFamily: 'windows' as const, agentVersion: '0.5.5' };
 const FILES: Grant[] = [...CONTROL, { permission: 'files', consent: 'unattended' }];
 const OFFER: ClipboardOffer = {
 	kind: 'offer',
@@ -339,6 +339,22 @@ describe('every desktop view offers the same features', () => {
 		expect(socket.messages()).toContainEqual({ type: 'select-display', display: 'B' });
 	});
 
+	it('V7 session panels close when the viewer clicks away', async () => {
+		await openTab();
+		for (const [tool, role, label] of [
+			['Picture settings', 'region', 'Picture'],
+			['Clipboard', 'region', 'Clipboard'],
+			['Keys', 'group', 'Keys'],
+			['Transfers', 'region', 'Transfers']
+		] as const) {
+			await button(tool).click();
+			const panel = page.getByRole(role, { name: label, exact: true });
+			await expect.element(panel).toBeVisible();
+			await stage().click();
+			await expect.element(panel).not.toBeInTheDocument();
+		}
+	});
+
 	it('V2 viewer zoom handles pinch wheel locally and forwards ordinary scrolling', async () => {
 		const socket = await openTab();
 		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
@@ -369,12 +385,15 @@ describe('every desktop view offers the same features', () => {
 		await expect.poll(() => surface.querySelector('canvas')?.style.transform).toBe('');
 	});
 
-	it('V3 pointer edge pan follows a held button and stops when the pointer leaves', async () => {
+	it('V3 pointer edge pan works beside a letterbox with Zoom open and preserves a held button', async () => {
 		const socket = await openTab();
 		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
+		socket.receive(batch(2, 1 | 4, [{ x: 0, y: 0, rgb: [1, 2, 3] }], { width: 512, height: 64 }));
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 2 });
+		await goFullScreen();
 		await button('Zoom').click();
 		await button('Zoom in').click();
-		await userEvent.keyboard('{Escape}');
+		await expect.element(page.getByRole('group', { name: 'Viewer zoom' })).toBeVisible();
 		const surface = stage().element();
 		const box = surface.getBoundingClientRect();
 		const canvas = surface.querySelector('canvas');
@@ -384,7 +403,7 @@ describe('every desktop view offers the same features', () => {
 				pointerType: 'mouse',
 				buttons: 1,
 				clientX: box.right - 4,
-				clientY: box.top + box.height / 2
+				clientY: box.top + 4
 			})
 		);
 		await expect.poll(() => canvas?.style.transform).not.toBe(start);
@@ -403,7 +422,7 @@ describe('every desktop view offers the same features', () => {
 		expect(canvas?.style.transform).toBe(stopped);
 	});
 
-	it('V5 crop transitions wait for a complete frame and reset with the display', async () => {
+	it('V5 crop transitions recover an incomplete quality refresh and reset with the display', async () => {
 		const socket = await openTab();
 		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
 		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, viewportGeneration: 8 }));
@@ -429,6 +448,8 @@ describe('every desktop view offers the same features', () => {
 					)
 			)
 			.toBe(true);
+		await button('Picture settings').click();
+		await button('Medium').click();
 		const surface = stage().element();
 		const detail = surface.querySelector<HTMLCanvasElement>('canvas.detail');
 		const region = { x: 30, y: 15, width: 100, height: 50 };
@@ -445,16 +466,82 @@ describe('every desktop view offers the same features', () => {
 				})
 			);
 		};
+		const size = { width: 128, height: 64 };
+		const left = { x: 0, y: 0, rgb: [9, 8, 7] as [number, number, number] };
+		const right = { x: 64, y: 0, rgb: [1, 2, 3] as [number, number, number] };
+		const pixel = (x: number) =>
+			detail?.getContext('2d')?.getImageData(x, 0, 1, 1).data.slice(0, 3);
 		announce(region);
-		socket.receive(batch(2, 1, [{ x: 0, y: 0, rgb: [9, 8, 7] }], { width: 128, height: 64 }));
+		socket.receive(batch(2, 1, [left], size));
 		expect(detail?.hidden).toBe(true);
-		socket.receive(batch(2, 1 | 4, [], { width: 128, height: 64 }));
+		socket.receive(batch(2, 1 | 4, [right], size));
 		await expect.poll(() => detail?.hidden).toBe(false);
-		expect(detail?.getContext('2d')?.getImageData(0, 0, 1, 1).data.slice(0, 3)).toEqual(
-			new Uint8ClampedArray([9, 8, 7])
+		expect(pixel(0)).toEqual(new Uint8ClampedArray(left.rgb));
+
+		await button('Extra high').click();
+		const afterChangingQuality = socket.messages().length;
+		expect(socket.messages()).toContainEqual(
+			expect.objectContaining({ type: 'settings', quality: 'extra-high' })
 		);
+		const sharpLeft = { ...left, rgb: [80, 81, 82] as [number, number, number] };
+		const sharpRight = { ...right, rgb: [40, 41, 42] as [number, number, number] };
+		// A lost batch must not mix the previous picture with a partial keyframe.
+		socket.receive(batch(3, 1 | 4, [sharpLeft], size));
+		socket.receive(batch(4, 4, [sharpRight], size));
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 4 });
+		expect(socket.messages().slice(afterChangingQuality)).toContainEqual({ type: 'keyframe' });
+		expect(pixel(0)).toEqual(new Uint8ClampedArray(left.rgb));
+		expect(pixel(64)).toEqual(new Uint8ClampedArray(right.rgb));
+
+		socket.receive(batch(5, 1 | 4, [sharpLeft, sharpRight], size));
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 5 });
+		expect(pixel(0)).toEqual(new Uint8ClampedArray(sharpLeft.rgb));
+		expect(pixel(64)).toEqual(new Uint8ClampedArray(sharpRight.rgb));
 		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, current: 'B', viewportGeneration: 9 }));
 		await expect.poll(() => detail?.hidden).toBe(true);
+	});
+
+	it('V8 a reconnect clears the previous picture and waits for a fresh keyframe', async () => {
+		const socket = await openTab();
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
+		const surface = stage().element();
+		const canvas = surface.querySelector<HTMLCanvasElement>('canvas.screen');
+		const pixel = () => canvas?.getContext('2d')?.getImageData(0, 0, 1, 1).data[0];
+		expect(pixel()).toBe(1);
+		socket.drop();
+		await expect.poll(() => FakeSocket.last !== socket, { timeout: 5000 }).toBe(true);
+		const next = FakeSocket.last;
+		if (next === undefined) throw new Error('no replacement socket');
+		next.receive(JSON.stringify({ type: 'attached', resumed: true }));
+		next.receive(JSON.stringify({ type: 'ready' }));
+		await expect.poll(() => next.messages()).toContainEqual({ type: 'keyframe' });
+		expect(pixel()).toBe(0);
+		await expect.element(stage()).toHaveAttribute('aria-busy', 'true');
+
+		next.receive(JSON.stringify({ ...TWO_DISPLAYS, viewportGeneration: 8 }));
+		next.receive(
+			JSON.stringify({
+				type: 'stream',
+				display: 'A',
+				codec: 'jpeg',
+				width: 128,
+				height: 64,
+				scale: 0.64
+			})
+		);
+		next.receive(batch(2, 1 | 4, [{ x: 0, y: 0, rgb: [90, 0, 0] }]));
+		await expect.poll(() => next.messages()).toContainEqual({ type: 'ack', seq: 2 });
+		expect(pixel()).toBe(0);
+		await expect.element(stage()).toHaveAttribute('aria-busy', 'true');
+		next.receive(
+			batch(3, 1 | 4, [
+				{ x: 0, y: 0, rgb: [91, 0, 0] },
+				{ x: 64, y: 0, rgb: [92, 0, 0] }
+			])
+		);
+		await expect.poll(() => next.messages()).toContainEqual({ type: 'ack', seq: 3 });
+		expect(pixel()).toBe(91);
+		await expect.element(stage()).toHaveAttribute('aria-busy', 'false');
 	});
 
 	it('DP1, DP3: the tab', async () => {

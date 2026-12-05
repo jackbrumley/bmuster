@@ -37,6 +37,39 @@ export type Tile = {
 	bytes: Uint8Array;
 };
 
+/** A JPEG keyframe covers the whole 64×64 tile grid, including its shorter edge tiles. */
+export function coversFrame(
+	size: Pick<FrameHeader, 'width' | 'height'>,
+	tiles: readonly Tile[]
+): boolean {
+	const edge = 64;
+	const { width, height } = size;
+	if (
+		width === 0 ||
+		height === 0 ||
+		tiles.length !== Math.ceil(width / edge) * Math.ceil(height / edge)
+	) {
+		return false;
+	}
+	const origins = new Set<number>();
+	for (const tile of tiles) {
+		const origin = tile.y * width + tile.x;
+		if (
+			tile.x >= width ||
+			tile.y >= height ||
+			tile.x % edge !== 0 ||
+			tile.y % edge !== 0 ||
+			tile.w !== Math.min(edge, width - tile.x) ||
+			tile.h !== Math.min(edge, height - tile.y) ||
+			origins.has(origin)
+		) {
+			return false;
+		}
+		origins.add(origin);
+	}
+	return true;
+}
+
 export type DesktopFrame =
 	| { kind: 'h264'; header: FrameHeader; data: Uint8Array }
 	| { kind: 'tiles'; header: FrameHeader; tiles: Tile[] }

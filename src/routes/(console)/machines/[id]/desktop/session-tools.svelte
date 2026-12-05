@@ -16,7 +16,7 @@
 	import { screenLabel } from '#lib/domain/desktop/screen.ts';
 	import Button from '#lib/ui/button.svelte';
 	import LiveStatus from './live-status.svelte';
-	import type { SessionChrome } from './session-chrome.svelte.ts';
+	import type { ChromePanel, SessionChrome } from './session-chrome.svelte.ts';
 	import ToolButton from './tool-button.svelte';
 
 	/**
@@ -45,6 +45,15 @@
 		return () => {
 			action();
 			after();
+		};
+	}
+
+	type ToolClick = MouseEvent & { currentTarget: HTMLButtonElement };
+
+	function panelAction(panel: Exclude<ChromePanel, 'none'>): (event: ToolClick) => void {
+		return (event) => {
+			chrome.togglePanel(panel, event.currentTarget);
+			if (panel !== 'display' && panel !== 'zoom') after();
 		};
 	}
 
@@ -89,9 +98,7 @@
 		label="Keys"
 		pressed={chrome.panel === 'keys'}
 		disabled={false}
-		onclick={act(() => {
-			chrome.toggle('keys');
-		})}
+		onclick={panelAction('keys')}
 	>
 		<IconKeyboard size={20} />
 	</ToolButton>
@@ -101,9 +108,7 @@
 		label="Clipboard"
 		pressed={chrome.panel === 'clipboard'}
 		disabled={false}
-		onclick={act(() => {
-			chrome.toggle('clipboard');
-		})}
+		onclick={panelAction('clipboard')}
 	>
 		<IconClipboard size={20} />
 	</ToolButton>
@@ -132,9 +137,10 @@
 			: 'Transfers'}
 		pressed={chrome.transfersOpen}
 		disabled={false}
-		onclick={act(() => {
-			chrome.toggleTransfers();
-		})}
+		onclick={(event: ToolClick) => {
+			chrome.toggleTransfers(event.currentTarget);
+			after();
+		}}
 	>
 		<IconArrowsTransferUpDown size={20} />
 		{#if chrome.transfersRunning > 0}
@@ -147,9 +153,7 @@
 		label="Picture settings"
 		pressed={chrome.panel === 'settings'}
 		disabled={false}
-		onclick={act(() => {
-			chrome.toggle('settings');
-		})}
+		onclick={panelAction('settings')}
 	>
 		<IconAdjustmentsHorizontal size={20} />
 	</ToolButton>
@@ -159,9 +163,7 @@
 		label="Displays"
 		pressed={chrome.panel === 'display'}
 		disabled={false}
-		onclick={(event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
-			chrome.togglePicker('display', event.currentTarget);
-		}}
+		onclick={panelAction('display')}
 	>
 		<IconDeviceDesktop size={20} />
 	</ToolButton>
@@ -171,9 +173,7 @@
 		label="Zoom"
 		pressed={chrome.panel === 'zoom'}
 		disabled={false}
-		onclick={(event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
-			chrome.togglePicker('zoom', event.currentTarget);
-		}}
+		onclick={panelAction('zoom')}
 	>
 		<IconZoomIn size={20} />
 	</ToolButton>

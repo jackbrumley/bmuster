@@ -964,3 +964,33 @@ fn viewport_crop_in_watch_keeps_input_disabled() {
     h.send(r#"{"type":"pointer","x":10,"y":10,"buttons":1}"#);
     assert!(h.recorder.take().is_empty());
 }
+
+#[test]
+fn viewport_crop_quality_change_resends_the_complete_picture() {
+    let mut h = harness_with(Mode::Watch, vec![display("A", 0, 192, 64)]);
+    let generation = crop_generation(&h.send(VIEWPORT_HELLO));
+    h.send(r#"{"type":"settings","quality":"medium","scale":"fit","maxFps":30}"#);
+    h.screen.lock().unwrap().paint = (0..192)
+        .step_by(2)
+        .flat_map(|x| {
+            (0..64).step_by(2).map(move |y| {
+                let shade = ((x * 7 + y * 13) % 256) as u8;
+                (Rect::new(x, y, 2, 2), [shade, 255 - shade, shade / 2, 0])
+            })
+        })
+        .collect();
+    request_crop(&mut h, generation, 41, 97);
+    let medium = h.tick();
+    ack_frames(&mut h, &medium);
+
+    h.send(r#"{"type":"settings","quality":"extra-high","scale":"fit","maxFps":30}"#);
+    let extra_high = h.tick();
+    let batches = frames(&extra_high);
+    assert!(texts(&extra_high).is_empty(), "same crop");
+    assert_eq!(
+        batches[0][2] & (FLAG_KEYFRAME | FLAG_LAST_PART),
+        FLAG_KEYFRAME | FLAG_LAST_PART
+    );
+    assert_eq!(batches[0][HEADER_LEN..HEADER_LEN + 2], 2u16.to_le_bytes());
+    assert!(batches[0].len() > frames(&medium)[0].len());
+}

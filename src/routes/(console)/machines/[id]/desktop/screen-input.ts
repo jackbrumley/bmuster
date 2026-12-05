@@ -3,7 +3,7 @@ import type { InputKind } from './cursor-plan.ts';
 import { KeyFilter, toDisplay, type Point } from './input.ts';
 import type { CursorFeed } from './local-cursor.ts';
 import { TouchGestures, type Geometry, type Later, type TouchMode } from './touch-gestures.ts';
-import { edgePanned, sameZoom, visibleArea, zoomAt, zoomed, zoomedBox, type Zoom } from './zoom.ts';
+import { edgePanned, sameZoom, zoomAt, zoomed, zoomedBox, type Zoom } from './zoom.ts';
 
 /**
  * Joins the viewer's mouse, keyboard and fingers on the screen element to
@@ -105,13 +105,9 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 		if (shape === undefined || mouse === undefined || !zoomed(current) || !host.canPan()) {
 			return;
 		}
-		const area = visibleArea(shape.box, current, shape.picture);
-		if (
-			mouse.x < area.left ||
-			mouse.y < area.top ||
-			mouse.x >= area.left + area.width ||
-			mouse.y >= area.top + area.height
-		) {
+		// A letterbox bar can sit beside a pannable edge, especially with All screens.
+		const { left, top, width, height } = shape.box;
+		if (mouse.x < left || mouse.y < top || mouse.x >= left + width || mouse.y >= top + height) {
 			return;
 		}
 		const elapsed = Math.min(Math.max(now - mouseAtTime, 0), 50);
@@ -232,7 +228,8 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 	on('pointercancel', releaseAll);
 	on('pointerleave', clearMouse);
 	surface.addEventListener('pointerover', enteredControl);
-	function enteredControl(event: PointerEvent): void {
+	surface.addEventListener('focusin', enteredControl);
+	function enteredControl(event: Event): void {
 		if (event.target !== surface) {
 			clearMouse();
 		}
@@ -289,6 +286,7 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 			detach();
 		}
 		surface.removeEventListener('pointerover', enteredControl);
+		surface.removeEventListener('focusin', enteredControl);
 		clearMouse();
 		window.removeEventListener('blur', releaseAll);
 		document.removeEventListener('visibilitychange', onVisibility);

@@ -15,6 +15,22 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.5.6',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'In a full-screen desktop session on a laptop, click Zoom in and leave the panel open. Move the pointer towards the right or left edge and check that the picture pans',
+				'While zoomed in with Scale set to Fit, switch from Medium to Extra high and check that the entire cropped picture refreshes',
+				'Click outside Picture settings to close it. Disconnect and reconnect, and check that the first picture is fresh'
+			]
+		},
+		changes: [
+			'Mouse edge panning works while the Zoom panel is open, including beside letterbox bars',
+			'The zoomed picture redraws as a whole when a frame is incomplete, and reconnecting requests a fresh picture',
+			'Click outside the desktop controls to close their panels'
+		]
+	},
+	{
 		version: '0.5.5',
 		testing: {
 			kind: 'steps',

@@ -1,6 +1,7 @@
 import {
 	FLAG_KEYFRAME,
 	FLAG_LAST_PART,
+	coversFrame,
 	parseFrame,
 	type FrameHeader,
 	type Tile
@@ -47,7 +48,7 @@ function isMode(text: string): text is DesktopMode {
 
 /** The frame after `seq`, wrapping at 32 bits. */
 function nextSeq(seq: number): number {
-	return (seq + 1) % 0x1_0000_0000;
+	return seq === 0xffff_ffff ? 1 : seq + 1;
 }
 
 export class DesktopSession {
@@ -91,6 +92,9 @@ export class DesktopSession {
 	#parts: { seq: number; tiles: Tile[] } | undefined;
 	#lastDrawn: number | undefined;
 	#receivedCrop: DesktopRegion | undefined;
+	/** The crop and sequence which the canvas actually drew. */
+	#drawnCrop: { region: DesktopRegion; seq: number } | undefined;
+	#pictureRecovery: ReturnType<typeof setInterval> | undefined;
 	#cropNeedsKeyframe = false;
 	#awaitingDisplays = false;
 	#hasOverview = $state(false);
@@ -120,6 +124,7 @@ export class DesktopSession {
 		this.#link = new SessionLink(route, machineId, {
 			attached: () => {
 				this.#connectionEpoch += 1;
+				this.#resetPicture();
 			},
 			ready: () => {
 				this.#greet();
@@ -134,7 +139,7 @@ export class DesktopSession {
 				this.#connectionEpoch += 1;
 				this.#clearApprovalTimer();
 				// The next session is a fresh choice: only a reattach keeps the mode.
-				this.#resetCrop();
+				this.#resetPicture();
 				this.mode = undefined;
 				this.screen = undefined;
 				this.clipboard.stop();
@@ -300,14 +305,41 @@ export class DesktopSession {
 		}, 140);
 	}
 
+	#repairPicture(): void {
+		this.#drawnCrop = undefined;
+		if (this.#pictureRecovery === undefined) {
+			this.requestKeyframe();
+			// The agent rate-limits keyframe requests. Retry even if the screen is idle.
+			this.#pictureRecovery = setInterval(() => {
+				if (this.connection.kind === 'live' && this.connection.ready) this.requestKeyframe();
+			}, 1000);
+		}
+	}
+
+	#finishPictureRepair(): void {
+		clearInterval(this.#pictureRecovery);
+		this.#pictureRecovery = undefined;
+	}
+
 	#resetCrop(): void {
 		clearTimeout(this.#cropTimer);
+		this.#finishPictureRepair();
+		this.#drawnCrop = undefined;
 		this.#requestedCrop = undefined;
 		this.#receivedCrop = undefined;
 		this.#cropNeedsKeyframe = false;
 		this.#hasOverview = false;
 		this.crop = undefined;
 		this.#imageEpoch += 1;
+	}
+
+	#resetPicture(): void {
+		this.#resetCrop();
+		this.#parts = undefined;
+		this.#lastDrawn = undefined;
+		this.#drawing = Promise.resolve();
+		this.#canvas.clearOverview();
+		this.frameSize = undefined;
 	}
 
 	/** Ends the session on the machine. */
@@ -525,24 +557,43 @@ export class DesktopSession {
 		if (!keyframe && this.#lastDrawn !== undefined && seq !== nextSeq(this.#lastDrawn)) {
 			this.requestKeyframe();
 		}
-		if (this.#cropNeedsKeyframe && !keyframe) {
+		if (this.#cropNeedsKeyframe && !keyframe && this.#receivedCrop === undefined) {
 			this.requestKeyframe();
 			this.#send({ type: 'ack', seq });
 			return;
 		}
 		this.#cropNeedsKeyframe = false;
 		const crop = this.#receivedCrop;
+		const negotiated = this.viewportGeneration !== undefined;
 		const epoch = this.#imageEpoch;
 		const connection = this.#connectionEpoch;
 		const current = () => epoch === this.#imageEpoch;
 		this.#lastDrawn = seq;
 		this.stalled = false;
 		this.#drawing = this.#drawing
-			.then(() => this.#canvas.draw(header, parts.tiles, crop !== undefined, current))
+			.then(() => {
+				if (!current()) return false;
+				if (negotiated) {
+					const previous = this.#drawnCrop;
+					const valid = keyframe
+						? coversFrame(header, parts.tiles)
+						: crop === undefined
+							? this.#hasOverview
+							: previous?.region === crop && nextSeq(previous.seq) === seq;
+					if (!valid) {
+						if (crop === undefined) this.#hasOverview = false;
+						this.#repairPicture();
+						return false;
+					}
+				}
+				return this.#canvas.draw(header, parts.tiles, crop !== undefined, current);
+			})
 			.then(
 				(drawn) => {
 					if (!drawn || !current()) return;
 					this.#frames += 1;
+					this.#drawnCrop = crop === undefined ? undefined : { region: crop, seq };
+					this.#finishPictureRepair();
 					this.crop = crop;
 					if (crop === undefined) {
 						this.frameSize = { width: header.width, height: header.height };
@@ -551,7 +602,13 @@ export class DesktopSession {
 				},
 				() => {
 					// A tile that would not decode: draw everything again.
-					if (current()) this.requestKeyframe();
+					if (!current()) return;
+					if (negotiated) {
+						if (crop === undefined) this.#hasOverview = false;
+						this.#repairPicture();
+					} else {
+						this.requestKeyframe();
+					}
 				}
 			)
 			.then(() => {

@@ -67,6 +67,7 @@ export class SessionChrome {
 	/** Files through the screen; undefined where files are never allowed (a share link). */
 	readonly zoom: ZoomControls;
 	#panelTrigger: HTMLButtonElement | undefined;
+	#transfersTrigger: HTMLButtonElement | undefined;
 	readonly files: DesktopFiles | undefined;
 	readonly #session: () => DesktopSession | undefined;
 	readonly #canControl: () => boolean;
@@ -211,20 +212,23 @@ export class SessionChrome {
 		this.#putAway = offer?.kind === 'offer' ? offer.offerId : undefined;
 	}
 
-	toggle(panel: Exclude<ChromePanel, 'none'>): void {
-		this.open = this.open === panel ? 'none' : panel;
+	togglePanel(panel: Exclude<ChromePanel, 'none'>, trigger: HTMLButtonElement): void {
+		if (this.open === panel) {
+			this.dismissPanel(false);
+		} else {
+			this.#panelTrigger = trigger;
+			this.open = panel;
+		}
 	}
 
-	isPickerTrigger(target: Node): boolean {
-		return this.#panelTrigger?.contains(target) === true;
+	isPanelTrigger(target: Node): boolean {
+		return (
+			this.#panelTrigger?.contains(target) === true ||
+			this.#transfersTrigger?.contains(target) === true
+		);
 	}
 
-	togglePicker(panel: 'display' | 'zoom', trigger: HTMLButtonElement): void {
-		this.#panelTrigger = trigger;
-		this.toggle(panel);
-	}
-
-	dismissPicker(restoreFocus: boolean): void {
+	dismissPanel(restoreFocus: boolean): void {
 		this.open = 'none';
 		if (restoreFocus) {
 			this.#panelTrigger?.focus();
@@ -232,8 +236,17 @@ export class SessionChrome {
 		this.#panelTrigger = undefined;
 	}
 
-	toggleTransfers(): void {
+	toggleTransfers(trigger: HTMLButtonElement): void {
 		this.files?.togglePanel();
+		this.#transfersTrigger = this.transfersOpen ? trigger : undefined;
+	}
+
+	dismissPanels(): void {
+		this.dismissPanel(false);
+		if (this.files !== undefined) {
+			this.files.panelOpen = false;
+		}
+		this.#transfersTrigger = undefined;
 	}
 
 	upload(): void {
@@ -259,7 +272,7 @@ export class SessionChrome {
 	}
 
 	selectDisplay(id: string): void {
-		this.dismissPicker(false);
+		this.dismissPanel(false);
 		this.session?.selectDisplay(id);
 		this.focusScreen();
 	}

@@ -35,18 +35,18 @@
 		floating: boolean;
 	} = $props();
 
-	let picker = $state<HTMLElement>();
+	let panels = $state<HTMLElement>();
 	const pickerOpen = $derived(chrome.panel === 'display' || chrome.panel === 'zoom');
 
 	function dismissOutside(event: PointerEvent): void {
 		const target = event.target;
 		if (
-			picker instanceof HTMLElement &&
+			panels instanceof HTMLElement &&
 			target instanceof Node &&
-			!picker.contains(target) &&
-			!chrome.isPickerTrigger(target)
+			!panels.contains(target) &&
+			!chrome.isPanelTrigger(target)
 		) {
-			chrome.dismissPicker(false);
+			chrome.dismissPanels();
 		}
 	}
 
@@ -54,7 +54,7 @@
 		if (pickerOpen && event.key === 'Escape' && !event.defaultPrevented) {
 			event.preventDefault();
 			event.stopPropagation();
-			chrome.dismissPicker(true);
+			chrome.dismissPanel(true);
 		}
 	}
 
@@ -72,72 +72,82 @@
 
 <svelte:window onpointerdown={dismissOutside} onkeydowncapture={dismissWithEscape} />
 
-{#if pickerOpen}
-	<div class="picker" bind:this={picker} use:focusPicker>
-		<Panel heading={undefined} actions={undefined} tone="normal" padding="normal">
-			{#if chrome.panel === 'display'}
-				<ChipGroup
-					label="Display"
-					options={chrome.displays}
-					bind:value={
-						() => chrome.display,
-						(value: string | null) => {
-							if (value !== null) chrome.selectDisplay(value);
-						}
-					}
-				/>
-			{:else}
-				<ZoomControls controls={chrome.zoom} />
+{#if chrome.panel !== 'none' || chrome.transfersOpen}
+	<div class="panels" bind:this={panels}>
+		{#if pickerOpen}
+			<div class="picker" use:focusPicker>
+				<Panel heading={undefined} actions={undefined} tone="normal" padding="normal">
+					{#if chrome.panel === 'display'}
+						<ChipGroup
+							label="Display"
+							options={chrome.displays}
+							bind:value={
+								() => chrome.display,
+								(value: string | null) => {
+									if (value !== null) chrome.selectDisplay(value);
+								}
+							}
+						/>
+					{:else}
+						<ZoomControls controls={chrome.zoom} />
+					{/if}
+				</Panel>
+			</div>
+		{:else if chrome.panel === 'settings' && chrome.session !== undefined}
+			<DesktopSettings
+				settings={chrome.session.settings}
+				autoLevel={chrome.session.autoLevel}
+				agentVersion={chrome.machine.agentVersion}
+				onchange={(next: PictureSettings) => {
+					chrome.changeSettings(next);
+				}}
+			/>
+		{:else if chrome.panel === 'clipboard' && chrome.session !== undefined}
+			<ClipboardPanel clipboard={chrome.session.clipboard} getCopied={chrome.getCopied} />
+		{:else if chrome.panel === 'keys'}
+			{#if touch && chrome.session !== undefined}
+				{@const clipboard = chrome.session.clipboard}
+				<div class="touch">
+					<KeyBar
+						osFamily={chrome.machine.osFamily}
+						{send}
+						onkeyboard={undefined}
+						onpaste={(text: string) => {
+							clipboard.pasteFromKeyboard(text);
+						}}
+					/>
+					<TouchInputChoice
+						value={chrome.touchMode}
+						onchange={(next: TouchMode) => {
+							chrome.chooseTouchMode(next);
+						}}
+					/>
+				</div>
 			{/if}
-		</Panel>
-	</div>
-{:else if chrome.panel === 'settings' && chrome.session !== undefined}
-	<DesktopSettings
-		settings={chrome.session.settings}
-		autoLevel={chrome.session.autoLevel}
-		agentVersion={chrome.machine.agentVersion}
-		onchange={(next: PictureSettings) => {
-			chrome.changeSettings(next);
-		}}
-	/>
-{:else if chrome.panel === 'clipboard' && chrome.session !== undefined}
-	<ClipboardPanel clipboard={chrome.session.clipboard} getCopied={chrome.getCopied} />
-{:else if chrome.panel === 'keys'}
-	{#if touch && chrome.session !== undefined}
-		{@const clipboard = chrome.session.clipboard}
-		<div class="touch">
-			<KeyBar
+			<KeysMenu
 				osFamily={chrome.machine.osFamily}
 				{send}
-				onkeyboard={undefined}
-				onpaste={(text: string) => {
-					clipboard.pasteFromKeyboard(text);
+				afterSend={() => {
+					chrome.focusScreen();
 				}}
+				footnote={floating
+					? `${CONTROLS_SHORTCUT} collapses and expands these controls; it is never sent to the machine.`
+					: undefined}
 			/>
-			<TouchInputChoice
-				value={chrome.touchMode}
-				onchange={(next: TouchMode) => {
-					chrome.chooseTouchMode(next);
-				}}
-			/>
-		</div>
-	{/if}
-	<KeysMenu
-		osFamily={chrome.machine.osFamily}
-		{send}
-		afterSend={() => {
-			chrome.focusScreen();
-		}}
-		footnote={floating
-			? `${CONTROLS_SHORTCUT} collapses and expands these controls; it is never sent to the machine.`
-			: undefined}
-	/>
-{/if}
-{#if chrome.transfersOpen && chrome.files !== undefined}
-	<TransfersPanel sender={chrome.files.sender} />
+		{/if}
+		{#if chrome.transfersOpen && chrome.files !== undefined}
+			<TransfersPanel sender={chrome.files.sender} />
+		{/if}
+	</div>
 {/if}
 
 <style>
+	.panels {
+		display: grid;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+
 	.picker {
 		justify-self: start;
 		max-width: 100%;

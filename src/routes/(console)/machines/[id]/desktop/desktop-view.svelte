@@ -133,8 +133,6 @@
 	}
 	const sending = filesFor();
 
-	let inputBlocked = $state(false);
-
 	const chrome = new SessionChrome({
 		zoom: {
 			scale: () => zoom.scale,
@@ -374,7 +372,7 @@
 			geometry,
 			touchMode: () => chrome.touchMode,
 			readZoom: () => zoom,
-			canPan: () => !inputBlocked && chrome.panel === 'none',
+			canPan: () => chrome.panel === 'none' || chrome.panel === 'zoom',
 			zoom: (next) => {
 				zoom = next;
 			},
@@ -422,12 +420,6 @@
 	class:filling={screenMode.filling}
 	class:hidden={!inWindow && (chrome.choosing || poppedOut)}
 	class:watching={watchOnly}
-	onfocusin={(event) => {
-		inputBlocked = event.target !== stage;
-	}}
-	onfocusout={() => {
-		inputBlocked = false;
-	}}
 	bind:this={stage}
 	style:aspect-ratio={over
 		? undefined

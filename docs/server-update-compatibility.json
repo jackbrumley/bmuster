@@ -174,5 +174,9 @@
 	"0.5.5": {
 		"minimumLauncher": "0.4.1",
 		"rollbackFrom": ["0.5.4"]
+	},
+	"0.5.6": {
+		"minimumLauncher": "0.4.1",
+		"rollbackFrom": ["0.5.5"]
 	}
 }
