@@ -41,6 +41,8 @@
 		justify-content: center;
 		gap: var(--space-2);
 		flex-shrink: 0;
+		/* A long label wraps instead of pushing the page sideways on a phone. */
+		max-width: 100%;
 		min-height: 40px;
 		padding: var(--space-2) var(--space-4);
 		border-radius: var(--radius-pill);

@@ -20,6 +20,8 @@ jobs:
     name: Verify
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      RUST_VERSION: '1.94.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -37,5 +39,20 @@ jobs:
       - name: Install the test browser
         run: npx playwright install --with-deps chromium
 
+      # The Rust version the agent is linted with on the developer's computer: a
+      # newer clippy adds rules, which are taken on deliberately.
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST_VERSION"
+
+      # Throwaway settings, as scripts/release-server.ts uses: the build and
+      # the dead-code check read them, and no database file is made.
       - name: Verify
-        run: npm run verify
+        env:
+          DATABASE_PATH: ':memory:'
+          RELEASES_PATH: tests/no-releases
+        run: |
+          SECRETS_KEY="$(openssl rand -base64 32)"
+          export SECRETS_KEY
+          npm run verify
