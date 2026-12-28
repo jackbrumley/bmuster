@@ -18,6 +18,7 @@ import {
 	type ChromeAction,
 	type SessionStatus
 } from './session-actions.ts';
+import { NO_COVER, type SheetCover } from './sheet-layout.ts';
 import { isRunning } from './stage-state.ts';
 import type { TouchMode } from './touch-gestures.ts';
 import type { ZoomControls } from './zoom.ts';
@@ -61,6 +62,8 @@ export class SessionChrome {
 	open = $state<ChromePanel>('none');
 	/** How a finger drives the pointer; remembered in this browser. */
 	touchMode = $state<TouchMode>('trackpad');
+	/** What the open controls sheet covers of the stage, for the fixed cursor's centre. */
+	cover = $state.raw<SheetCover>(NO_COVER);
 	/** The offer whose notice the person put away. */
 	#putAway = $state<string | undefined>(undefined);
 

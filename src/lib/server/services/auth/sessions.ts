@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, lt, ne, or } from 'drizzle-orm';
+import { and, eq, gt, ne, not, or, type SQL } from 'drizzle-orm';
 import { consoleSessions } from '../../database/schema.ts';
 import type { Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
@@ -7,12 +7,16 @@ import { recordAudit } from '../audit/audit.ts';
 /**
  * Console sessions (SPEC-SIGN-IN S5, S6): an opaque random id in a cookie;
  * the database keeps only its SHA-256. A session ends after 12 hours without
- * a request or 30 days after it started, whichever comes first.
+ * a request or 30 days after it started, whichever comes first; one the person
+ * asked to be kept signed in on (SPEC-PHONE-SESSIONS part B) after 14 days
+ * without a request or 90 days. Which it is stays with the session's row.
  */
 export const SESSION_COOKIE = 'bmuster_session';
 
 export const SESSION_IDLE_MS = 12 * 60 * 60_000;
 export const SESSION_MAX_MS = 30 * 24 * 60 * 60_000;
+export const REMEMBERED_IDLE_MS = 14 * 24 * 60 * 60_000;
+export const REMEMBERED_MAX_MS = 90 * 24 * 60 * 60_000;
 
 /** `last_seen_at` is written at most this often, not on every request. */
 const TOUCH_EVERY_MS = 60_000;
@@ -25,7 +29,7 @@ export type SessionCookieOptions = {
 	expires: Date;
 };
 
-/** HttpOnly, always Secure, SameSite=Lax; the browser drops it at the 30-day limit. */
+/** HttpOnly, always Secure, SameSite=Lax; the browser drops it at the session's longest limit. */
 export function sessionCookieOptions(expiresAt: Date): SessionCookieOptions {
 	return { path: '/', httpOnly: true, secure: true, sameSite: 'lax', expires: expiresAt };
 }
@@ -39,11 +43,12 @@ export function hashSessionToken(token: string): string {
 export function startSession(
 	database: Queryable,
 	userId: string,
+	remember: boolean,
 	client: { userAgent: string; ip: string },
 	now: number
 ): StartedSession {
 	const token = randomBytes(32).toString('base64url');
-	const expiresAt = new Date(now + SESSION_MAX_MS);
+	const expiresAt = new Date(now + (remember ? REMEMBERED_MAX_MS : SESSION_MAX_MS));
 	database
 		.insert(consoleSessions)
 		.values({
@@ -53,10 +58,24 @@ export function startSession(
 			lastSeenAt: new Date(now),
 			expiresAt,
 			userAgent: client.userAgent.slice(0, 300),
-			ip: client.ip
+			ip: client.ip,
+			remembered: remember
 		})
 		.run();
 	return { token, expiresAt };
+}
+
+/** The rows that have not run out at `now`, each by its own idle limit (the longest is in `expiresAt`). */
+function stillOpen(now: number): SQL | undefined {
+	const seenWithin = (remembered: boolean, idleMs: number) =>
+		and(
+			eq(consoleSessions.remembered, remembered),
+			gt(consoleSessions.lastSeenAt, new Date(now - idleMs))
+		);
+	return and(
+		gt(consoleSessions.expiresAt, new Date(now)),
+		or(seenWithin(false, SESSION_IDLE_MS), seenWithin(true, REMEMBERED_IDLE_MS))
+	);
 }
 
 export type FoundSession = { kind: 'none' } | { kind: 'active'; userId: string };
@@ -72,7 +91,8 @@ export function findSession(database: Queryable, token: string, now: number): Fo
 	if (row === undefined) {
 		return { kind: 'none' };
 	}
-	const idle = now - row.lastSeenAt.getTime() >= SESSION_IDLE_MS;
+	const idleMs = row.remembered ? REMEMBERED_IDLE_MS : SESSION_IDLE_MS;
+	const idle = now - row.lastSeenAt.getTime() >= idleMs;
 	if (idle || row.expiresAt.getTime() <= now) {
 		database.delete(consoleSessions).where(eq(consoleSessions.idHash, idHash)).run();
 		return { kind: 'none' };
@@ -100,15 +120,26 @@ export function endSessionsForUser(database: Queryable, userId: string): void {
 
 /** Removes every session that has run out. Called at sign-in, so the table stays small. */
 export function pruneSessions(database: Queryable, now: number): void {
-	database
-		.delete(consoleSessions)
-		.where(
-			or(
-				lt(consoleSessions.expiresAt, new Date(now)),
-				lt(consoleSessions.lastSeenAt, new Date(now - SESSION_IDLE_MS))
-			)
-		)
-		.run();
+	const open = stillOpen(now);
+	if (open === undefined) {
+		throw new Error('The open-session condition is empty; refusing to delete every session.');
+	}
+	database.delete(consoleSessions).where(not(open)).run();
+}
+
+/**
+ * Whether the person is still signed in anywhere: what a running remote session needs
+ * (SPEC-PHONE-SESSIONS part C).
+ */
+export function hasOpenSession(database: Queryable, userId: string, now: number): boolean {
+	return (
+		database
+			.select({ idHash: consoleSessions.idHash })
+			.from(consoleSessions)
+			.where(and(eq(consoleSessions.userId, userId), stillOpen(now)))
+			.limit(1)
+			.get() !== undefined
+	);
 }
 
 /** How many sessions a person has open. */
@@ -125,8 +156,7 @@ function otherOpenSessions(userId: string, token: string, now: number) {
 	return and(
 		eq(consoleSessions.userId, userId),
 		ne(consoleSessions.idHash, hashSessionToken(token)),
-		gt(consoleSessions.expiresAt, new Date(now)),
-		gt(consoleSessions.lastSeenAt, new Date(now - SESSION_IDLE_MS))
+		stillOpen(now)
 	);
 }
 

@@ -54,10 +54,14 @@ fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
 /// `sid` must point to a valid SID.
 pub(super) unsafe fn sid_text(sid: PSID) -> Result<String> {
     let mut text = PWSTR::null();
+    // SAFETY: the caller gives a valid SID; `text` is a valid out-pointer.
     unsafe {
         ConvertSidToStringSidW(sid, &mut text)?;
     }
+    // SAFETY: the call succeeded, so `text` is a NUL-terminated string.
     let value = unsafe { text.to_string() };
+    // SAFETY: ConvertSidToStringSidW allocated `text` with LocalAlloc; it is
+    // freed once and not used after.
     unsafe {
         LocalFree(Some(HLOCAL(text.0.cast())));
     }
@@ -68,6 +72,8 @@ fn verify_acl(file: &File) -> Result<()> {
     let mut owner = PSID::default();
     let mut acl: *mut ACL = std::ptr::null_mut();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `file` is open; the out-pointers are valid, and `owner` and `acl`
+    // point into `descriptor`, which is freed only at the end.
     unsafe {
         GetSecurityInfo(
             HANDLE(file.as_raw_handle()),
@@ -82,15 +88,22 @@ fn verify_acl(file: &File) -> Result<()> {
         .ok()?;
     }
     let checked = (|| -> Result<()> {
+        // SAFETY: `owner` points into `descriptor`, still allocated; a missing
+        // owner is null, which the conversion refuses.
         let owner = unsafe { sid_text(owner)? };
         if !matches!(owner.as_str(), "S-1-5-18" | "S-1-5-32-544") || acl.is_null() {
             bail!("Untrusted status owner or missing DACL");
         }
-        for index in 0..unsafe { (*acl).AceCount } {
+        // SAFETY: not null (checked above), so a valid ACL in `descriptor`.
+        let count = unsafe { (*acl).AceCount };
+        for index in 0..count {
             let mut ace = std::ptr::null_mut();
+            // SAFETY: `acl` is a valid ACL and `index` is below its count.
             unsafe {
                 GetAce(acl, u32::from(index), &mut ace)?;
             }
+            // SAFETY: GetAce succeeded, so `ace` points to an ACE in
+            // `descriptor`; every kind starts with this header.
             let header = unsafe { &*ace.cast::<ACE_HEADER>() };
             if header.AceType == 1 {
                 continue;
@@ -98,17 +111,29 @@ fn verify_acl(file: &File) -> Result<()> {
             if header.AceType != 0 {
                 bail!("Unsupported status ACL entry");
             }
-            let allowed = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
-            let sid = PSID(std::ptr::addr_of!(allowed.SidStart).cast_mut().cast());
+            let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
+            // SAFETY: type 0 is an access-allowed ACE. The SID runs on past
+            // `SidStart`, so its address comes from the ACE's own pointer,
+            // not from a reference to that one field.
+            let (mask, sid) = unsafe {
+                (
+                    (*allowed).Mask,
+                    PSID(std::ptr::addr_of_mut!((*allowed).SidStart).cast()),
+                )
+            };
+            // SAFETY: an access-allowed ACE holds a valid SID from `SidStart`
+            // on.
             let name = unsafe { sid_text(sid)? };
             if !matches!(name.as_str(), "S-1-5-18" | "S-1-5-32-544")
-                && allowed.Mask & !(FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0) != 0
+                && mask & !(FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0) != 0
             {
                 bail!("A non-administrator can alter tray status");
             }
         }
         Ok(())
     })();
+    // SAFETY: GetSecurityInfo allocated `descriptor` with LocalAlloc; nothing
+    // uses it, or what points into it, after this.
     unsafe {
         LocalFree(Some(HLOCAL(descriptor.0)));
     }
@@ -153,6 +178,7 @@ pub fn write_public(dir: &Path, file: &str, bytes: &[u8]) -> Result<()> {
     std::fs::write(&next, bytes)?;
     let source = wide(next.as_os_str());
     let destination = wide(dir.join(file).as_os_str());
+    // SAFETY: both paths are NUL-terminated and outlive the call.
     unsafe {
         MoveFileExW(
             PCWSTR(source.as_ptr()),
@@ -192,10 +218,13 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 /// The BMuster mark at the notification area's size (SPEC-BRAND-ICON),
 /// plain and with the red dot.
 fn load_icons() -> Result<Icons> {
+    // SAFETY: no pointers; any index is allowed.
     let edge = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
     let make = |connected: bool| -> Result<HICON> {
         let bits =
             super::icon::tray_icon(edge.unsigned_abs(), connected).map_err(anyhow::Error::msg)?;
+        // SAFETY: `bits` is a whole icon image that outlives the call, which
+        // copies it.
         let icon = unsafe {
             CreateIconFromResourceEx(&bits, true, 0x0003_0000, edge, edge, LR_DEFAULTCOLOR)
         }
@@ -213,6 +242,7 @@ fn file_id(path: &Path) -> Option<FileId> {
     // Attributes only, sharing everything: never in the way of an update.
     let file = OpenOptions::new().access_mode(0).open(path).ok()?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: `file` is open and `info` is a valid out-pointer.
     unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.ok()?;
     Some(FileId {
         volume: info.dwVolumeSerialNumber,
@@ -237,6 +267,7 @@ pub struct Instance(HANDLE);
 
 impl Drop for Instance {
     fn drop(&mut self) {
+        // SAFETY: CreateMutexW made the handle, and only this drop closes it.
         unsafe {
             let _ = CloseHandle(self.0);
         }
@@ -247,8 +278,10 @@ impl Drop for Instance {
 /// already holds it (someone ran `tray` by hand beside the starter's).
 pub fn single_instance() -> Result<Option<Instance>> {
     let name = wide(std::ffi::OsStr::new(MUTEX_NAME));
+    // SAFETY: `name` is NUL-terminated and outlives the call.
     let handle = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
         .context("Could not create the tray's single-instance mutex")?;
+    // SAFETY: no arguments; reads this thread's last error.
     let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     let instance = Instance(handle);
     Ok((!already).then_some(instance))
@@ -289,6 +322,7 @@ fn icon_data(window: HWND) -> NOTIFYICONDATAW {
 fn icon(window: HWND, event: IconEvent) {
     match icon_call(SHOWN.get(), event) {
         IconCall::Nothing => {}
+        // SAFETY: the structure states its own size and outlives the call.
         IconCall::Modify => unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &icon_data(window));
         },
@@ -297,12 +331,15 @@ fn icon(window: HWND, event: IconEvent) {
             // An add fails when the icon is already there (Windows also
             // sends TaskbarCreated on a DPI change); a modify that works
             // shows it is.
+            // SAFETY: as above.
             let shown = unsafe {
                 Shell_NotifyIconW(NIM_ADD, &data).as_bool()
                     || Shell_NotifyIconW(NIM_MODIFY, &data).as_bool()
             };
             let was_shown = SHOWN.replace(shown);
             if shown {
+                // SAFETY: a timer of this thread's own window; failing (no
+                // timer) is fine.
                 unsafe {
                     let _ = KillTimer(Some(window), RETRY_TIMER);
                 }
@@ -317,6 +354,7 @@ fn icon(window: HWND, event: IconEvent) {
                     );
                 }
                 let every = u32::try_from(ICON_RETRY.as_millis()).unwrap_or(u32::MAX);
+                // SAFETY: this thread's own window, and no callback.
                 if unsafe { SetTimer(Some(window), RETRY_TIMER, every, None) } == 0 {
                     log::warn!("Could not start the tray icon's retry timer.");
                 }
@@ -379,6 +417,7 @@ fn open_balloon() {
 
 unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match message {
+        // SAFETY: the name is a constant NUL-terminated string.
         _ if message == unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) } => {
             icon(window, IconEvent::TaskbarCreated);
             LRESULT(0)
@@ -393,6 +432,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: 
                 // agent's tray starter runs the current one within seconds
                 // (SPEC-TRAY-SESSIONS, Windows).
                 log::info!("A new agent version is in place; the tray helper restarts on it.");
+                // SAFETY: this thread's own window; nothing uses it after.
                 unsafe {
                     let _ = DestroyWindow(window);
                 }
@@ -413,6 +453,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: 
                     log::warn!("Open management: {error:#}");
                 }
             } else if event == WM_RBUTTONUP {
+                // SAFETY: called on the window's thread with its own window.
                 let result = unsafe { menu(window) };
                 if let Err(error) = result {
                     log::warn!("Tray menu: {error:#}");
@@ -421,6 +462,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: 
             LRESULT(0)
         }
         WM_DESTROY => {
+            // SAFETY: the window is still valid during WM_DESTROY; the icon data
+            // outlives its call.
             unsafe {
                 if SHOWN.replace(false) {
                     let _ = Shell_NotifyIconW(NIM_DELETE, &icon_data(window));
@@ -429,11 +472,13 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wp: WPARAM, lp: 
             }
             LRESULT(0)
         }
+        // SAFETY: the arguments Windows gave this procedure, unchanged.
         _ => unsafe { DefWindowProcW(window, message, wp, lp) },
     }
 }
 
 unsafe fn menu(window: HWND) -> Result<()> {
+    // SAFETY: no arguments; the menu is destroyed below.
     let menu = unsafe { CreatePopupMenu()? };
     let snapshot = status::read();
     let label = snapshot
@@ -455,6 +500,8 @@ unsafe fn menu(window: HWND) -> Result<()> {
         MF_STRING | MF_GRAYED
     };
     let result = (|| -> Result<()> {
+        // SAFETY: our own menu and window; the texts are NUL-terminated and
+        // outlive the calls, and AppendMenuW copies them.
         unsafe {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(label.as_ptr()))?;
             if !viewers.is_empty() {
@@ -483,6 +530,7 @@ unsafe fn menu(window: HWND) -> Result<()> {
         }
         Ok(())
     })();
+    // SAFETY: our own menu, destroyed once and not used after.
     unsafe {
         DestroyMenu(menu)?;
     }
@@ -498,6 +546,8 @@ pub fn run() -> Result<()> {
         windows_sys::Win32::System::Console::FreeConsole();
     }
     // Real pixels, so the icon is made at the notification area's own size.
+    // SAFETY: a process-wide setting with a constant argument, made before any
+    // window.
     if let Err(error) = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) }
     {
         log::debug!("Tray DPI awareness: {error}");
@@ -508,6 +558,8 @@ pub fn run() -> Result<()> {
     let icons = load_icons()?;
     ICONS.set(icons);
     let result = message_loop();
+    // SAFETY: the icons were made by `load_icons`; the message loop, their only
+    // user, has ended.
     unsafe {
         let _ = DestroyIcon(icons.plain);
         let _ = DestroyIcon(icons.connected);
@@ -516,6 +568,9 @@ pub fn run() -> Result<()> {
 }
 
 fn message_loop() -> Result<()> {
+    // SAFETY: plain Win32 calls on this thread; the class and its name are
+    // constants, `procedure` has the signature Windows expects, and every
+    // structure outlives its call.
     unsafe {
         let instance = windows::Win32::System::LibraryLoader::GetModuleHandleW(None)?;
         let class = w!("BMusterAgentTray");
@@ -566,9 +621,8 @@ fn message_loop() -> Result<()> {
 
 pub fn install(binary: &Path) -> Result<()> {
     let dir = status::directory()?;
-    std::fs::create_dir_all(&dir)?;
     // Users may read the status; only SYSTEM and Administrators may change it.
-    bmuster_service::windows::restrict_dir(
+    bmuster_service::windows::create_restricted_dir(
         &dir,
         &[bmuster_service::windows::Grant {
             sid: "S-1-5-32-545",

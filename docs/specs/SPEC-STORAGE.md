@@ -280,6 +280,8 @@ Change-tracking rescans (NTFS change journal, fanotify); resuming a cut-off pass
 
 ## 17. As built, phase 1 (2026-11-11)
 
+- _Since 0.6.1:_ an access rule that asks first holds scans and clean-ups back (SPEC-RECHECK part B).
+
 | #   | Where                                                                                                                                                                                                                               | Tests                                                                         |
 | :-- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
 | S1  | Agent `storage/walk.rs`: an explicit stack (no recursion), `symlink_metadata` entries, Linux blocks × 512 and `(dev, inode)` once for hard links, Windows length with cloud placeholders at 0 and reparse points not walked.        | `storage::walk::tests::s1_*`                                                  |

@@ -34,7 +34,8 @@ pub struct Duplication {
     staging: ID3D11Texture2D,
     width: u32,
     height: u32,
-    metadata: Vec<u8>,
+    /// `u32`s, so it is aligned for the rectangles DXGI writes into it.
+    metadata: Vec<u32>,
 }
 
 /// The adapter output whose device name is the display's id.
@@ -174,11 +175,16 @@ impl Duplication {
         let resource =
             resource.ok_or_else(|| CaptureError::new("AcquireNextFrame gave no image"))?;
         let damage = if info.TotalMetadataBufferSize > 0 {
+            // SAFETY: called between AcquireNextFrame and ReleaseFrame, as
+            // `changed_rects` needs.
             Damage::Rects(unsafe { self.changed_rects(info.TotalMetadataBufferSize)? })
         } else {
             Damage::Unknown
         };
         let texture: ID3D11Texture2D = resource.cast().map_err(failed("desktop texture"))?;
+        // SAFETY: COM calls on this device's own objects. Map succeeded, so
+        // `pData` is `RowPitch` bytes for each of the staging texture's
+        // `height` rows until Unmap, after the last read.
         unsafe {
             self.context.CopyResource(&self.staging, &texture);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
@@ -201,10 +207,19 @@ impl Duplication {
     }
 
     /// Dirty rectangles plus the destinations of moved areas.
+    ///
+    /// # Safety
+    /// A frame is acquired, and `size` is its `TotalMetadataBufferSize`.
     unsafe fn changed_rects(&mut self, size: u32) -> CaptureResult<Vec<Rect>> {
-        self.metadata.resize(size as usize, 0);
+        const { assert!(std::mem::align_of::<DXGI_OUTDUPL_MOVE_RECT>() <= 4) };
+        const { assert!(std::mem::align_of::<RECT>() <= 4) };
+        self.metadata.resize((size as usize).div_ceil(4), 0);
         let mut rects = Vec::new();
         let mut used = 0u32;
+        // SAFETY: `metadata` holds at least `size` bytes, aligned for both
+        // structures (`u32`s, checked above). Each call writes `used` bytes of
+        // whole structures, never more than `size`, and each slice is read
+        // before the next call writes over it.
         unsafe {
             self.duplication
                 .GetFrameMoveRects(

@@ -146,6 +146,12 @@ Two things, kept somewhere other than the server's own disk:
 - **`server.env`**, in the data folder (`/var/lib/bmuster-server` on Linux, `C:\ProgramData\BMuster Server` on Windows). It holds the key that encrypts BMuster's secrets. Without it, a restored database can't decrypt two-factor, single sign-on, email or the server's own key, and every machine would need enrolling again.
 - **The daily database snapshots** in the `backups` folder beside it (kept 14 days).
 
+### Everyone in Activity has the same address. Why?
+
+BMuster is behind a reverse proxy (Nginx Proxy Manager, Traefik, Caddy) that nobody has told it to trust, so it records the proxy's address for everyone, and everyone shares one sign-in limit. An admin sees a notice about it. Open **Settings → Security → Trusted proxies**, check that the address shown is your proxy, and press **Trust this proxy**. If the address shown for you is then another proxy, trust that one too, until it shows your own.
+
+For a proxy in Docker, trust its network's range (such as `172.18.0.0/16`), because a container's address can change. Trust only your proxies: anyone who connects from a trusted address can choose the address recorded for them.
+
 ### What does BMuster encrypt?
 
 Passwords are hashed (Argon2id). Secrets are encrypted with the key in `server.env`: single sign-on client secrets, the email password, two-factor secrets and the server's signing key. Recovery codes and AI assistants' tokens are stored only as hashes. For everything else in the database, use disk encryption (LUKS on Linux, BitLocker on Windows).

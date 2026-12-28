@@ -13,7 +13,8 @@ import { SHARE_LINK_LIMIT } from '#lib/server/services/share-links/share-link-li
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import { enrolFakeAgent } from '#tests/helpers/fake-agent.ts';
-import { addTestUser } from '#tests/helpers/people.ts';
+import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
+import { addTestUser, signedIn } from '#tests/helpers/people.ts';
 import { GET as listGet, POST as createPost } from '../../api/machines/[id]/share-links/+server.ts';
 import { GET as allGet } from '../../api/share-links/+server.ts';
 import { DELETE as endDelete } from '../../api/share-links/[id=uuid]/+server.ts';
@@ -51,18 +52,26 @@ function consoleEvent(
 	body: unknown
 ): RequestEvent {
 	const url = new URL(`https://bmuster.test${path}`);
-	const partial: Pick<RequestEvent, 'locals' | 'url' | 'request' | 'params' | 'getClientAddress'> =
-		{
-			locals: { session },
-			url,
-			params,
-			request: new Request(url, {
-				method,
-				headers: { 'content-type': 'application/json', origin: url.origin },
-				...(body === undefined ? {} : { body: JSON.stringify(body) })
-			}),
-			getClientAddress: () => '192.0.2.50'
-		};
+	const cookies = jar();
+	if (session.kind === 'signed-in') {
+		const { sessionToken } = signedIn(database, session.user, Date.now());
+		cookies.set(SESSION_COOKIE, sessionToken, { path: '/' });
+	}
+	const partial: Pick<
+		RequestEvent,
+		'locals' | 'url' | 'request' | 'params' | 'getClientAddress' | 'cookies'
+	> = {
+		locals: { session },
+		url,
+		params,
+		request: new Request(url, {
+			method,
+			headers: { 'content-type': 'application/json', origin: url.origin },
+			...(body === undefined ? {} : { body: JSON.stringify(body) })
+		}),
+		getClientAddress: () => '192.0.2.50',
+		cookies
+	};
 	return partial as RequestEvent;
 }
 

@@ -158,6 +158,7 @@ pub fn start(
                 "--data-dir".into(),
                 data_dir.as_os_str().to_os_string(),
             ],
+            command: None,
         },
         env: helper_environment(),
         cwd: PathBuf::from("/"),

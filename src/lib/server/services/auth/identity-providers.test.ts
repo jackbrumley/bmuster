@@ -3,9 +3,9 @@ import {
 	createProviderRequestSchema,
 	updateProviderRequestSchema
 } from '#lib/schemas/auth/identity-providers.ts';
-import { providerPreset } from '#lib/domain/auth/identity-provider.ts';
+import { providerPreset, SECRET_NEEDED_AGAIN } from '#lib/domain/auth/identity-provider.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW } from '#tests/helpers/people.ts';
 import { identityProviders } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import {
@@ -63,7 +63,7 @@ describe('identity providers (S9)', () => {
 			role: 'admin',
 			password: null
 		});
-		const view = addProvider(database, admin.id, ENTRA, KEY, NOW);
+		const view = addProvider(database, changedBy(admin.id), ENTRA, KEY, NOW);
 		expect(view).toMatchObject({
 			name: 'Microsoft 365',
 			hasClientSecret: true,
@@ -84,10 +84,10 @@ describe('identity providers (S9)', () => {
 			role: 'admin',
 			password: null
 		});
-		const { id } = addProvider(database, admin.id, ENTRA, KEY, NOW);
+		const { id } = addProvider(database, changedBy(admin.id), ENTRA, KEY, NOW);
 		updateProvider(
 			database,
-			admin.id,
+			changedBy(admin.id),
 			id,
 			{ ...ENTRA, name: 'Office', clientSecret: { kind: 'keep' } },
 			KEY,
@@ -99,7 +99,7 @@ describe('identity providers (S9)', () => {
 		});
 		updateProvider(
 			database,
-			admin.id,
+			changedBy(admin.id),
 			id,
 			{ ...ENTRA, newPeople: 'auto-create', clientSecret: { kind: 'replace', value: 'rotated' } },
 			KEY,
@@ -118,10 +118,10 @@ describe('identity providers (S9)', () => {
 			role: 'admin',
 			password: null
 		});
-		const on = addProvider(database, admin.id, ENTRA, KEY, NOW);
+		const on = addProvider(database, changedBy(admin.id), ENTRA, KEY, NOW);
 		addProvider(
 			database,
-			admin.id,
+			changedBy(admin.id),
 			{ ...ENTRA, name: 'Authentik', kind: 'authentik', enabled: false },
 			KEY,
 			NOW
@@ -129,8 +129,68 @@ describe('identity providers (S9)', () => {
 		expect(signInProviders(database)).toEqual([
 			{ id: on.id, name: 'Microsoft 365', kind: 'microsoft-entra' }
 		]);
-		expect(deleteProvider(database, admin.id, on.id, NOW)).toBe(true);
-		expect(deleteProvider(database, admin.id, on.id, NOW)).toBe(false);
+		expect(deleteProvider(database, changedBy(admin.id), on.id, NOW)).toBe(true);
+		expect(deleteProvider(database, changedBy(admin.id), on.id, NOW)).toBe(false);
 		expect(listProviders(database).map((provider) => provider.name)).toEqual(['Authentik']);
+	});
+});
+
+describe('a saved client secret stays with its provider (SPEC-SECURITY-HARDENING A1)', () => {
+	it.each([
+		['issuer', { issuer: 'https://login.attacker.example' }],
+		['client id', { clientId: 'another-client' }]
+	])('SH1: a changed %s needs the secret typed again', async (_what, change) => {
+		const database = testDatabase();
+		const admin = await addTestUser(database, {
+			email: 'ada@example.com',
+			role: 'admin',
+			password: null
+		});
+		const by = changedBy(admin.id);
+		const fields = {
+			name: 'Authentik',
+			kind: 'authentik' as const,
+			issuer: 'https://auth.example.com/application/o/bmuster/',
+			clientId: 'bmuster',
+			scopes: ['openid'],
+			newPeople: 'invited' as const,
+			enabled: true
+		};
+		const { id } = addProvider(database, by, { ...fields, clientSecret: 'first-secret' }, KEY, NOW);
+		const row = () => database.select().from(identityProviders).get();
+		const before = row();
+		expect(
+			updateProvider(
+				database,
+				by,
+				id,
+				{ ...fields, ...change, clientSecret: { kind: 'keep' } },
+				KEY,
+				NOW
+			)
+		).toEqual({ kind: 'refused', message: SECRET_NEEDED_AGAIN });
+		expect(row()).toEqual(before);
+		expect(
+			updateProvider(
+				database,
+				by,
+				id,
+				{ ...fields, ...change, clientSecret: { kind: 'replace', value: 'second-secret' } },
+				KEY,
+				NOW
+			)
+		).toMatchObject({ kind: 'done', provider: change });
+		expect(row()?.clientSecretSealed).not.toBe(before?.clientSecretSealed);
+		// Anything else changes with the secret kept.
+		expect(
+			updateProvider(
+				database,
+				by,
+				id,
+				{ ...fields, ...change, name: 'Work', clientSecret: { kind: 'keep' } },
+				KEY,
+				NOW
+			)
+		).toMatchObject({ kind: 'done', provider: { name: 'Work', hasClientSecret: true } });
 	});
 });

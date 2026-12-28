@@ -68,7 +68,8 @@ export const oauthGrants = sqliteTable(
 				'user-disabled',
 				'not-in-group',
 				'mcp-off',
-				'kill-switch'
+				'kill-switch',
+				'password-changed'
 			]
 		})
 	},

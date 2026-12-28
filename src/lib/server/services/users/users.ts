@@ -4,6 +4,7 @@ import type { InUseSince } from '#lib/domain/settings/donate-reminder.ts';
 import { identityProviders, userIdentities, users } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { alertAdmins, type ChangedBy } from '../notifications/security-alerts.ts';
 import { endSessionsForUser } from '../auth/sessions.ts';
 import { hashPassword } from '../auth/passwords.ts';
 
@@ -108,7 +109,8 @@ function toUserView(row: UserRow, links: { userId: string; providerName: string 
 	};
 }
 
-function userView(database: Queryable, id: string): UserView {
+/** One user as the Users page shows them. */
+export function userView(database: Queryable, id: string): UserView {
 	const row = findUserById(database, id);
 	if (row === undefined) {
 		throw new Error(`No user ${id}`);
@@ -157,12 +159,13 @@ export function userNames(database: Queryable, ids: string[]): Map<string, strin
 }
 
 export type UserChange =
-	{ kind: 'done'; user: UserView } | { kind: 'refused'; status: 404 | 409; message: string };
+	| { kind: 'done'; user: UserView }
+	| { kind: 'refused'; status: 403 | 404 | 409 | 429; message: string };
 
 /** An admin adds (invites) someone. With no password they sign in through a provider. */
 export async function addUser(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	input: { name: string; email: string; role: ConsoleRole; password: string | null },
 	now: number
 ): Promise<UserChange> {
@@ -183,7 +186,7 @@ export async function addUser(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'user-added',
 				target: row.email,
 				machineId: null,
@@ -191,6 +194,14 @@ export async function addUser(
 			},
 			now
 		);
+		if (row.role === 'admin') {
+			alertAdmins(
+				transaction,
+				{ kind: 'admin-added', person: row.name },
+				{ kind: 'user', ...by },
+				now
+			);
+		}
 		return { kind: 'done', user: userView(transaction, row.id) };
 	});
 }
@@ -211,7 +222,7 @@ function otherActiveAdmins(database: Queryable, exceptUserId: string): number {
  */
 export function setDetails(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	userId: string,
 	details: { name: string; email: string },
 	now: number
@@ -258,7 +269,7 @@ export function setDetails(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'user-details-changed',
 				target: email,
 				machineId: null,
@@ -266,6 +277,14 @@ export function setDetails(
 			},
 			now
 		);
+		if (email !== row.email) {
+			alertAdmins(
+				transaction,
+				{ kind: 'email-changed', person: row.name, from: row.email, to: email },
+				{ kind: 'user', ...by },
+				now
+			);
+		}
 		return { kind: 'done', user: userView(transaction, userId) };
 	});
 }
@@ -275,7 +294,7 @@ const LAST_ADMIN =
 
 export function setRole(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	userId: string,
 	role: ConsoleRole,
 	now: number
@@ -299,12 +318,18 @@ export function setRole(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'user-role-changed',
 				target: row.email,
 				machineId: null,
 				detail: { from: row.role, to: role }
 			},
+			now
+		);
+		alertAdmins(
+			transaction,
+			{ kind: 'role-changed', person: row.name, role },
+			{ kind: 'user', ...by },
 			now
 		);
 		return { kind: 'done', user: userView(transaction, userId) };
@@ -314,7 +339,7 @@ export function setRole(
 /** Disables someone and ends every session they have, at once (S6). */
 export function disableUser(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	userId: string,
 	now: number
 ): UserChange {
@@ -338,7 +363,7 @@ export function disableUser(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'user-disabled',
 				target: row.email,
 				machineId: null,
@@ -346,13 +371,22 @@ export function disableUser(
 			},
 			now
 		);
+		// A member's account gives no one control of the server.
+		if (row.role === 'admin') {
+			alertAdmins(
+				transaction,
+				{ kind: 'admin-disabled', person: row.name },
+				{ kind: 'user', ...by },
+				now
+			);
+		}
 		return { kind: 'done', user: userView(transaction, userId) };
 	});
 }
 
 export function enableUser(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	userId: string,
 	now: number
 ): UserChange {
@@ -368,7 +402,7 @@ export function enableUser(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'user-enabled',
 				target: row.email,
 				machineId: null,
@@ -376,49 +410,15 @@ export function enableUser(
 			},
 			now
 		);
-		return { kind: 'done', user: userView(transaction, userId) };
-	});
-}
-
-/**
- * An admin resets a member's password (S12), or sets their own. The member's
- * sessions end, so a session started with the old password does not linger.
- */
-export async function setPassword(
-	database: AppDatabase,
-	actorUserId: string,
-	userId: string,
-	password: string,
-	now: number
-): Promise<UserChange> {
-	const target = findUserById(database, userId);
-	if (target === undefined) {
-		return { kind: 'refused', status: 404, message: 'No user with this id.' };
-	}
-	if (target.role === 'admin' && target.id !== actorUserId) {
-		return {
-			kind: 'refused',
-			status: 409,
-			message: "Only a member's password can be reset. Admins change their own."
-		};
-	}
-	const passwordHash = await hashPassword(password);
-	return database.transaction((transaction) => {
-		setPasswordHash(transaction, userId, passwordHash);
-		if (userId !== actorUserId) {
-			endSessionsForUser(transaction, userId);
+		// A member's account gives no one control of the server.
+		if (row.role === 'admin') {
+			alertAdmins(
+				transaction,
+				{ kind: 'admin-enabled', person: row.name },
+				{ kind: 'user', ...by },
+				now
+			);
 		}
-		recordAudit(
-			transaction,
-			{
-				actor: { kind: 'user', userId: actorUserId },
-				kind: 'user-password-set',
-				target: target.email,
-				machineId: null,
-				detail: {}
-			},
-			now
-		);
 		return { kind: 'done', user: userView(transaction, userId) };
 	});
 }

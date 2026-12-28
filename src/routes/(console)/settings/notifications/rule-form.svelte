@@ -114,7 +114,9 @@
 		'Group of machines',
 		machineGroups,
 		draft.machineGroupId,
-		(id) => (draft.machineGroupId = id),
+		(id) => {
+			draft.machineGroupId = id;
+		},
 		'No groups of machines yet.'
 	)}
 {:else if draft.scopeKind === 'machine'}
@@ -122,7 +124,9 @@
 		'Machine',
 		machines,
 		draft.machineId,
-		(id) => (draft.machineId = id),
+		(id) => {
+			draft.machineId = id;
+		},
 		'No machines yet.'
 	)}
 {/if}
@@ -150,7 +154,9 @@
 			'Group of people',
 			userGroups,
 			draft.userGroupId,
-			(id) => (draft.userGroupId = id),
+			(id) => {
+				draft.userGroupId = id;
+			},
 			''
 		)}
 	{/if}

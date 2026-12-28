@@ -4,7 +4,7 @@ import type { CleanupItemProgress } from '#lib/domain/storage/cleanup.ts';
 import { cleanUpStorageInput, getCleanupResultInput } from '#lib/schemas/mcp/storage-tools.ts';
 import { done, grantAccess } from '#tests/helpers/access.ts';
 import { disconnectFakeAgents } from '#tests/helpers/files-agent.ts';
-import { NOW } from '#tests/helpers/people.ts';
+import { changedBy, NOW } from '#tests/helpers/people.ts';
 import { MINUTE, setUpStorageAssistant } from '#tests/helpers/storage-assistant.ts';
 import { storageCleanups } from '../../database/schema.ts';
 import { createGroup, setGroupMembers } from '../access/groups.ts';
@@ -165,7 +165,12 @@ describe('approving a clean-up (SPEC-MCP M54)', () => {
 			createGroup(database, 'user', admin.id, { name: 'Approvers', description: '' }, NOW)
 		);
 		done(setGroupMembers(database, 'user', admin.id, groupId, [kim.id], NOW));
-		writeApproverSettings(database, admin.id, { mode: 'requester-or-group', groupId }, NOW);
+		writeApproverSettings(
+			database,
+			changedBy(admin.id),
+			{ mode: 'requester-or-group', groupId },
+			NOW
+		);
 		grantAccess(database, {
 			adminId: admin.id,
 			name: 'Kim sees',

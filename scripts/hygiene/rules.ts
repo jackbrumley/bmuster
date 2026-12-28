@@ -67,6 +67,12 @@ export const HYGIENE_RULES = {
 		why: 'Files over 600 lines are the signal to plan a split before they reach the hard limit.',
 		fix: 'Plan and make a split into sub-components, helpers or services.'
 	},
+	'route-server-file-size': {
+		severity: 'violation',
+		section: '6',
+		why: 'A route server file of 200 lines or more holds logic that belongs in a service, where scripts and tests can reach it.',
+		fix: 'Move the logic into src/lib/server/services/<area>/; the route validates, calls the service and replies.'
+	},
 	'git-naming-case': {
 		severity: 'violation',
 		section: '2',
@@ -216,6 +222,51 @@ export const HYGIENE_RULES = {
 		section: '6',
 		why: 'Code the browser loads that imports from src/lib/server/** (even a type) drifts from what the server sends and is one import away from bundling server code.',
 		fix: 'Declare the shape in src/lib/domain/<area>/ and import it from there on both sides; name a server-only route helper *.server.ts.'
+	},
+
+	'foundation-imports-feature-forbidden': {
+		severity: 'violation',
+		section: '6',
+		why: 'Every area builds on settings and audit, so one of them importing a feature area ties the whole server into a knot.',
+		fix: 'Take what it needs as a parameter, or move the code into the feature area.'
+	},
+
+	// Import cycles (scripts/hygiene/import-cycles.ts)
+	'import-cycle-forbidden': {
+		severity: 'violation',
+		section: '6',
+		why: 'Modules that import each other can run before what they need has loaded, and none can be tested or moved alone.',
+		fix: 'Move the shared part into a module of its own, or pass it as a parameter; `import type` does not count.'
+	},
+
+	// Re-exports (scripts/hygiene/re-exports.ts)
+	're-export-forbidden': {
+		severity: 'violation',
+		section: '10',
+		why: 'A re-export is a second path to the same thing, and hides where it is declared.',
+		fix: 'Import the name from the module that declares it, and change every caller (only src/lib/server/database/schema.ts gathers the tables for drizzle-kit).'
+	},
+
+	// Migrations (scripts/hygiene/migrations.ts)
+	'destructive-migration-forbidden': {
+		severity: 'violation',
+		section: '3',
+		why: 'Migrations run by themselves when a server starts, so one that drops, deletes or renames loses the data of every installation.',
+		fix: 'Add new tables or columns and backfill them with UPDATE or INSERT; dropping or renaming is a developer decision.'
+	},
+
+	// Packages (scripts/hygiene/packages.ts)
+	'exact-dependency-version-required': {
+		severity: 'violation',
+		section: '7',
+		why: 'A version range lets two installs of the same commit run different code.',
+		fix: 'Write the exact version in package.json, without `^`, `~`, a tag or a URL.'
+	},
+	'icon-package-forbidden': {
+		severity: 'violation',
+		section: '5',
+		why: 'A second icon set looks different beside Tabler and adds to every page load.',
+		fix: 'Use an icon from @tabler/icons-svelte-runes and remove the other package.'
 	},
 
 	// UI components (scripts/hygiene/ui-components.ts)

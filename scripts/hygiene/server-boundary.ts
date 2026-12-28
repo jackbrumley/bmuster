@@ -1,7 +1,7 @@
 import { dirname, join, normalize } from 'node:path';
 import { findImports } from './imports.ts';
 import type { Report } from './report.ts';
-import type { SourceFile } from './source-file.ts';
+import { isTestFile, type SourceFile } from './source-file.ts';
 
 /**
  * Module boundaries (AGENTS.md §6).
@@ -52,6 +52,32 @@ function serverImportProblem(relPath: string, specifier: string, typeOnly: boole
 	return null;
 }
 
+/** Service areas every other area builds on, so they never build on one (AGENTS.md §6). */
+const FOUNDATION_AREAS: ReadonlySet<string> = new Set(['settings', 'audit']);
+
+/** The service area a file belongs to, or null outside src/lib/server/services/<area>/. */
+function serviceArea(relPath: string): string | null {
+	return /^src\/lib\/server\/services\/([^/]+)\//.exec(relPath)?.[1] ?? null;
+}
+
+/**
+ * `foundation-imports-feature-forbidden`: why a settings or audit module may
+ * not import `specifier`, or null when it may. A type-only import is erased,
+ * so it makes neither area depend on the other when it runs; tests may set up
+ * whatever they need.
+ */
+function foundationImportProblem(
+	relPath: string,
+	specifier: string,
+	typeOnly: boolean
+): string | null {
+	const area = serviceArea(relPath);
+	if (area === null || !FOUNDATION_AREAS.has(area) || typeOnly || isTestFile(relPath)) return null;
+	const target = serviceArea(resolveLocalImport(relPath, specifier) ?? '');
+	if (target === null || FOUNDATION_AREAS.has(target)) return null;
+	return `imports ${specifier}: ${area} is a foundation area and never imports the ${target} area. Take what it needs as a parameter, or move the code to ${target}.`;
+}
+
 export function checkServerImports(file: SourceFile, report: Report): void {
 	const script = file.scriptText();
 	if (script === null) return;
@@ -62,6 +88,14 @@ export function checkServerImports(file: SourceFile, report: Report): void {
 				SERVER_APP_IMPORT_RULE,
 				file.relPath,
 				`Line ${file.lineAt(position)}: ${serverProblem}`
+			);
+		}
+		const foundationProblem = foundationImportProblem(file.relPath, specifier, typeOnly);
+		if (foundationProblem !== null) {
+			report(
+				'foundation-imports-feature-forbidden',
+				file.relPath,
+				`Line ${file.lineAt(position)}: ${foundationProblem}`
 			);
 		}
 		const browserProblem = browserImportProblem(file.relPath, specifier);

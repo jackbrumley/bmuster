@@ -5,7 +5,7 @@ import type {
 } from '#lib/domain/commands/assistant-runs.ts';
 import { COMMAND_LIMITS } from '#lib/domain/commands/commands.ts';
 import { assistantLabel } from '#lib/domain/mcp/mcp.ts';
-import { permissionsFor } from '../access/access.ts';
+import { askingFirst, asksFirstMessage, permissionsFor } from '../access/access.ts';
 import { signInCheck } from '../auth/recent-sign-in.ts';
 import { findGrant } from '../oauth/grants.ts';
 import { listCleanupApprovals } from '../sessions/cleanup-approval-views.ts';
@@ -54,22 +54,33 @@ export function approvalViewFor(context: ViewContext, runId: string): ApprovalVi
 				(grant) => grant.permission === 'run-commands'
 			)
 	);
+	const asking = askingFirst(context.database, context.user, machineIds, ['run-commands']);
 	const decide: ApprovalDecide =
 		lacking.length > 0
 			? {
 					kind: 'no',
 					why: `You cannot run commands on ${lacking.map((plan) => plan.name).join(', ')}, so someone else must approve it. You can still deny it.`
 				}
-			: {
-					kind: 'yes',
-					signIn: signInCheck(
-						context.database,
-						context.sessionToken,
-						context.user.id,
-						COMMAND_LIMITS.recentSignInMs,
-						context.now
-					)
-				};
+			: asking.length > 0
+				? {
+						kind: 'no',
+						why: asksFirstMessage(
+							plans
+								.filter((plan) => asking.includes(plan.id))
+								.map((plan) => plan.name)
+								.join(', ')
+						)
+					}
+				: {
+						kind: 'yes',
+						signIn: signInCheck(
+							context.database,
+							context.sessionToken,
+							context.user.id,
+							COMMAND_LIMITS.recentSignInMs,
+							context.now
+						)
+					};
 	const grant =
 		run.oauthGrantId === null ? undefined : findGrant(context.database, run.oauthGrantId);
 	return {

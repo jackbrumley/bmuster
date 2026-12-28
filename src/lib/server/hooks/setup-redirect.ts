@@ -26,9 +26,7 @@ export function needsSetupRedirect(pathname: string, usersExist: boolean): boole
 }
 
 export const setupRedirect: Handle = ({ event, resolve }) => {
-	if (!setupDone) {
-		setupDone = hasUsers(database);
-	}
+	setupDone ||= hasUsers(database);
 	if (needsSetupRedirect(event.url.pathname, setupDone)) {
 		redirect(303, '/setup');
 	}

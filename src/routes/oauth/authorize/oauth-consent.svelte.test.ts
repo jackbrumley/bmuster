@@ -5,10 +5,7 @@ import Consent from './consent.svelte';
 
 /** SPEC-MCP M7: what a person sees before an AI assistant may act as them. */
 
-const FIELDS = [
-	{ name: 'client_id', value: 'https://claude.ai/oauth/claude-code-client-metadata' },
-	{ name: 'state', value: 'abc' }
-];
+const REQUEST = 'client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclaude-code-client-metadata&state=abc';
 
 describe('the consent screen (SPEC-MCP M7)', () => {
 	it('M7: names the assistant and its host, where it returns to, what it may do, with Allow and Cancel', async () => {
@@ -19,8 +16,9 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 				redirect: { kind: 'web', host: 'claude.ai' },
 				scopes: ['machines:read', 'offline_access']
 			},
-			fields: FIELDS,
+			request: REQUEST,
 			userName: 'Jack Brumley',
+			proof: { kind: 'none' },
 			outcome: { kind: 'none' }
 		});
 		await expect
@@ -42,12 +40,9 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 		const cancel = screen.getByRole('button', { name: 'Cancel' });
 		await expect.element(allow).toBeVisible();
 		await expect.element(cancel).toBeVisible();
-		expect(allow.element().closest('form')?.getAttribute('action')).toBe('?/allow');
-		expect(cancel.element().closest('form')?.getAttribute('action')).toBe('?/cancel');
-		// Both post the request back as it came.
-		const posted = new FormData(allow.element().closest('form') ?? undefined);
-		expect(posted.get('state')).toBe('abc');
-		expect(posted.get('client_id')).toBe(FIELDS[0]?.value);
+		// Both post to an address that carries the request as it came.
+		expect(allow.element().closest('form')?.getAttribute('action')).toBe(`?/allow&${REQUEST}`);
+		expect(cancel.element().closest('form')?.getAttribute('action')).toBe(`?/cancel&${REQUEST}`);
 	});
 
 	it('M39: the scope lines say viewing needs AI can view and asking needs AI commands', async () => {
@@ -58,8 +53,9 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 				redirect: { kind: 'web', host: 'claude.ai' },
 				scopes: ['machines:read', 'commands:run']
 			},
-			fields: FIELDS,
+			request: REQUEST,
 			userName: 'Jack Brumley',
+			proof: { kind: 'none' },
 			outcome: { kind: 'none' }
 		});
 		await expect
@@ -82,8 +78,9 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 				redirect: { kind: 'loopback' },
 				scopes: ['machines:read']
 			},
-			fields: FIELDS,
+			request: REQUEST,
 			userName: 'Jack Brumley',
+			proof: { kind: 'none' },
 			outcome: { kind: 'none' }
 		});
 		await expect.element(screen.getByText('Unverified assistant')).toBeVisible();
@@ -96,12 +93,61 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 				kind: 'not-allowed',
 				assistant: { name: 'Claude', identity: { kind: 'verified', host: 'claude.ai' } }
 			},
-			fields: FIELDS,
+			request: REQUEST,
 			userName: 'Jack Brumley',
+			proof: { kind: 'none' },
 			outcome: { kind: 'none' }
 		});
 		await expect.element(screen.getByText('You cannot connect an AI assistant')).toBeVisible();
-		expect(screen.container.querySelector('form[action="?/allow"]')).toBeNull();
+		expect(screen.container.querySelector('form[action^="?/allow"]')).toBeNull();
+		await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+	});
+
+	const ASK = {
+		view: {
+			kind: 'ask' as const,
+			assistant: { name: 'Claude', identity: { kind: 'verified' as const, host: 'claude.ai' } },
+			redirect: { kind: 'web' as const, host: 'claude.ai' },
+			scopes: ['machines:read' as const]
+		},
+		request: REQUEST,
+		userName: 'Jack Brumley'
+	};
+
+	it.each([
+		{ kind: 'password' as const, label: 'Your password', name: 'password' },
+		{ kind: 'code' as const, label: 'Code from your authenticator app', name: 'code' }
+	])(
+		'RC3: asks for the $kind beside Allow, says what was wrong under the box, and Cancel sends none of it',
+		async ({ kind, label, name }) => {
+			const screen = await render(Consent, {
+				...ASK,
+				proof: { kind, message: 'This change needs to know it is you.' },
+				outcome: { kind: 'wrong-answer', message: 'That is not right.' }
+			});
+			await expect.element(screen.getByText('This change needs to know it is you.')).toBeVisible();
+			const box = screen.getByLabelText(new RegExp(`^${label}`));
+			await expect.element(box).toHaveValue('');
+			await expect.element(box).toHaveAttribute('aria-invalid', 'true');
+			const described = box.element().getAttribute('aria-describedby') ?? '';
+			expect(document.getElementById(described)?.textContent).toBe('That is not right.');
+			await expect.element(box).toBeRequired();
+			await box.fill('typed');
+			const formOf = (button: string) =>
+				screen.getByRole('button', { name: button }).element().closest('form') ?? undefined;
+			expect([...new FormData(formOf('Allow')).entries()]).toEqual([[name, 'typed']]);
+			expect([...new FormData(formOf('Cancel')).entries()]).toEqual([]);
+		}
+	);
+
+	it('RC5: someone who must sign in again is told so, and can only cancel', async () => {
+		const screen = await render(Consent, {
+			...ASK,
+			proof: { kind: 'sign-in-again', message: 'Sign out and sign in again to make it.' },
+			outcome: { kind: 'none' }
+		});
+		await expect.element(screen.getByText(/Sign out and sign in again to make it\./)).toBeVisible();
+		expect(screen.container.querySelector('form[action^="?/allow"]')).toBeNull();
 		await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
 	});
 });

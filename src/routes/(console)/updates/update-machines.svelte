@@ -77,7 +77,10 @@
 	}
 
 	const sorted = $derived(
-		[...machines].sort((a, b) => rank(a.update) - rank(b.update) || a.name.localeCompare(b.name))
+		[...machines].sort((a, b) => {
+			const byRank = rank(a.update) - rank(b.update);
+			return byRank === 0 ? a.name.localeCompare(b.name) : byRank;
+		})
 	);
 	const behind = $derived(machines.filter((machine) => canUpdate(machine.update)));
 	const counts = $derived({

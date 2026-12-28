@@ -6,6 +6,8 @@
 export class FakeSocket {
 	static readonly OPEN = 1;
 	static last: FakeSocket | undefined;
+	/** How many the page has opened since a test last set it to 0. */
+	static opened = 0;
 	readonly url: string;
 	readyState = 1;
 	binaryType = 'blob';
@@ -15,6 +17,7 @@ export class FakeSocket {
 	constructor(url: string) {
 		this.url = url;
 		FakeSocket.last = this;
+		FakeSocket.opened += 1;
 	}
 
 	addEventListener(type: string, listener: (event: unknown) => void): void {

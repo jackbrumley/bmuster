@@ -1,6 +1,6 @@
 import { SECRETS_KEY } from '#tests/helpers/email.ts';
 import { codeFor, turnOnTwoFactor } from '#tests/helpers/two-factor.ts';
-import { findUserById } from '../users/users.ts';
+import { findUserById, toConsoleUser } from '../users/users.ts';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,8 +17,8 @@ import { agentConnected, agentDisconnected, type LivePeer } from '../agents/live
 import { listAudit } from '../audit/audit.ts';
 import { startSession } from '../auth/sessions.ts';
 import { signInPause } from '../auth/sign-in-limits.ts';
-import { createRelay, RELAY_LIMITS, type RelayPeer } from '../sessions/relay.ts';
-import { toConsoleUser } from '../users/users.ts';
+import { createRelay, RELAY_LIMITS } from '../sessions/relay.ts';
+import type { RelayPeer } from '../sessions/relay-session.ts';
 import { closeRunsCutByRestart, pruneCommandOutput } from './command-retention.ts';
 import { createCommandRunner } from './command-runner.ts';
 import { cancelRun, planRun, startRun, type CommandContext } from './commands.ts';
@@ -115,12 +115,14 @@ async function setUp() {
 	const adminToken = startSession(
 		database,
 		admin.id,
+		false,
 		{ ip: '192.0.2.1', userAgent: 'Vitest' },
 		NOW
 	).token;
 	const patToken = startSession(
 		database,
 		pat.id,
+		false,
 		{ ip: '192.0.2.2', userAgent: 'Vitest' },
 		NOW
 	).token;
@@ -267,7 +269,11 @@ describe('recent sign-in (C10)', () => {
 			).toMatchObject({ kind: 'refused', status: 403, message: 'That password is not right.' });
 		}
 		expect(
-			signInPause(database, { email: 'ada@example.com', address: 'elsewhere' }, later).kind
+			signInPause(
+				database,
+				{ email: 'ada@example.com', address: 'elsewhere', counter: 'signed-in' },
+				later
+			).kind
 		).toBe('paused');
 		// Paused: even the right password waits, as at the sign-in page.
 		expect(

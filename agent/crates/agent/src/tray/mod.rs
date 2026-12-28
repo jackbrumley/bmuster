@@ -20,7 +20,7 @@ mod resource;
 pub mod starter;
 #[cfg(any(target_os = "linux", windows))]
 mod starts;
-mod status;
+pub(crate) mod status;
 pub mod viewers;
 #[cfg(windows)]
 pub mod windows;
@@ -61,6 +61,7 @@ fn serve_disconnect() {}
 /// This command never starts/stops the agent or reads private enrolment files.
 pub fn run(open_only: bool) -> Result<()> {
     #[cfg(unix)]
+    // SAFETY: geteuid has no arguments and cannot fail.
     if unsafe { libc::geteuid() } == 0 {
         bail!("Start the tray as the signed-in user, never as root");
     }

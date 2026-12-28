@@ -1,22 +1,124 @@
 import type { z } from 'zod';
+import { resolve as path } from '$app/paths';
+import type { RecheckNeeded } from '#lib/domain/auth/sign-in-check.ts';
+import {
+	recheckRefusalSchema,
+	recheckReplySchema,
+	type RecheckRequest
+} from '#lib/schemas/auth/recheck.ts';
+import { askWhoIsThere } from '#lib/ui/confirm-action.svelte.ts';
 
 /**
  * The one way browser code talks to the server (AGENTS.md §6): JSON in, a
  * zod-checked reply out, and failures as a result rather than a throw.
  * `status` is the HTTP status of a refusal, or 0 when the server could not
  * be reached (worth trying again).
+ *
+ * When the server first wants to know who is there (SPEC-RECHECK A5), this asks the person in the
+ * shared dialog and sends the same request again, so every page has it and none does it itself.
+ * Cancelling gives the page the refusal, as if nobody had asked.
  */
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string; status: number };
 
 const UNREACHABLE = 'Could not reach the server. Check your connection.';
 
-export async function apiRequest<Reply>(options: {
+type ApiRequest<Reply> = {
 	method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 	url: string;
 	body: unknown;
 	reply: z.ZodType<Reply>;
 	signal?: AbortSignal;
-}): Promise<ApiResult<Reply>> {
+};
+
+export function apiRequest<Reply>(options: ApiRequest<Reply>): Promise<ApiResult<Reply>> {
+	return provingWho((recheck) =>
+		sendRequest(
+			recheck === undefined ? options : { ...options, body: { ...fieldsOf(options.body), recheck } }
+		)
+	);
+}
+
+/** A request's own fields, to send its answer beside them. */
+function fieldsOf(body: unknown): object {
+	return typeof body === 'object' && body !== null ? body : {};
+}
+
+/** One try's outcome: the result for the page, or that the server wants to know who is there. */
+type Sent<Reply> =
+	| { kind: 'result'; result: ApiResult<Reply> }
+	| { kind: 'recheck'; needed: RecheckNeeded; message: string };
+
+async function provingWho<Reply>(
+	send: (recheck: RecheckRequest | undefined) => Promise<Sent<Reply>>
+): Promise<ApiResult<Reply>> {
+	let sent = await send(undefined);
+	let reason: string | undefined;
+	while (sent.kind === 'recheck') {
+		const { needed, message } = sent;
+		const refused = { ok: false, message, status: 403 } as const;
+		if (needed.ask === 'sign-in-again') {
+			return refused;
+		}
+		if (needed.answer === 'first') {
+			// Proved, and still refused: say so rather than ask for ever.
+			if (reason !== undefined) {
+				return refused;
+			}
+			const proved = await proveFirst(needed.ask, message);
+			if (!proved.ok) {
+				return proved;
+			}
+			reason = message;
+			sent = await send(undefined);
+			continue;
+		}
+		const answer = await askWhoIsThere({
+			ask: needed.ask,
+			message: reason ?? message,
+			error: reason === undefined ? undefined : message
+		});
+		if (answer.kind === 'no') {
+			return refused;
+		}
+		reason ??= message;
+		sent = await send(answer.recheck);
+	}
+	return sent.result;
+}
+
+type Proved = { ok: true } | { ok: false; message: string; status: number };
+
+/** The question being asked before something opens; a page opening several things asks once. */
+let proving: Promise<Proved> | undefined;
+
+function proveFirst(ask: 'password' | 'code', reason: string): Promise<Proved> {
+	proving ??= askThenProve(ask, reason).finally(() => {
+		proving = undefined;
+	});
+	return proving;
+}
+
+async function askThenProve(ask: 'password' | 'code', reason: string): Promise<Proved> {
+	let error: string | undefined;
+	for (;;) {
+		const answer = await askWhoIsThere({ ask, message: reason, error });
+		if (answer.kind === 'no') {
+			return { ok: false, message: reason, status: 403 };
+		}
+		const sent = await sendRequest({
+			method: 'POST',
+			url: path('/api/account/recheck'),
+			body: { recheck: answer.recheck },
+			reply: recheckReplySchema
+		});
+		if (sent.kind === 'result') {
+			return sent.result.ok ? { ok: true } : sent.result;
+		}
+		error = sent.message;
+	}
+}
+
+async function sendRequest<Reply>(options: ApiRequest<Reply>): Promise<Sent<Reply>> {
 	let response: Response;
 	try {
 		const request: RequestInit = {
@@ -27,10 +129,10 @@ export async function apiRequest<Reply>(options: {
 		if (options.signal !== undefined) request.signal = options.signal;
 		response = await fetch(options.url, request);
 	} catch {
-		return { ok: false, message: UNREACHABLE, status: 0 };
+		return { kind: 'result', result: { ok: false, message: UNREACHABLE, status: 0 } };
 	}
 	const json: unknown = await response.json().catch(() => undefined);
-	return resultOf(response.status, json, options.reply);
+	return sentOf(response.status, json, options.reply);
 }
 
 /**
@@ -38,13 +140,23 @@ export async function apiRequest<Reply>(options: {
  * goes; `signal` stops it. XMLHttpRequest, because fetch reports no upload
  * progress.
  */
-export function apiUpload<Reply>(options: {
+type ApiUpload<Reply> = {
 	url: string;
 	body: Blob;
 	reply: z.ZodType<Reply>;
 	onProgress: (sentBytes: number) => void;
 	signal: AbortSignal;
-}): Promise<ApiResult<Reply>> {
+};
+
+export function apiUpload<Reply>(options: ApiUpload<Reply>): Promise<ApiResult<Reply>> {
+	return provingWho(() => sendUpload(options));
+}
+
+function sendUpload<Reply>(options: ApiUpload<Reply>): Promise<Sent<Reply>> {
+	const failed = (message: string): Sent<Reply> => ({
+		kind: 'result',
+		result: { ok: false, message, status: 0 }
+	});
 	return new Promise((resolve) => {
 		const request = new XMLHttpRequest();
 		request.open('PUT', options.url);
@@ -59,16 +171,16 @@ export function apiUpload<Reply>(options: {
 			} catch {
 				json = undefined;
 			}
-			resolve(resultOf(request.status, json, options.reply));
+			resolve(sentOf(request.status, json, options.reply));
 		});
 		request.addEventListener('error', () => {
-			resolve({ ok: false, message: UNREACHABLE, status: 0 });
+			resolve(failed(UNREACHABLE));
 		});
 		request.addEventListener('abort', () => {
-			resolve({ ok: false, message: 'Stopped.', status: 0 });
+			resolve(failed('Stopped.'));
 		});
 		if (options.signal.aborted) {
-			resolve({ ok: false, message: 'Stopped.', status: 0 });
+			resolve(failed('Stopped.'));
 			return;
 		}
 		options.signal.addEventListener('abort', () => {
@@ -126,6 +238,13 @@ export function apiEvents<Event>(options: {
 	return () => {
 		source.close();
 	};
+}
+
+function sentOf<Reply>(status: number, json: unknown, reply: z.ZodType<Reply>): Sent<Reply> {
+	const refusal = recheckRefusalSchema.safeParse(json);
+	return status === 403 && refusal.success
+		? { kind: 'recheck', needed: refusal.data.recheck, message: refusal.data.message }
+		: { kind: 'result', result: resultOf(status, json, reply) };
 }
 
 function resultOf<Reply>(status: number, json: unknown, reply: z.ZodType<Reply>): ApiResult<Reply> {

@@ -182,13 +182,13 @@ export function splitValue(value: string, separators = /[\s,/]/): string[] {
 		if (ch === '(') depth++;
 		if (ch === ')') depth--;
 		if (depth === 0 && separators.test(ch)) {
-			if (current) tokens.push(current);
+			if (current !== '') tokens.push(current);
 			current = '';
 			continue;
 		}
 		current += ch;
 	}
-	if (current) tokens.push(current);
+	if (current !== '') tokens.push(current);
 	return tokens;
 }
 
@@ -215,7 +215,7 @@ function checkToken(token: string, context: Context, problems: ValueProblem[]): 
 		return;
 	}
 	const fn = FUNCTION.exec(token);
-	if (fn) {
+	if (fn !== null) {
 		const name = (fn[1] ?? '').toLowerCase();
 		const args = fn[2] ?? '';
 		if (name === 'var') {
@@ -244,7 +244,7 @@ function checkToken(token: string, context: Context, problems: ValueProblem[]): 
 		return;
 	}
 	const dimension = DIMENSION.exec(token);
-	if (dimension) {
+	if (dimension !== null) {
 		const unit = (dimension[1] ?? '').toLowerCase();
 		if (LAYOUT_UNITS.has(unit) || Number.parseFloat(token) === 0) return;
 		if (!governsLength(context.property)) return;

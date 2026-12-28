@@ -11,12 +11,10 @@ import {
  * are the terminal's bytes, and the only control of its own is `resize`.
  */
 
-export type { Connection };
-
 /** Where the session's output goes. */
 export type ScreenSink = {
-	write(bytes: Uint8Array): void;
-	reset(): void;
+	write: (bytes: Uint8Array) => void;
+	reset: () => void;
 };
 
 function isShell(text: string): text is TerminalShell {

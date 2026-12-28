@@ -15,6 +15,53 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.6.1',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'On a phone, open a desktop, switch to another app for five minutes and come back: the same session returns within a few seconds. Do it again with aeroplane mode on for a minute',
+				'On a machine with several screens, pick one that is not the primary, disconnect and connect again: the session opens on the screen you picked',
+				'Sign in on a phone with Keep me signed in on this device ticked, leave it overnight and open BMuster again: it is still signed in',
+				'In full screen on a phone in fixed cursor mode, open the menu, drag and pinch the picture and tap a button on the machine: the menu stays open and the cursor sits in the middle of the part still showing. The X closes it',
+				'Control a Linux Mint machine from a phone, type in a text editor and switch screens: the cursor never disappears',
+				'Update an agent on Windows and one on Linux, connect, and check that the notice sits at the bottom right of the primary screen, above the taskbar, and still opens and disconnects',
+				'With a member connected to a desktop, take their access away under Access rules: the session ends within a few seconds',
+				'Change your own password on the Users page: it asks for the current one, and your other browsers are signed out',
+				'More than 12 hours after signing in, open a terminal, a desktop and files: BMuster asks for your password or code once, then lets you carry on',
+				'Add or change a user and an access rule: each asks for your password or code',
+				'On Windows, install the agent and the server over the ones already there: both start again, and the machine comes back online',
+				'On Linux, run a saved command and a typed one: both give their usual output and exit code',
+				'Behind a proxy, sign in as an admin, follow the notice to Settings → Security and trust the proxy: Activity then shows the public address of a phone on mobile data',
+				'Connect an AI assistant such as Claude: type a wrong password once, then the right one, and it connects',
+				'If you use a sign-in provider, sign in with it, and link one from Account'
+			]
+		},
+		changes: [
+			'A desktop session waits 15 minutes for your phone to come back, and reconnects as soon as you return to the page',
+			'A new desktop session opens on the screen you last picked on that machine',
+			'Keep me signed in on this device lasts 14 days between visits, up to 90 days',
+			'Disabling someone, taking their access away, resetting their password or signing them out ends their remote sessions too',
+			'The phone menu is shorter, reaches the edges of the screen and leaves the picture usable while it is open; its button becomes an X that closes it',
+			'Return and Backspace join the phone keys',
+			'The cursor always shows while you control a machine by touch',
+			'The connected notice moves to the bottom right of the primary screen, clear of window close buttons',
+			'Machines has an Add machine button for admins, and the phone tab bar says Add',
+			'The browser tab always says BMuster',
+			'Changing your own password asks for the current one and signs out your other browsers',
+			'A sign-in provider no longer links to an account in use because the email matches: link it from Account instead. The provider must confirm the email is verified',
+			'Opening a terminal, desktop or files asks who you are again when 12 hours have passed since you last proved it',
+			'Changing users, access rules, sign-in providers or security settings asks for your password or authenticator code each time',
+			'An access rule that asks first now holds back terminals, files and commands too, not only the desktop, until BMuster can ask the person at the screen',
+			'BMuster notices when it is behind a proxy and, once an admin confirms it, records the real address of each visitor; the ADDRESS_HEADER and XFF_DEPTH settings are gone',
+			'Admins are told, in the app and by email, when an admin is added or a role, two-factor, sign-in provider or security setting changes',
+			'Changing or resetting a password also ends the AI access, diagnostics tokens and share links of that person, so assistants need connecting again',
+			'Changing the email server or a sign-in provider asks for its password or secret again',
+			'Saved commands an AI assistant runs wait for approval unless you have chosen otherwise in settings',
+			'Commands run on Linux no longer show in the list of processes',
+			'Security fixes in the packages the server and agent are built from'
+		]
+	},
+	{
 		version: '0.5.6',
 		testing: {
 			kind: 'steps',

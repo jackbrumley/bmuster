@@ -8,7 +8,7 @@ import { isAgentConnected } from '../agents/live-agents.ts';
 import type { SignInClient } from '../auth/client.ts';
 import type { Relay } from '../sessions/relay.ts';
 import type { SessionRecord } from '../sessions/session-record.ts';
-import { startSession, type OpenSessionResult, type SessionTerms } from '../sessions/sessions.ts';
+import { startSession, type StartResult, type SessionTerms } from '../sessions/sessions.ts';
 import { sweepShareLinks, type GuestGrant } from './share-links.ts';
 
 /**
@@ -49,7 +49,7 @@ export function openGuestDesktop(
 	request: { mode: DesktopMode; identity: GuestIdentity },
 	client: SignInClient,
 	now: number
-): OpenSessionResult {
+): StartResult {
 	if (request.mode === 'control' && !grant.permissions.includes('desktop-control')) {
 		return { kind: 'refused', status: 403, message: 'This link only lets you watch the screen.' };
 	}

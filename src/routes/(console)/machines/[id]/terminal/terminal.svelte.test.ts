@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { Grant } from '#lib/domain/access/access.ts';
 import type { Machine } from '#lib/domain/machines/machine.ts';
+import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import TerminalTab from './+page.svelte';
@@ -57,6 +58,8 @@ function props() {
 			runCommands: false,
 			assistant: { kind: 'none' as const },
 			approvals: { kind: 'hidden' as const },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: Date.parse('2026-11-07T12:00:00.000Z'),
 			machine: MACHINE,
@@ -258,5 +261,34 @@ describe('the terminal on a phone', () => {
 			.element()
 			.getBoundingClientRect();
 		expect(bar.right).toBeLessThanOrEqual(document.body.clientWidth - 16);
+	});
+});
+
+describe('the server asks who is there (SPEC-RECHECK A6)', () => {
+	it('RC6: the terminal opens after the answer', async () => {
+		let proved = false;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((url: string) => {
+				if (url === '/api/account/recheck') {
+					proved = true;
+					return Promise.resolve(Response.json({ confirmed: true }));
+				}
+				return Promise.resolve(
+					proved
+						? Response.json({ sessionId: SESSION_ID, browserTicket: 'ticket-1' })
+						: Response.json(
+								{ message: 'Say who you are.', recheck: { ask: 'password', answer: 'first' } },
+								{ status: 403 }
+							)
+				);
+			})
+		);
+		await render(ConfirmDialog);
+		await render(TerminalTab, props(), layout());
+		const dialog = page.getByRole('dialog', { name: 'Is it still you?' });
+		await dialog.getByLabelText('Your password').fill('right');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => FakeSocket.last?.url ?? '').toContain('ticket=ticket-1');
 	});
 });

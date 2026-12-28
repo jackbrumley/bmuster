@@ -48,6 +48,8 @@ function data(approvals: ApprovalSummary[]) {
 		runCommands: true,
 		assistant: { kind: 'none' as const },
 		approvals: { kind: 'shown' as const, pending: approvals.length },
+		securityAlerts: [],
+		unknownProxy: null,
 		signedIn: true,
 		now: NOW,
 		requests: approvals

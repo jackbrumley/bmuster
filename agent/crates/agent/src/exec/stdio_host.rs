@@ -1,5 +1,7 @@
-//! `bmuster-agent stdio-host <socket> -- <program> <args>`: a command or
-//! files session's unit program (SPEC-SESSION-UNITS, Version 2).
+//! `bmuster-agent stdio-host <socket> [--command-from-agent] -- <program>
+//! <args>`: a command or files session's unit program (SPEC-SESSION-UNITS,
+//! Version 2). With `--command-from-agent` the first frame is the text of the
+//! command the shell runs (SPEC-SECURITY-HARDENING B1).
 //!
 //! It connects back to the agent and runs the program with pipes it makes
 //! itself, inside the unit: `input` frames go to the program's stdin
@@ -10,10 +12,12 @@
 
 use super::channel::{self, Frame};
 use super::pty_host::launch_of;
+use super::spawn::COMMAND_VARIABLE;
 use super::tree;
-use anyhow::{Context as _, Result};
+use anyhow::{bail, Context as _, Result};
 use std::ffi::OsString;
 use std::io::{BufReader, Read, Write as _};
+use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::Path;
@@ -27,10 +31,10 @@ const CHUNK: usize = 64 * 1024;
 const DRAIN: Duration = Duration::from_secs(1);
 
 /// Connects to `socket` and runs `command` (program, then arguments).
-pub fn run(socket: &Path, command: &[OsString]) -> Result<()> {
+pub fn run(socket: &Path, command_from_agent: bool, command: &[OsString]) -> Result<()> {
     let stream = UnixStream::connect(socket)
         .with_context(|| format!("could not connect to {}", socket.display()))?;
-    serve(stream, command)
+    serve(stream, command_from_agent, command)
 }
 
 type Output = Arc<Mutex<UnixStream>>;
@@ -60,8 +64,18 @@ fn relay(mut source: impl Read, output: &Output, make: fn(Vec<u8>) -> Frame) {
 
 /// Runs the program over `stream` until it ends or the agent closes the
 /// connection.
-pub fn serve(stream: UnixStream, command: &[OsString]) -> Result<()> {
+pub fn serve(stream: UnixStream, command_from_agent: bool, command: &[OsString]) -> Result<()> {
     let output: Output = Arc::new(Mutex::new(stream.try_clone()?));
+    let mut input = BufReader::new(stream.try_clone()?);
+    let text = if command_from_agent {
+        match channel::read(&mut input)? {
+            Some(Frame::Command(text)) => Some(OsString::from_vec(text)),
+            Some(_) => bail!("the agent sent another frame before the command"),
+            None => return Ok(()),
+        }
+    } else {
+        None
+    };
     let started = launch_of(command).and_then(|launch| {
         let mut command = Command::new(&launch.program.path);
         command
@@ -70,6 +84,9 @@ pub fn serve(stream: UnixStream, command: &[OsString]) -> Result<()> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(text) = &text {
+            command.env(COMMAND_VARIABLE, text);
+        }
         // SAFETY: setsid is async-signal-safe. The program leads its own
         // session, so everything it starts can be found and ended.
         unsafe {
@@ -126,7 +143,6 @@ pub fn serve(stream: UnixStream, command: &[OsString]) -> Result<()> {
     drop(done);
 
     let stdin = child.stdin.take();
-    let mut input = BufReader::new(stream.try_clone()?);
     std::thread::Builder::new()
         .name("stdio input".into())
         .spawn(move || {
@@ -188,19 +204,28 @@ pub fn serve(stream: UnixStream, command: &[OsString]) -> Result<()> {
 mod tests {
     use super::super::connect::{ConnectSocket, Folder, Peer, CONNECT_WAIT};
     use super::super::host::{channels, ExitState, InputWriter};
+    use super::super::spawn::command_line;
     use super::super::unit::Manager;
     use super::*;
+    use bmuster_protocol::session::Shell;
 
     const UNIT: &str = "bmuster-exec-test.service";
 
     fn start(command: &[&str]) -> (UnixStream, std::thread::JoinHandle<Result<()>>) {
+        start_host(false, command)
+    }
+
+    fn start_host(
+        command_from_agent: bool,
+        command: &[&str],
+    ) -> (UnixStream, std::thread::JoinHandle<Result<()>>) {
         let dir = tempfile::tempdir().unwrap();
         // SAFETY: geteuid cannot fail.
         let uid = unsafe { libc::geteuid() };
         let socket = ConnectSocket::create(&Folder::at(dir.path()), uid).unwrap();
         let path = socket.path().to_path_buf();
         let command: Vec<OsString> = command.iter().map(OsString::from).collect();
-        let host = std::thread::spawn(move || run(&path, &command));
+        let host = std::thread::spawn(move || run(&path, command_from_agent, &command));
         let agent = socket
             .accept_checked(
                 &Peer::new(uid, UNIT, Manager::System),
@@ -246,6 +271,25 @@ mod tests {
             "big input passes whole"
         );
         assert_eq!(err.join().unwrap(), b"err\n");
+        host.join().unwrap().unwrap();
+    }
+
+    /// SH10: the text comes over the socket and is in no argument; input
+    /// sent straight after it still reaches the command.
+    #[test]
+    fn sh10_the_command_comes_over_the_socket() {
+        let program = command_line(Shell::Sh, "read line; echo got $line; exit 4").unwrap();
+        let args: Vec<&str> = std::iter::once("/bin/sh")
+            .chain(program.args.iter().filter_map(|arg| arg.to_str()))
+            .collect();
+        let (mut stream, host) = start_host(true, &args);
+        let text = program.command.unwrap().into_vec();
+        channel::write(&mut stream, &Frame::Command(text)).unwrap();
+        channel::write(&mut stream, &Frame::Input(b"one\n".to_vec())).unwrap();
+        let channels = channels(stream).unwrap();
+        let out = read_all(channels.stdout);
+        assert_eq!(channels.exit.wait(), ExitState::Code(4));
+        assert_eq!(out.join().unwrap(), b"got one\n");
         host.join().unwrap().unwrap();
     }
 

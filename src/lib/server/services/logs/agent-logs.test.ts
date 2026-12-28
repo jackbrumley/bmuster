@@ -55,7 +55,7 @@ describe('agent log batches (SPEC-AGENT-LOGS AL6)', () => {
 			.from(agentLogRecords)
 			.where(eq(agentLogRecords.machineId, one))
 			.all();
-		expect(rows.map((row) => row.seq).sort()).toEqual([1, 2, 3, 4]);
+		expect(rows.map((row) => row.seq).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
 		expect(rows[0]).toMatchObject({
 			instance: INSTANCE,
 			level: 'info',

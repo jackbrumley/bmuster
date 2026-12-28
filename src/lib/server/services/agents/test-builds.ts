@@ -91,15 +91,17 @@ export async function fetchTestBuild(input: {
 		const binary = newest.assets.find((asset) => asset.name === name);
 		const signatureAsset = newest.assets.find((asset) => asset.name === `${name}.sig`);
 		if (binary === undefined || signatureAsset === undefined) continue;
-		if (binary.size === 0 || binary.size > MAX_BUILD_BYTES)
+		if (binary.size === 0 || binary.size > MAX_BUILD_BYTES) {
 			throw new Error(`The test build ${version} for ${target} has an unbelievable size.`);
+		}
 		const base = `https://github.com/${REPOSITORY}/releases/download/v${version}`;
 		const signature = Buffer.from(await get(`${base}/${name}.sig`, MAX_SIGNATURE_BYTES))
 			.toString('utf8')
 			.trim();
 		const bytes = await get(`${base}/${name}`, binary.size);
-		if (bytes.byteLength !== binary.size)
+		if (bytes.byteLength !== binary.size) {
 			throw new Error(`The test build ${version} for ${target} is not the size GitHub lists.`);
+		}
 		const signatureBytes = Buffer.from(signature, 'base64');
 		if (
 			signatureBytes.length !== 64 ||
@@ -109,12 +111,14 @@ export async function fetchTestBuild(input: {
 				releaseKey(publicKey),
 				signatureBytes
 			)
-		)
+		) {
 			throw new Error(`The test build ${version} for ${target} is not signed by the release key.`);
+		}
 		builds.push({ target, bytes, signature });
 	}
-	if (builds.length === 0)
+	if (builds.length === 0) {
 		throw new Error(`The test release ${version} on GitHub has no signed agent builds.`);
+	}
 	const incoming = join(folder, `${version}.incoming`);
 	rmSync(incoming, { recursive: true, force: true });
 	for (const build of builds) {

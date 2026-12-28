@@ -185,7 +185,8 @@ export function runHasEnded(status: RunStatus): boolean {
 }
 
 /** Why a machine will not run, as Review shows it (C8). */
-export type SkipReason = 'offline' | 'agent-too-old' | 'unsupported-system' | 'no-permission';
+export type SkipReason =
+	'offline' | 'agent-too-old' | 'unsupported-system' | 'no-permission' | 'asks-first';
 
 export function skipReasonLabel(reason: SkipReason): string {
 	switch (reason) {
@@ -197,6 +198,8 @@ export function skipReasonLabel(reason: SkipReason): string {
 			return 'Commands run on Windows and Linux only';
 		case 'no-permission':
 			return 'You cannot run commands on it';
+		case 'asks-first':
+			return 'Your access asks the person at the screen first';
 	}
 }
 

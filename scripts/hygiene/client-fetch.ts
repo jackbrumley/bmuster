@@ -57,7 +57,7 @@ export function verifyClientFetch(files: readonly SourceFile[], report: Report):
 /** Lines of a component's scripts and template (not its styles) that call fetch. */
 function componentFetchLines(file: SourceFile): number[] {
 	const document = file.svelte();
-	if (!document) return [];
+	if (document === null) return [];
 	const lines = new Set([
 		...findRawFetchLines(document.script),
 		...findRawFetchLines(document.markup)

@@ -9,7 +9,10 @@ import type { Point } from './input.ts';
  *   round trip. The agent's reported cursor is drawn on the cursor canvas
  *   only when the remote pointer moved without our input.
  * - Touch draws the cursor on the canvas where we last sent the pointer,
- *   at once, and snaps to the reported position once the fingers rest.
+ *   at once, and snaps to the reported position once the fingers rest and
+ *   the machine shows its cursor somewhere else. While the machine hides it
+ *   or has it on another display, it stays where we sent it, because a
+ *   finger has no cursor of its own (SPEC-PHONE-SESSIONS part D, 7).
  * - A watch-only session always draws the reported cursor and never
  *   changes the CSS cursor.
  *
@@ -44,6 +47,12 @@ export type CursorState = {
 	 * its own) sends none, and the viewer's cursor is left alone.
 	 */
 	reportsCursor: boolean;
+	/**
+	 * The agent has shown that its cursor is apart from the picture, whether
+	 * or not a shape has arrived or decoded: touch may draw one without
+	 * drawing a second over the picture's own.
+	 */
+	separate: boolean;
 	reported: Reported | undefined;
 	/** Where we last sent the pointer. */
 	sent: Point | undefined;
@@ -87,20 +96,21 @@ export function movedByItself(state: CursorState, reported: Point): boolean {
 export function planCursor(state: CursorState): CursorPlan {
 	const reported = state.reported;
 	const shown = reported?.visible === true ? at(reported) : NOTHING;
+	if (state.controlling && state.kind === 'touch') {
+		const settled = reported?.visible === true && movedByItself(state, reported);
+		const held = settled || !state.separate ? undefined : state.sent;
+		return { css: 'default', canvas: held === undefined ? shown : at(held) };
+	}
 	if (!state.controlling || !state.reportsCursor) {
 		return { css: 'default', canvas: shown };
 	}
-	// Controls laid over the picture, and the touch screen, keep their own cursor.
-	const mouseOver = state.kind === 'mouse' && state.over;
 	if (reported?.visible !== true) {
-		// Hidden at the machine (a game, a full-screen video): hidden here too.
-		return { css: mouseOver ? 'none' : 'default', canvas: NOTHING };
+		// Hidden at the machine (a game, a full-screen video): hidden here too, but controls
+		// laid over the picture keep their own cursor.
+		return { css: state.over ? 'none' : 'default', canvas: NOTHING };
 	}
 	const settled = movedByItself(state, reported);
-	if (state.kind === 'touch') {
-		return { css: 'default', canvas: settled || state.sent === undefined ? shown : at(state.sent) };
-	}
-	if (!mouseOver) {
+	if (!state.over) {
 		return { css: 'default', canvas: shown };
 	}
 	if (state.fits) {
@@ -168,6 +178,16 @@ export function displayToFrame(point: Point, display: CursorSize, frame: CursorS
 		x: along(point.x, display.width, frame.width),
 		y: along(point.y, display.height, frame.height)
 	};
+}
+
+/** Whether a cursor image shows nothing: some programs hide the cursor with a blank one. */
+export function blankCursor(rgba: ArrayLike<number>): boolean {
+	for (let alpha = 3; alpha < rgba.length; alpha += 4) {
+		if ((rgba[alpha] ?? 0) > 0) {
+			return false;
+		}
+	}
+	return true;
 }
 
 export type Crop = { x: number; y: number; width: number; height: number };

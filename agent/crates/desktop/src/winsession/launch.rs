@@ -39,6 +39,8 @@ pub struct Job(Owned);
 
 // SAFETY: a job handle may be used from any thread.
 unsafe impl Send for Job {}
+// SAFETY: a job handle is never used through `&Job` for anything but calls
+// Windows synchronises.
 unsafe impl Sync for Job {}
 
 impl Job {
@@ -69,6 +71,8 @@ pub struct Process {
 
 // SAFETY: a process handle may be used from any thread.
 unsafe impl Send for Process {}
+// SAFETY: `&Process` only waits on, reads the exit code of and terminates the
+// process, which Windows synchronises.
 unsafe impl Sync for Process {}
 
 impl Process {

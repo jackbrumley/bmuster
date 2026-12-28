@@ -2,12 +2,12 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	download,
 	RELEASE_PUBLIC_KEY,
 	SERVER_SIGNING_DOMAIN,
 	verifyManifest,
 	newestRelease
 } from './release.ts';
-import { download } from './release.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const key = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');

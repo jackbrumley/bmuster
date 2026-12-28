@@ -61,6 +61,8 @@ function renderPage(commands: CommandSelection = ALLOWED) {
 			runCommands: commands.kind === 'allowed',
 			assistant: { kind: 'none' },
 			approvals: { kind: 'hidden' },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: NOW,
 			rollout: { kind: 'none' },

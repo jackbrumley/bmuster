@@ -23,7 +23,12 @@ async function passwordStep(
 	email: string,
 	at: number
 ): Promise<StartedChallenge> {
-	const result = await signInWithPassword(database, { email, password: PASSWORD }, CLIENT, at);
+	const result = await signInWithPassword(
+		database,
+		{ email, password: PASSWORD, remember: false },
+		CLIENT,
+		at
+	);
 	if (result.kind !== 'second-step') throw new Error(`expected a second step, got ${result.kind}`);
 	return result.challenge;
 }
@@ -155,7 +160,7 @@ describe('wrong codes and the pauses (TF6)', () => {
 		answerCodeStep(database, SECRETS_KEY, second.token, wrong, CLIENT, at);
 		const result = await signInWithPassword(
 			database,
-			{ email: 'ada@example.com', password: PASSWORD },
+			{ email: 'ada@example.com', password: PASSWORD, remember: false },
 			CLIENT,
 			at
 		);
@@ -217,8 +222,10 @@ describe('required but not set up (TF8)', () => {
 		const shown = setUpStepKey(database, SECRETS_KEY, challenge.token, NOW);
 		if (shown.kind !== 'key') throw new Error(shown.kind);
 		expect(shown.key.otpauthUri).toContain('BMuster:ada%40example.com');
+		// Opened again, it shows a new key: an unfinished one is never shown twice (SH6).
 		const again = setUpStepKey(database, SECRETS_KEY, challenge.token, NOW + 1000);
-		expect(again).toEqual(shown);
+		expect(again.kind).toBe('key');
+		expect(again).not.toEqual(shown);
 
 		const result = await answerSetUpStep(
 			database,
@@ -246,7 +253,7 @@ describe('required but not set up (TF8)', () => {
 		updateSettingAsSystem(database, 'twoFactorSignIn', 'admins', 'test', NOW);
 		const result = await signInWithPassword(
 			database,
-			{ email: 'pat@example.com', password: PASSWORD },
+			{ email: 'pat@example.com', password: PASSWORD, remember: false },
 			CLIENT,
 			NOW
 		);

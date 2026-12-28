@@ -1,6 +1,6 @@
 import type { AutoLevel } from '#lib/domain/desktop/messages.ts';
 import type { Connection } from '#lib/runes/session-link.svelte.ts';
-import type { Throughput } from './desktop-session.svelte.ts';
+import type { Throughput } from './throughput-clock.svelte.ts';
 
 /**
  * The session's actions, the same in every desktop view (SPEC-DESKTOP 23):

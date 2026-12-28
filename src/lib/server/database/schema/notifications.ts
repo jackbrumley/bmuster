@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { users } from './users.ts';
 
 /**
@@ -38,3 +38,26 @@ export const notificationEvents = sqliteTable('notification_events', {
 	detail: text().notNull(),
 	at: integer({ mode: 'timestamp_ms' }).notNull()
 });
+
+/**
+ * A security change every admin is told about in the console (SPEC-SECURITY-HARDENING A9): one
+ * row per admin, written with the change itself. Unlike the rules above nobody can turn these off.
+ */
+export const securityAlerts = sqliteTable(
+	'security_alerts',
+	{
+		id: text().primaryKey(),
+		/** The admin being told. */
+		userId: text()
+			.notNull()
+			.references(() => users.id),
+		/** What changed, in words; never a secret. */
+		summary: text().notNull(),
+		/** Who did it and from where, in words. */
+		madeBy: text().notNull(),
+		at: integer({ mode: 'timestamp_ms' }).notNull(),
+		/** When this admin dismissed it; null while it shows. */
+		seenAt: integer({ mode: 'timestamp_ms' })
+	},
+	(table) => [index('security_alerts_user').on(table.userId, table.at)]
+);

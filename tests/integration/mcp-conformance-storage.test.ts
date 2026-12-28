@@ -68,6 +68,7 @@ beforeAll(async () => {
 	sessionToken = startSession(
 		database,
 		pat.id,
+		false,
 		{ ip: ADDRESS, userAgent: 'Vitest' },
 		Date.now()
 	).token;

@@ -17,9 +17,9 @@ const browserDialogRegex =
 function codeText(file: SourceFile): string | null {
 	if (file.isScript) return file.content;
 	const document = file.svelte();
-	if (!document) return null;
+	if (document === null) return null;
 	const css = document.root.css;
-	if (!css) return file.content;
+	if (css === null) return file.content;
 	return (
 		file.content.slice(0, css.start) + ' '.repeat(css.end - css.start) + file.content.slice(css.end)
 	);
@@ -59,7 +59,7 @@ export function checkUiComponents(file: SourceFile, { violation }: Reporter): vo
 	if (code === null) return;
 	checkLoadingText(file, code, violation);
 	const matches = code.match(browserDialogRegex);
-	if (matches) {
+	if (matches !== null) {
 		violation(
 			'browser-native-dialog-forbidden',
 			relPath,

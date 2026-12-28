@@ -40,7 +40,10 @@ function listen(stream: ReadableStream<Uint8Array>) {
 	};
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const settle = () =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 20);
+	});
 
 describe('the live channel (SPEC-MCP M26)', () => {
 	it('M26: a request reaches every open tab of a person who may decide it, and nobody else', async () => {
@@ -49,8 +52,13 @@ describe('the live channel (SPEC-MCP M26)', () => {
 		const secondTab = listen(
 			liveStream(
 				database,
-				startSession(database, people.pat.id, { ip: '192.0.2.4', userAgent: 'Phone' }, clock.now)
-					.token,
+				startSession(
+					database,
+					people.pat.id,
+					false,
+					{ ip: '192.0.2.4', userAgent: 'Phone' },
+					clock.now
+				).token,
 				() => clock.now
 			)
 		);

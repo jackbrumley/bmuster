@@ -20,6 +20,7 @@ import {
 } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { recordAudit, type AuditActor } from '../audit/audit.ts';
+import type { ChangedBy } from '../notifications/security-alerts.ts';
 import type { ClientRecord } from './clients.ts';
 import { assistantOf } from './clients.ts';
 import {
@@ -33,7 +34,7 @@ import {
 /**
  * Grants: one person's Allow for one assistant (SPEC-MCP M7–M10, M14). A grant ends when the
  * person disconnects it, a refresh token is reused, it runs out, the person may no longer
- * connect, MCP is turned off, or an admin stops all AI access; its tokens stop working at once.
+ * connect, their password changes, MCP is turned off, or an admin stops all AI access; its tokens stop working at once.
  * Every grant, refusal and ending is audited with the person as actor and the assistant as `via`.
  */
 
@@ -251,6 +252,13 @@ function liveGrantIds(database: Queryable, userId: string | undefined): string[]
 		.map((row) => row.id);
 }
 
+/** Ends every grant this person gave: their password was reset or changed. */
+export function endGrantsOf(database: Queryable, userId: string, now: number): void {
+	for (const id of liveGrantIds(database, userId)) {
+		endGrant(database, id, { reason: 'password-changed', actor: { kind: 'system' } }, now);
+	}
+}
+
 /** Ends every grant whose person may no longer connect (M9): disabled, out of the group, MCP off. */
 export function endIneligibleGrants(database: AppDatabase, now: number): number {
 	let ended = 0;
@@ -395,11 +403,11 @@ export function disconnectGrant(
 /** Saves Settings → AI assistants and ends grants that are no longer allowed (M1, M9). */
 export function saveMcpSettings(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	next: McpSettings,
 	now: number
 ): McpSettingsChange {
-	const change = writeMcpSettings(database, actorUserId, next, now);
+	const change = writeMcpSettings(database, by, next, now);
 	if (change.kind === 'changed') {
 		endIneligibleGrants(database, now);
 	}
@@ -439,7 +447,7 @@ function endEveryGrant(database: AppDatabase, actorUserId: string, now: number):
 }
 
 /** Stop all AI access (M14): MCP off, then every grant and token ended. Returns how many. */
-export function stopAllAiAccess(database: AppDatabase, actorUserId: string, now: number): number {
-	turnMcpOff(database, actorUserId, now);
-	return endEveryGrant(database, actorUserId, now);
+export function stopAllAiAccess(database: AppDatabase, by: ChangedBy, now: number): number {
+	turnMcpOff(database, by, now);
+	return endEveryGrant(database, by.userId, now);
 }

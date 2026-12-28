@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { flushSync, onMount, type Snippet } from 'svelte';
+	import { flushSync, onMount, untrack, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { shownSize } from '#lib/domain/desktop/displays.ts';
 	import type { InputMessage } from '#lib/domain/desktop/messages.ts';
@@ -11,6 +11,7 @@
 	import DesktopPicture from './desktop-picture.svelte';
 	import { DesktopFiles, sendBlock } from './desktop-files.svelte.ts';
 	import { DesktopSession } from './desktop-session.svelte.ts';
+	import { displayMemory, NO_DISPLAY_MEMORY } from './display-memory.ts';
 	import { attachDropGuard } from './drop-guard.ts';
 	import DropOverlay from './drop-overlay.svelte';
 	import { FullScreen } from './full-screen.svelte.ts';
@@ -34,6 +35,7 @@
 		type MovedNotice
 	} from './session-chrome.svelte.ts';
 	import { SHEET_QUERY } from './sheet-layout.ts';
+	import type { ScreenInput } from './screen-input.ts';
 	import { attachStageInput } from './stage-input.ts';
 	import type { TouchMode } from './touch-gestures.ts';
 	import StageOverlay from './stage-overlay.svelte';
@@ -89,6 +91,8 @@
 	let screenCanvas = $state<HTMLCanvasElement>();
 	let cursorCanvas = $state<HTMLCanvasElement>();
 	let session = $state<DesktopSession>();
+	let localCursor: LocalCursor | undefined;
+	let stageInput: ScreenInput | undefined;
 	/** The picture's pinch zoom, drawn here only (SPEC-DESKTOP-FLOATING, option A). */
 	let zoom = $state<Zoom>(NO_ZOOM);
 	let detailCanvas = $state<HTMLCanvasElement>();
@@ -137,7 +141,7 @@
 		zoom: {
 			scale: () => zoom.scale,
 			step: (factor) => {
-				const shape = stageGeometry(picture, frameSize, display);
+				const shape = geometry(stage, picture);
 				if (shape !== undefined) {
 					const area = visibleArea(shape.box, zoom, shape.picture);
 					zoom = zoomAt(
@@ -150,10 +154,12 @@
 						shape.box,
 						shape.picture
 					);
+					holdFixedCursor();
 				}
 			},
 			reset: () => {
 				zoom = NO_ZOOM;
+				holdFixedCursor();
 			}
 		},
 		session: () => session,
@@ -178,6 +184,36 @@
 
 	const frameSize = $derived(session?.frameSize);
 	const display = $derived(shownSize(session?.displays ?? [], session?.current));
+	/** Changes when the place of the picture, or what it shows, does; not with every frame. */
+	const viewKey = $derived(
+		JSON.stringify([
+			[chrome.cover, chrome.touchMode, pictureWidth, pictureHeight],
+			[frameSize?.width, frameSize?.height, display, session?.displayRevision]
+		])
+	);
+
+	function geometry(surface: HTMLElement | undefined, box: HTMLElement | undefined) {
+		return stageGeometry(surface, box, session?.frameSize, display, chrome.cover);
+	}
+
+	/** Fixed cursor on a phone or tablet: the picture moves so the pointer's pixel is at the centre again. */
+	function holdFixedCursor(): void {
+		if (touchDevice.current || sheetForm.current) {
+			stageInput?.recentre();
+		}
+	}
+
+	// The part of the screen left showing changed (the sheet, a turned phone, another display or
+	// touch mode): the picture and the cursor follow, and the machine hears nothing.
+	$effect(() => {
+		if (viewKey !== '') {
+			untrack(() => {
+				holdFixedCursor();
+				localCursor?.redraw();
+			});
+		}
+	});
+
 	const pictureBox = $derived({ width: pictureWidth, height: pictureHeight });
 	$effect(() => {
 		const visible =
@@ -346,9 +382,9 @@
 		) {
 			return;
 		}
-		const geometry = () => stageGeometry(box, session?.frameSize, display);
+		const shown = () => geometry(surface, box);
 		const cursor = new LocalCursor(surface, cursorCanvas, {
-			geometry,
+			geometry: shown,
 			zoom: () => zoom,
 			controlling: () => session?.controlling === true
 		});
@@ -357,9 +393,11 @@
 			new DesktopCanvas(screenCanvas, detailCanvas, cursor),
 			cursor,
 			() => stageViewport(surface, over),
-			route
+			route,
+			files.kind === 'machine' ? displayMemory(machine.id) : NO_DISPLAY_MEMORY
 		);
 		session = current;
+		localCursor = cursor;
 		if (inWindow) {
 			const handedOver = handoverFrom(new URLSearchParams(window.location.search));
 			if (handedOver !== undefined) {
@@ -368,8 +406,8 @@
 		}
 		void current.resume();
 
-		const detachInput = attachStageInput(surface, current, {
-			geometry,
+		const input = attachStageInput(surface, current, {
+			geometry: shown,
 			touchMode: () => chrome.touchMode,
 			readZoom: () => zoom,
 			canPan: () => chrome.panel === 'none' || chrome.panel === 'zoom',
@@ -378,6 +416,9 @@
 			},
 			cursor
 		});
+		stageInput = input;
+		// The phone's keyboard opening or closing changes what shows without resizing the page.
+		window.visualViewport?.addEventListener('resize', holdFixedCursor);
 		const detachFullScreen = screenMode.attach();
 		const detachDrop = sending?.attach(surface);
 		const stopOffers = sending?.watch(OFFER_EVERY_MS);
@@ -388,7 +429,8 @@
 			surface.focus();
 		}
 		return () => {
-			detachInput();
+			input.detach();
+			window.visualViewport?.removeEventListener('resize', holdFixedCursor);
 			detachFullScreen();
 			detachDrop?.();
 			stopOffers?.();

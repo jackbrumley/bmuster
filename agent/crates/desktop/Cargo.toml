@@ -57,3 +57,6 @@ png = "=0.18.1"
 [[bench]]
 name = "tiles"
 harness = false
+
+[lints]
+workspace = true

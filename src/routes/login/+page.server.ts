@@ -31,7 +31,11 @@ export const actions = {
 	default: page.public(async (event) => {
 		const data = await event.request.formData();
 		const email = formText(data, 'email');
-		const parsed = signInRequestSchema.safeParse({ email, password: formText(data, 'password') });
+		const parsed = signInRequestSchema.safeParse({
+			email,
+			password: formText(data, 'password'),
+			remember: formText(data, 'remember') === '1'
+		});
 		if (!parsed.success) {
 			return fail(400, { email, message: WRONG_DETAILS });
 		}

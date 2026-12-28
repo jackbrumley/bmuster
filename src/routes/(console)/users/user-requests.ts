@@ -14,7 +14,12 @@ type UserUpdate =
 	| { action: 'set-role'; role: ConsoleRole }
 	| { action: 'disable' }
 	| { action: 'enable' }
-	| { action: 'set-password'; password: string };
+	| { action: 'set-password'; password: string }
+	| {
+			action: 'set-own-password';
+			current: { kind: 'password'; password: string } | { kind: 'none-set' };
+			password: string;
+	  };
 
 export async function updateUser(id: string, update: UserUpdate): Promise<ApiResult<UserView>> {
 	const result = await apiRequest({
@@ -60,4 +65,24 @@ export async function setUserGroups(id: string, userGroupIds: string[]): Promise
 		reply: changedReplySchema
 	});
 	return result.ok ? { ok: true, data: null } : result;
+}
+
+/**
+ * A new password: a member's is reset; one's own is its own action, with the current one
+ * (SPEC-PHONE-SESSIONS part G).
+ */
+export function setPassword(
+	user: UserView,
+	me: string,
+	password: string,
+	current: string
+): Promise<ApiResult<UserView>> {
+	if (user.id !== me) {
+		return updateUser(user.id, { action: 'set-password', password });
+	}
+	return updateUser(me, {
+		action: 'set-own-password',
+		current: user.hasPassword ? { kind: 'password', password: current } : { kind: 'none-set' },
+		password
+	});
 }

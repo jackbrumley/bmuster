@@ -6,21 +6,22 @@ import type {
 } from '#lib/domain/sessions/session.ts';
 import { agentSessionEventSchema, browserControlSchema } from '#lib/schemas/sessions/sessions.ts';
 import { serverLog } from '../logs/server-log.ts';
-import { OutputRing } from './output-ring.ts';
 import {
 	clipboardTransferOf,
 	countSharedClipboard,
 	desktopEndedMessage,
-	isClipboardRequest,
-	noSharedClipboard
+	isClipboardRequest
 } from './relay-desktop.ts';
-import type {
-	ClipboardTransfer,
-	EndedSession,
-	LocalEnd,
-	SessionRecord,
-	SharedClipboard
-} from './session-record.ts';
+import {
+	inUseOf,
+	liveSession,
+	parseJson,
+	withoutBrowser,
+	type LiveSession,
+	type RelayPeer,
+	type Side
+} from './relay-session.ts';
+import type { ClipboardTransfer, EndedSession, LocalEnd, SessionRecord } from './session-record.ts';
 
 /**
  * The session relay (SPEC-SESSIONS T4, T6; AGENTS.md §13): joins one
@@ -34,7 +35,9 @@ import type {
  * resumes. A slow browser so pauses the agent, which pauses the shell.
  *
  * Reloads: the browser can go away for up to a minute and come back with a
- * fresh ticket; the last 256 KB of output are replayed when it does.
+ * fresh ticket; the last 256 KB of output are replayed when it does. A
+ * person's desktop is held for 15 minutes, so a phone can look at another app
+ * (SPEC-PHONE-SESSIONS A1).
  *
  * File sessions (SPEC-FILES) have no browser socket: the server itself is
  * the other end (a `LocalEnd`), sending requests and reading the replies.
@@ -60,6 +63,8 @@ export type RelayLimits = {
 	agentHandoverMs: number;
 	/** A session with no browser this long ends (T6). */
 	noBrowserMs: number;
+	/** A person's desktop that has had a browser is held this long without one instead. */
+	heldDesktopMs: number;
 	/** A session with no input this long ends. */
 	idleMs: number;
 	/** Output kept for a reattaching browser. */
@@ -76,55 +81,13 @@ export const RELAY_LIMITS: RelayLimits = {
 	agentWaitMs: 20_000,
 	agentHandoverMs: 15_000,
 	noBrowserMs: 60_000,
+	heldDesktopMs: 15 * 60_000,
 	idleMs: 60 * 60_000,
 	replayBytes: 256 * 1024,
 	highWaterBytes: 1024 * 1024,
 	lowWaterBytes: 256 * 1024,
 	browserTicketMs: 30_000,
 	earlyInputBytes: 64 * 1024
-};
-
-/** One end of a session: a socket, as the socket routes provide it. */
-export type RelayPeer = {
-	sendText(text: string): void;
-	sendBytes(data: Uint8Array, sent: () => void): void;
-	pause(): void;
-	resume(): void;
-	close(code: number, reason: string): void;
-};
-
-type Side = {
-	peer: RelayPeer | undefined;
-	/** Bytes handed to this side's socket and not yet written. */
-	waiting: number;
-	/** This side's reading is paused because the other side is behind. */
-	paused: boolean;
-};
-
-type LiveSession = {
-	record: SessionRecord;
-	id: string;
-	machineId: string;
-	userId: string;
-	local: LocalEnd | undefined;
-	onEnded: (session: EndedSession) => void;
-	onClipboard: (transfer: ClipboardTransfer) => void;
-	agent: Side;
-	browser: Side;
-	ring: OutputRing;
-	earlyInput: Uint8Array[];
-	/**
-	 * The browser's latest terminal size. A resize that arrives before the
-	 * agent's socket is kept and goes to the agent when it attaches, so a
-	 * phone turned while the shell starts still gets the wider grid.
-	 */
-	lastResize: { cols: number; rows: number } | undefined;
-	bytesOut: number;
-	bytesIn: number;
-	sharedClipboard: SharedClipboard;
-	lastInputAt: number;
-	everAttached: boolean;
-	timers: Map<'agent' | 'browser' | 'idle', ReturnType<typeof setTimeout>>;
 };
 
 export type Attach = { kind: 'attached' } | { kind: 'refused'; message: string };
@@ -226,9 +189,25 @@ export function createRelay(limits: RelayLimits) {
 			sharedClipboard: session.sharedClipboard
 		};
 		ended.set(sessionId, record);
-		const forget = setTimeout(() => ended.delete(sessionId), 10 * 60_000);
+		const forget = setTimeout(() => {
+			ended.delete(sessionId);
+		}, 10 * 60_000);
 		forget.unref();
+		// Files through this screen end with it, for its reason: the agent would report them failed.
+		for (const other of [...sessions.values()]) {
+			if (other.record.kind === 'session-files' && other.record.desktopSessionId === sessionId) {
+				end(other.id, reason, `The desktop session ended: ${message}`);
+			}
+		}
 		session.onEnded(record);
+	}
+
+	/** No browser is connected: the session ends if none comes in time. */
+	function watchForBrowser(session: LiveSession): void {
+		const wait = withoutBrowser(session, limits);
+		later(session, 'browser', wait.ms, () => {
+			end(session.id, 'no-browser', `No browser was connected for ${wait.text}.`);
+		});
 	}
 
 	function live(sessionId: string): LiveSession | undefined {
@@ -241,26 +220,7 @@ export function createRelay(limits: RelayLimits) {
 		onClipboard: (transfer: ClipboardTransfer) => void,
 		local: LocalEnd | undefined
 	): LiveSession {
-		const session: LiveSession = {
-			record,
-			id: record.id,
-			machineId: record.machineId,
-			userId: record.userId,
-			local,
-			onEnded,
-			onClipboard,
-			agent: { peer: undefined, waiting: 0, paused: false },
-			browser: { peer: undefined, waiting: 0, paused: false },
-			ring: new OutputRing(limits.replayBytes),
-			earlyInput: [],
-			lastResize: undefined,
-			bytesOut: 0,
-			bytesIn: 0,
-			sharedClipboard: noSharedClipboard(),
-			lastInputAt: Date.now(),
-			everAttached: false,
-			timers: new Map()
-		};
+		const session = liveSession(record, onEnded, onClipboard, local, limits.replayBytes);
 		sessions.set(record.id, session);
 		later(session, 'agent', limits.agentWaitMs, () => {
 			end(record.id, 'agent-timeout', 'The machine did not open the session in time.');
@@ -280,9 +240,7 @@ export function createRelay(limits: RelayLimits) {
 			onClipboard: (transfer: ClipboardTransfer) => void
 		): void {
 			const session = track(record, onEnded, onClipboard, undefined);
-			later(session, 'browser', limits.noBrowserMs, () => {
-				end(record.id, 'no-browser', 'No browser was connected for 60 seconds.');
-			});
+			watchForBrowser(session);
 			watchIdle(session);
 		},
 
@@ -451,7 +409,6 @@ export function createRelay(limits: RelayLimits) {
 					// An exec session's last word (SPEC-COMMANDS): its owner reads the result.
 					session.local?.text(text);
 					end(sessionId, 'exited', 'The command finished.');
-					return;
 			}
 		},
 
@@ -528,10 +485,13 @@ export function createRelay(limits: RelayLimits) {
 				case 'end':
 					end(sessionId, 'closed', 'The session was ended from the console.');
 					return;
+				case 'ping':
+					// Answered here for every kind; not input, so it never holds off the idle end.
+					sendControl(peer, { type: 'pong' });
 			}
 		},
 
-		/** The browser went away (a reload, a lost connection or a closed tab): it has a minute. */
+		/** The browser went away (a reload, a lost connection or a closed tab): it has a while to come back. */
 		browserClosed(sessionId: string, peer: RelayPeer): void {
 			const session = live(sessionId);
 			if (session?.browser.peer !== peer) {
@@ -548,9 +508,7 @@ export function createRelay(limits: RelayLimits) {
 				session.agent.paused = false;
 				session.agent.peer?.resume();
 			}
-			later(session, 'browser', limits.noBrowserMs, () => {
-				end(sessionId, 'no-browser', 'No browser was connected for 60 seconds.');
-			});
+			watchForBrowser(session);
 		},
 
 		end,
@@ -559,20 +517,7 @@ export function createRelay(limits: RelayLimits) {
 		inUse(machineId: string): SessionInUse[] {
 			return [...sessions.values()]
 				.filter((session) => session.machineId === machineId)
-				.map((session): SessionInUse => {
-					const record = session.record;
-					switch (record.kind) {
-						case 'terminal':
-						case 'files':
-							return { kind: record.kind, userName: record.userName };
-						case 'session-files':
-							return { kind: 'files', userName: record.userName };
-						case 'desktop':
-							return { kind: 'desktop', mode: record.mode, userName: record.userName };
-						case 'exec':
-							return { kind: 'command', userName: record.userName, runId: record.runId };
-					}
-				});
+				.map((session) => inUseOf(session.record));
 		},
 
 		/** How a recently ended session ended, for a page that comes back to it. */
@@ -599,6 +544,24 @@ export function createRelay(limits: RelayLimits) {
 			).length;
 		},
 
+		/** Every running session, for the check that its person may still have it. */
+		runningRecords(): SessionRecord[] {
+			return [...sessions.values()].map((session) => session.record);
+		},
+
+		/** This person's desktop sessions on the machine that no browser is connected to. */
+		browserlessDesktops(userId: string, machineId: string): string[] {
+			return [...sessions.values()]
+				.filter(
+					(session) =>
+						session.userId === userId &&
+						session.machineId === machineId &&
+						session.record.kind === 'desktop' &&
+						session.browser.peer === undefined
+				)
+				.map((session) => session.id);
+		},
+
 		/** The ids of the running sessions this person (or share link) opened. */
 		sessionsOf(userId: string): string[] {
 			return [...sessions.values()]
@@ -606,14 +569,6 @@ export function createRelay(limits: RelayLimits) {
 				.map((session) => session.id);
 		}
 	};
-}
-
-function parseJson(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return undefined;
-	}
 }
 
 /**

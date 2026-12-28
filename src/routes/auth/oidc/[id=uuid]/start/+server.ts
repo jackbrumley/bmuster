@@ -6,8 +6,7 @@ import { route } from '#lib/server/guards/route.ts';
 import {
 	discoverProvider,
 	FLOW_COOKIE,
-	FLOW_COOKIE_PATH,
-	FLOW_MAX_AGE_SECONDS,
+	flowCookieOptions,
 	startOidcSignIn
 } from '#lib/server/services/auth/oidc-sign-in.ts';
 import type { RequestHandler } from './$types';
@@ -21,19 +20,14 @@ export const GET: RequestHandler = route.public(async ({ params, url, cookies })
 			secretsKey: env.secretsKey,
 			redirectUri: `${url.origin}/auth/oidc/${params.id}/callback`,
 			returnTo: safeReturnPath(url.searchParams.get('returnTo')),
+			remember: url.searchParams.get('remember') === '1',
 			discover: discoverProvider
 		},
 		Date.now()
 	);
 	if (result.kind === 'refused') {
-		error(404, result.message);
+		error(result.status, result.message);
 	}
-	cookies.set(FLOW_COOKIE, result.flowCookie, {
-		path: FLOW_COOKIE_PATH,
-		httpOnly: true,
-		secure: true,
-		sameSite: 'lax',
-		maxAge: FLOW_MAX_AGE_SECONDS
-	});
+	cookies.set(FLOW_COOKIE, result.flowCookie, flowCookieOptions());
 	redirect(303, result.authorizationUrl);
 });

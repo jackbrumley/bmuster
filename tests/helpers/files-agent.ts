@@ -9,14 +9,10 @@ import {
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { createFilesChannels } from '#lib/server/services/sessions/files-channel.ts';
 import type { FilesContext } from '#lib/server/services/sessions/files.ts';
-import {
-	createRelay,
-	RELAY_LIMITS,
-	type Relay,
-	type RelayPeer
-} from '#lib/server/services/sessions/relay.ts';
+import { createRelay, RELAY_LIMITS, type Relay } from '#lib/server/services/sessions/relay.ts';
+import type { RelayPeer } from '#lib/server/services/sessions/relay-session.ts';
 import { enrolFakeAgent, testDatabase } from './fake-agent.ts';
-import { addTestUser, NOW } from './people.ts';
+import { addTestUser, NOW, signedIn } from './people.ts';
 
 /** A machine's agent for files and storage tests (SPEC-FILES, SPEC-STORAGE). */
 
@@ -229,9 +225,9 @@ export function fakeAgent(relay: Relay, machineId: string) {
 				return;
 			case 'storage-cleanup-status':
 				done(id, { run: state.cleanupRun });
-				return;
+				break;
 			default:
-				return;
+				break;
 		}
 	}
 
@@ -298,12 +294,23 @@ export async function setUpFiles(idleMs = 60_000) {
 	const machineId = enrolFakeAgent(database, NOW).machineId;
 	const relay = createRelay(RELAY_LIMITS);
 	const channels = createFilesChannels(relay, { idleMs });
+	// One browser per person, so their requests share one files session.
+	const tokens = new Map<string, string>();
+	const tokenOf = (user: ConsoleUser): string => {
+		const token = tokens.get(user.id) ?? signedIn(database, user).sessionToken;
+		tokens.set(user.id, token);
+		return token;
+	};
 	const context = (user: ConsoleUser): FilesContext => ({
 		database,
 		relay,
 		channels,
 		secretsKey: SECRETS_KEY,
 		user,
+		caller: {
+			kind: 'console',
+			sessionToken: tokenOf(user)
+		},
 		machineId,
 		ip: '192.0.2.7',
 		now: NOW

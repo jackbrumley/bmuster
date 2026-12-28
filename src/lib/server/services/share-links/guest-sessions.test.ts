@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ServerSocketMessage } from '#lib/schemas/agents/agent-protocol.ts';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { addTestUser, NOW, signedIn } from '#tests/helpers/people.ts';
 import { agentConnected, agentDisconnected, type LivePeer } from '../agents/live-agents.ts';
 import { listAudit } from '../audit/audit.ts';
-import { createRelay, RELAY_LIMITS, type RelayPeer } from '../sessions/relay.ts';
+import { createRelay, RELAY_LIMITS } from '../sessions/relay.ts';
+import type { RelayPeer } from '../sessions/relay-session.ts';
 import { toConsoleUser } from '../users/users.ts';
 import { guestBrowserTicket, openGuestDesktop } from './guest-sessions.ts';
 import {
@@ -50,7 +51,7 @@ async function setUp() {
 	agentConnected(machineId, peer);
 	connected.push({ machineId, peer });
 	const relay = createRelay(RELAY_LIMITS);
-	const made = createShareLink(database, admin, machineId, CONTROL, NOW);
+	const made = createShareLink(database, signedIn(database, admin), machineId, CONTROL, NOW);
 	if (made.kind !== 'created') throw new Error(made.message);
 	const resolved = resolveShareToken(database, relay, made.token, NOW);
 	if (resolved.kind !== 'active') throw new Error('The link should be active');

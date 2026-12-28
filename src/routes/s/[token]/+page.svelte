@@ -7,7 +7,6 @@
 </script>
 
 <svelte:head>
-	<title>{data.guest.machineName} · BMuster</title>
 	<meta name="referrer" content="same-origin" />
 </svelte:head>
 

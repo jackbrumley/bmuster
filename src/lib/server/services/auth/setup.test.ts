@@ -217,7 +217,7 @@ describe('admin from the environment (S18)', () => {
 		// SPEC-TWO-FACTOR TF1, TF8: the new admin's password leads to two-factor set-up.
 		const signedIn = await signInWithPassword(
 			database,
-			{ email: 'root@example.com', password: PASSWORD },
+			{ email: 'root@example.com', password: PASSWORD, remember: false },
 			CLIENT,
 			NOW
 		);

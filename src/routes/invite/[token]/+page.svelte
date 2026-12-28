@@ -12,10 +12,6 @@
 	let password = $state('');
 </script>
 
-<svelte:head>
-	<title>Accept your invitation · BMuster</title>
-</svelte:head>
-
 <PublicPage width="compact">
 	<h1>Welcome to BMuster</h1>
 	{#if data.invitation.kind === 'unusable'}

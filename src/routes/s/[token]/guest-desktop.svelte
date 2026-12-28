@@ -4,7 +4,7 @@
 	import type { OsFamily } from '#lib/domain/machines/machine.ts';
 	import type { DesktopMode } from '#lib/domain/sessions/session.ts';
 	import type { GuestIdentity } from '#lib/domain/share-links/share-links.ts';
-	import type { SessionRoute } from '#lib/runes/session-link.svelte.ts';
+	import { BRIEF_RECONNECT_MS, type SessionRoute } from '#lib/runes/session-link.svelte.ts';
 	import Button from '#lib/ui/button.svelte';
 	import TextField from '#lib/ui/text-field.svelte';
 	import { guestIdentitySchema } from '#lib/schemas/share-links/share-links.ts';
@@ -50,7 +50,8 @@
 				url: resolve('/s/[token]/browser-ticket', { token }),
 				body: { sessionId }
 			}),
-			storageKey: 'bmuster.guest.desktop'
+			storageKey: 'bmuster.guest.desktop',
+			reconnectForMs: BRIEF_RECONNECT_MS
 		};
 	}
 

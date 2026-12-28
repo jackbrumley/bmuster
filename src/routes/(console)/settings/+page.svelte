@@ -15,10 +15,12 @@
 		SETTING_SECTIONS,
 		type SettingView
 	} from '#lib/domain/settings/settings-definitions.ts';
+	import { TRUSTED_PROXIES_ANCHOR } from '#lib/domain/settings/trusted-proxies.ts';
 	import LocalNetworkMode from './local-network-mode.svelte';
 	import RecoveryPanel from './recovery-panel.svelte';
 	import SettingText from './setting-text.svelte';
 	import SettingsTabs from './settings-tabs.svelte';
+	import TrustedProxies from './trusted-proxies.svelte';
 	import type { PageProps } from './$types';
 
 	/** Server settings (SPEC-SIGN-IN S16): each one saves when changed, and is audited. */
@@ -159,6 +161,9 @@
 		row={settingRow}
 		empty="No settings here."
 	/>
+	{#if section.id === 'security'}
+		<div id={TRUSTED_PROXIES_ANCHOR}><TrustedProxies proxies={data.proxies} /></div>
+	{/if}
 {/each}
 
 <RecoveryPanel facts={data.recovery} />

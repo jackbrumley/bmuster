@@ -7,7 +7,7 @@ import { readMcpSettings } from '#lib/server/services/oauth/mcp-settings.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { done } from '#tests/helpers/access.ts';
 import { invoke, thrown, type EventOptions } from '#tests/helpers/mcp.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW } from '#tests/helpers/people.ts';
 import { GET as protectedResource } from '../../src/routes/.well-known/oauth-protected-resource/mcp/+server.ts';
 import { GET as authorizationServer } from '../../src/routes/.well-known/oauth-authorization-server/+server.ts';
 import {
@@ -64,17 +64,22 @@ describe('Allow AI assistants (SPEC-MCP M1)', () => {
 			await addTestUser(database, { email: 'ada@example.com', role: 'admin', password: null })
 		);
 		expect(
-			saveMcpSettings(database, admin.id, { enabled: true, userGroupId: null }, NOW)
+			saveMcpSettings(database, changedBy(admin.id), { enabled: true, userGroupId: null }, NOW)
 		).toMatchObject({ kind: 'refused' });
 		expect(
-			saveMcpSettings(database, admin.id, { enabled: true, userGroupId: crypto.randomUUID() }, NOW)
+			saveMcpSettings(
+				database,
+				changedBy(admin.id),
+				{ enabled: true, userGroupId: crypto.randomUUID() },
+				NOW
+			)
 		).toMatchObject({ kind: 'refused' });
 		expect(readMcpSettings(database).enabled).toBe(false);
 		const groupId = done(
 			createGroup(database, 'user', admin.id, { name: 'AI people', description: '' }, NOW)
 		);
 		expect(
-			saveMcpSettings(database, admin.id, { enabled: true, userGroupId: groupId }, NOW)
+			saveMcpSettings(database, changedBy(admin.id), { enabled: true, userGroupId: groupId }, NOW)
 		).toMatchObject({ kind: 'changed', settings: { enabled: true, userGroupId: groupId } });
 		expect(
 			listAudit(database, 3)

@@ -9,7 +9,12 @@
 import { pathExists } from './hygiene/fs.ts';
 import { printSummaryAndExit, reporter } from './hygiene/report.ts';
 import { checkSvelteParses, loadSourceTree, type SourceFile } from './hygiene/source-file.ts';
-import { checkFilePath, checkFileSize, verifyGitTrackedFileCasing } from './hygiene/file-layout.ts';
+import {
+	checkFilePath,
+	checkFileSize,
+	checkRouteServerFileSize,
+	verifyGitTrackedFileCasing
+} from './hygiene/file-layout.ts';
 import { checkCodeStandards } from './hygiene/code-standards.ts';
 import { checkStyling } from './hygiene/styling.ts';
 import { checkRawControls } from './hygiene/raw-controls.ts';
@@ -25,6 +30,10 @@ import { verifyClientFetch } from './hygiene/client-fetch.ts';
 import { listedEnvVars, verifyEnvVars } from './hygiene/env-vars.ts';
 import { verifyNoDoubleCasts } from './hygiene/double-cast.ts';
 import { verifyClaudeSymlink } from './hygiene/project-files.ts';
+import { verifyMigrationsAdditive } from './hygiene/migrations.ts';
+import { verifyNoImportCycles } from './hygiene/import-cycles.ts';
+import { verifyNoReExports } from './hygiene/re-exports.ts';
+import { checkIconImports, verifyDependencies } from './hygiene/packages.ts';
 import { verifyRuleIndexCurrent } from './hygiene/rule-index.ts';
 
 const workspaceRoot = process.cwd();
@@ -43,6 +52,8 @@ function checkSourceFiles(paths: readonly string[], files: readonly SourceFile[]
 		checkDestructiveConfirmation(file.relPath, file.content, reporter.violation);
 		checkRouteGuards(file.relPath, file.content, reporter.violation);
 		checkFileSize(file, reporter);
+		checkRouteServerFileSize(file, reporter);
+		checkIconImports(file, reporter.violation);
 	}
 }
 
@@ -67,6 +78,17 @@ async function run(): Promise<void> {
 	verifyPageStructure(parsable, reporter.violation);
 	verifyClientFetch(parsable, reporter.violation);
 	verifyEnvVars(parsable, await listedEnvVars(workspaceRoot), reporter.violation);
+
+	verifyNoImportCycles(parsable, reporter.violation);
+
+	// Migrations only add; loadSourceTree skips them, so this reads them itself
+	await verifyMigrationsAdditive(workspaceRoot, reporter.violation);
+
+	// Exact versions and one icon package in package.json
+	await verifyDependencies(workspaceRoot, reporter.violation);
+
+	// Names are imported from the module that declares them
+	await verifyNoReExports(workspaceRoot, reporter.violation);
 
 	// No casts through unknown in application code, tests or scripts
 	await verifyNoDoubleCasts(workspaceRoot, reporter.violation);

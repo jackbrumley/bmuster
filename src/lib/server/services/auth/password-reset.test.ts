@@ -3,7 +3,7 @@ import { emailMessages, identityProviders, userIdentities } from '../../database
 import type { AppDatabase } from '../../database/connection.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { CONSOLE_URL, SECRETS_KEY, setUpEmail } from '#tests/helpers/email.ts';
-import { addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { readableBody, startSmtpSink, type SmtpSink } from '#tests/helpers/smtp-sink.ts';
 import { listAudit } from '../audit/audit.ts';
 import { deliverDueEmails } from '../email/email-queue.ts';
@@ -70,7 +70,7 @@ describe('forgot password (E4)', () => {
 		});
 		const signedIn = await signInWithPassword(
 			database,
-			{ email: 'member@example.test', password: NEW_PASSWORD },
+			{ email: 'member@example.test', password: NEW_PASSWORD, remember: false },
 			CLIENT,
 			NOW + 61_000
 		);
@@ -173,7 +173,7 @@ describe('forgot password (E4)', () => {
 
 	it('signs the person out everywhere when the password is reset', async () => {
 		const { database, member } = await setUp();
-		startSession(database, member.id, CLIENT, NOW);
+		startSession(database, member.id, false, CLIENT, NOW);
 		requestPasswordReset(database, 'member@example.test', SECRETS_KEY, NOW);
 		const token = await deliverAndReadLink(database, NOW);
 		await resetPassword(database, token, NEW_PASSWORD, NOW + 1000);
@@ -184,7 +184,7 @@ describe('forgot password (E4)', () => {
 		const { database, admin, member } = await setUp();
 		requestPasswordReset(database, 'member@example.test', SECRETS_KEY, NOW);
 		const token = await deliverAndReadLink(database, NOW);
-		disableUser(database, admin.id, member.id, NOW);
+		disableUser(database, changedBy(admin.id), member.id, NOW);
 		expect(await resetPassword(database, token, NEW_PASSWORD, NOW + 1000)).toEqual({
 			kind: 'link-unusable'
 		});

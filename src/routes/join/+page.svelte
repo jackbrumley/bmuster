@@ -8,10 +8,6 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Enrol this computer · BMuster</title>
-</svelte:head>
-
 <JoinFlow organisation={data.organisation}>
 	{#snippet frame(width: 'compact' | 'wide', children: Snippet)}
 		<PublicPage {width}>

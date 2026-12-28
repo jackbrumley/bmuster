@@ -28,12 +28,12 @@ export function serverErrorHandler(
 					return {};
 				}
 				const reference = newReference();
-				write(`Error ${reference}: ${where}: ${caught.error.message}`);
+				write(`Error ${reference}: ${where}: ${withoutTokens(caught.error.message)}`);
 				return { reference };
 			}
 			case 'unknown': {
 				const reference = newReference();
-				write(`Error ${reference}: ${where}: ${describe(caught.error)}`);
+				write(`Error ${reference}: ${where}: ${withoutTokens(describe(caught.error))}`);
 				return { status: 500, message: UNEXPECTED_ERROR_MESSAGE, reference };
 			}
 		}
@@ -41,11 +41,17 @@ export function serverErrorHandler(
 }
 
 /**
- * The path as the log may keep it: a share link's token is a key to a machine, so
- * `/s/<token>/…` is written `/s/…/…` (SPEC-SHARE-LINKS D11).
+ * The path as the log may keep it. The token in a share link is a key to a machine, and the one
+ * in an invitation or password reset link signs someone in, so `/s/<token>/…` is written
+ * `/s/…/…` (SPEC-SHARE-LINKS D11, SPEC-SECURITY-HARDENING A5).
  */
 function loggedPath(pathname: string): string {
-	return pathname.replace(/^(.*?\/s\/)[^/]+/, '$1…');
+	return pathname.replace(/^(.*?\/(?:s|invite|login\/reset)\/)[^/]+/, '$1…');
+}
+
+/** The same tokens where an error's own words repeat the address: 43 characters, never less. */
+function withoutTokens(text: string): string {
+	return text.replace(/(\/(?:s|invite|login\/reset)\/)[A-Za-z0-9_-]{43}/g, '$1…');
 }
 
 function describe(error: unknown): string {

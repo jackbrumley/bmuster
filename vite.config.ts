@@ -65,6 +65,8 @@ export default defineConfig(({ command, mode }) => ({
 		restoreMocks: true,
 		unstubEnvs: true,
 		unstubGlobals: true,
+		// A focused test (`it.only`) fails the run here too, not only when CI is set.
+		allowOnly: false,
 		projects: [
 			{
 				extends: './vite.config.ts',
@@ -81,6 +83,8 @@ export default defineConfig(({ command, mode }) => ({
 							}
 						}
 					},
+					// Fails a test that sends a real request instead of a stubbed one.
+					setupFiles: ['tests/ui-setup.ts'],
 					include: ['src/**/*.svelte.test.ts'],
 					exclude: ['src/lib/server/**']
 				}

@@ -14,7 +14,7 @@ import type { RequestHandler } from './$types';
  * The ticket carries the link's permissions only; the person at the screen
  * is not asked but always sees the guest connected (D1). The address comes
  * from the same helper as sign-in, so a proxy's header counts only as far
- * as the server is set to trust it (ADDRESS_HEADER, XFF_DEPTH).
+ * as an admin trusts the proxy (SPEC-PROXY).
  */
 export const POST: RequestHandler = route.guest(async (event, { grant }) => {
 	const parsed = guestSessionRequestSchema.safeParse(await readJson(event.request));

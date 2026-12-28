@@ -8,12 +8,8 @@ import {
 	type LivePeer
 } from '#lib/server/services/agents/live-agents.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
-import {
-	createRelay,
-	RELAY_LIMITS,
-	type Relay,
-	type RelayPeer
-} from '#lib/server/services/sessions/relay.ts';
+import { createRelay, RELAY_LIMITS, type Relay } from '#lib/server/services/sessions/relay.ts';
+import type { RelayPeer } from '#lib/server/services/sessions/relay-session.ts';
 import {
 	createSessionFilesChannels,
 	type SessionFilesContext
@@ -148,10 +144,10 @@ export function fakeAgent(relay: Relay, machineId: string) {
 					relay.fromAgent(sessionId, peer, framed);
 				}
 				done(id, { bytes: data.byteLength });
-				return;
+				break;
 			}
 			default:
-				return;
+				break;
 		}
 	}
 	const peer: RelayPeer = {

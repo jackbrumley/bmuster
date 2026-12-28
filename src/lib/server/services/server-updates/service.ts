@@ -122,17 +122,19 @@ export class ServerUpdates {
 			compareAgentVersions(this.#cache.release.version, this.#current) > 0
 				? this.#cache.release
 				: null;
-		if (reason === '' && release === null)
+		if (reason === '' && release === null) {
 			reason =
 				this.#cache.problem === null
 					? 'No newer signed release is available.'
 					: 'Could not confirm whether a newer signed release is available. Check for updates again.';
+		}
 		if (
 			reason === '' &&
 			release !== null &&
 			compareAgentVersions(release.manifest.minimumLauncher, this.#current) > 0
-		)
+		) {
 			reason = REINSTALL_ONCE;
+		}
 		if (IN_PROGRESS.has(operation.phase)) reason = 'A server update is already in progress.';
 		return {
 			installedVersion: this.#current,
@@ -172,7 +174,7 @@ export class ServerUpdates {
 			writeFileSync(`${path}.new`, JSON.stringify(this.#cache), { mode: 0o600 });
 			renameSync(`${path}.new`, path);
 		}
-		if (userId !== null)
+		if (userId !== null) {
 			recordAudit(
 				this.#database,
 				{
@@ -184,6 +186,7 @@ export class ServerUpdates {
 				},
 				now
 			);
+		}
 	}
 	/**
 	 * Asks the root updater for an update: an empty flag file and nothing else. `version` is what
@@ -195,12 +198,13 @@ export class ServerUpdates {
 			this.#config.kind !== 'installed' ||
 			!view.install.allowed ||
 			view.release?.version !== version
-		)
+		) {
 			throw new Error(
 				view.install.reason === ''
 					? 'Check for updates again before installing this version.'
 					: view.install.reason
 			);
+		}
 		writeFileSync(join(this.#config.dataDir, UPDATE_FLAG), '', { flag: 'wx', mode: 0o600 });
 		recordAudit(
 			this.#database,

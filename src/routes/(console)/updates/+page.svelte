@@ -103,7 +103,6 @@
 					case 'failed':
 						// The same version runs again: fresh data shows how the update ended.
 						void refreshAll();
-						return;
 				}
 			}
 		});
@@ -145,8 +144,10 @@
 	<!-- What is happening, what to do and about how long, while the server updates (SU14):
 	     the wait owns the screen, since nothing else can be used until BMuster is back. -->
 	<FullScreenWait
-		title={`BMuster is updating to ${restart.version}. Please wait.`}
-		detail={`${updateWaitLine(nowMs - restart.startedMs)}. This page reloads by itself when BMuster is back. ${restart.detail}.`}
+		title="BMuster is updating to {restart.version}. Please wait."
+		detail="{updateWaitLine(
+			nowMs - restart.startedMs
+		)}. This page reloads by itself when BMuster is back. {restart.detail}."
 	/>
 {:else}
 	<PageHeader

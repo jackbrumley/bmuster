@@ -11,6 +11,7 @@ import {
 	RESET_LINK_MINUTES,
 	usePasswordLinks
 } from './password-links.ts';
+import { endOtherAccess } from './end-access.ts';
 import { hashPassword } from './passwords.ts';
 import { endSessionsForUser } from './sessions.ts';
 
@@ -101,7 +102,7 @@ export function requestPasswordReset(
 
 export type ResetOutcome = { kind: 'done' } | { kind: 'link-unusable' };
 
-/** Sets the new password, uses up the link and signs the person out everywhere. */
+/** Sets the new password, uses up the link, signs the person out everywhere and ends all else they have open. */
 export async function resetPassword(
 	database: AppDatabase,
 	token: string,
@@ -121,6 +122,7 @@ export async function resetPassword(
 		setPasswordHash(transaction, link.user.id, passwordHash);
 		usePasswordLinks(transaction, link.user.id, now);
 		endSessionsForUser(transaction, link.user.id);
+		endOtherAccess(transaction, link.user.id, now);
 		recordAudit(
 			transaction,
 			{

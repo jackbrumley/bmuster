@@ -44,7 +44,6 @@ export function storeCheckInChecks(
 			return;
 		case 'results':
 			storeCheckResults(database, machineId, report.results, now);
-			return;
 	}
 }
 

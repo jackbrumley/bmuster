@@ -15,6 +15,7 @@ import { createServer, type RequestListener } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { acquireDataLock } from './src/lib/server/database/data-lock.ts';
 import { env } from './src/lib/server/env.ts';
+import { dropOldProxyVariables } from './src/lib/server/old-proxy-variables.ts';
 import { attachSocketRoutes } from './src/lib/server/sockets/attach.ts';
 import { registeredSocketRoutes } from './src/lib/server/sockets/socket-registry.ts';
 import { servedCertificate } from './src/lib/server/tls/served-certificate.ts';
@@ -34,21 +35,30 @@ const dataLock =
 		: await acquireDataLock(env.databasePath, {
 				timeoutMs: LOCK_WAIT_MS,
 				retryMs: 1_000,
-				log: (line) => process.stdout.write(`${line}\n`)
+				log: (line) => {
+					process.stdout.write(`${line}\n`);
+				}
 			});
+
+// Before the handler, which reads them as it loads; after env.ts, which reads .env into them.
+const oldVariables = dropOldProxyVariables(process.env);
+if (oldVariables !== undefined) {
+	process.stdout.write(`${oldVariables}\n`);
+}
 
 // Importing the handler runs the app's `init` hook, which registers the socket
 // routes and the certificate to serve.
+const isRequestListener = (value: unknown): value is RequestListener => typeof value === 'function';
 const handlerModule: unknown = await import(new URL('./build/handler.js', import.meta.url).href);
 if (
 	typeof handlerModule !== 'object' ||
 	handlerModule === null ||
 	!('handler' in handlerModule) ||
-	typeof handlerModule.handler !== 'function'
+	!isRequestListener(handlerModule.handler)
 ) {
 	throw new Error('build/handler.js has no handler; run npm run build first');
 }
-const handler = handlerModule.handler as RequestListener;
+const { handler } = handlerModule;
 
 const host = process.env['HOST'] ?? '0.0.0.0';
 const port = Number.parseInt(process.env['PORT'] ?? '3000', 10);

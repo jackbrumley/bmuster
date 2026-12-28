@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { AgentDownload } from '#lib/domain/machines/agent-release.ts';
 import type { LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
@@ -124,6 +124,12 @@ function manualSection(container: HTMLElement): HTMLDetailsElement {
 	if (!(details instanceof HTMLDetailsElement)) throw new Error('no agent download section');
 	return details;
 }
+
+// The page asks for a code as it opens. Left unanswered here, that request reaches Vitest's own dev
+// server, and one still running as the tests end stops the whole run with an unhandled error.
+beforeEach(() => {
+	stubJoinCodes();
+});
 
 describe('Add machine: install manually', () => {
 	it('presents the enrolment code before the secondary manual install method', async () => {
@@ -458,7 +464,9 @@ describe('Add machine: what happened to the join code', () => {
 
 		// The code cannot change any more, so the page stops asking.
 		const asked = statusRequests();
-		await new Promise((done) => setTimeout(done, 3500));
+		await new Promise((done) => {
+			setTimeout(done, 3500);
+		});
 		expect(statusRequests()).toBe(asked);
 	});
 

@@ -8,7 +8,7 @@ import {
 	pkcePair,
 	RESOURCE
 } from '#tests/helpers/mcp.ts';
-import { NOW } from '#tests/helpers/people.ts';
+import { changedBy, NOW } from '#tests/helpers/people.ts';
 import { oauthGrants } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import { disableUser } from '../users/users.ts';
@@ -68,7 +68,7 @@ describe('who may connect (SPEC-MCP M2)', () => {
 
 	it('M2: a disabled member of the group may not allow a client', async () => {
 		const { database, admin, kim } = await setUp();
-		disableUser(database, admin.id, kim.id, NOW);
+		disableUser(database, changedBy(admin.id), kim.id, NOW);
 		const decision = await decideConsent(
 			database,
 			{ userId: kim.id, allow: true, params: request() },

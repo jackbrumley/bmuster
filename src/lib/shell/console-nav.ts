@@ -34,11 +34,20 @@ type NavRoute =
 	| '/(console)/updates'
 	| '/(console)/settings';
 
-/** `badge`: how many things wait there for the person (0 shows none). */
-export type NavItem = { route: NavRoute; label: string; icon: typeof IconDevices; badge: number };
+/**
+ * `tabLabel`: the name in the phone's tab bar, where only a short word fits on one line.
+ * `badge`: how many things wait there for the person (0 shows none).
+ */
+export type NavItem = {
+	route: NavRoute;
+	label: string;
+	tabLabel: string;
+	icon: typeof IconDevices;
+	badge: number;
+};
 
 function item(route: NavRoute, label: string, icon: typeof IconDevices): NavItem {
-	return { route, label, icon, badge: 0 };
+	return { route, label, tabLabel: label, icon, badge: 0 };
 }
 
 /**
@@ -67,7 +76,7 @@ export function mainNav(
 				activity,
 				...commands,
 				...approving,
-				item('/(console)/add', 'Add machine', IconPlus)
+				{ ...item('/(console)/add', 'Add machine', IconPlus), tabLabel: 'Add' }
 			];
 		case 'member':
 			return [machines, activity, ...commands, ...approving];

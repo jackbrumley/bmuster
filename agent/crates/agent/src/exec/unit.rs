@@ -261,6 +261,7 @@ mod tests {
                 path: PathBuf::from("/bin/bash"),
                 arg0: arg0.into(),
                 args: args.iter().map(OsString::from).collect(),
+                command: None,
             },
             env: vec![
                 ("HOME".into(), "/root".into()),
@@ -350,6 +351,30 @@ mod tests {
                 "-lc",
                 "X=1; echo $$X $${HOME} $$$$ %h"
             ]
+        );
+    }
+
+    /// SPEC-SECURITY-HARDENING B1: systemd shows a unit's arguments and
+    /// environment to every user, so the text is in neither.
+    #[test]
+    fn sh10_systemd_never_sees_the_command_text() {
+        let unit = TransientUnit::new(Manager::System, Kind::Exec, ID).unwrap();
+        let mut launch = launch("/bin/bash", &[]);
+        launch.program =
+            super::super::spawn::command_line(bmuster_protocol::session::Shell::Sh, "echo hunter2")
+                .unwrap();
+        let hosted = hosted(
+            HostProgram::Stdio,
+            Path::new("/opt/bmuster-agent"),
+            Path::new(SOCKET),
+            &launch,
+        );
+        let args = strings(&unit.arguments(None, &hosted));
+        assert!(!args.iter().any(|arg| arg.contains("hunter2")), "{args:?}");
+        let program = args.iter().position(|arg| arg == "stdio-host").unwrap();
+        assert_eq!(
+            args[program + 1..program + 4],
+            [SOCKET, "--command-from-agent", "--"]
         );
     }
 

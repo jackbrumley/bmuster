@@ -13,7 +13,7 @@ import { tokenRequest } from '#lib/server/services/oauth/tokens.ts';
 import type { FetchJson } from '#lib/server/services/oauth/safe-fetch.ts';
 import { done } from './access.ts';
 import { testDatabase } from './fake-agent.ts';
-import { addTestUser, NOW } from './people.ts';
+import { changedBy, addTestUser, NOW } from './people.ts';
 
 /** Helpers for the MCP and OAuth tests (SPEC-MCP). */
 
@@ -91,7 +91,12 @@ export function enableMcp(database: AppDatabase, adminId: string, memberIds: str
 		)
 	);
 	done(setGroupMembers(database, 'user', adminId, groupId, memberIds, NOW));
-	const saved = saveMcpSettings(database, adminId, { enabled: true, userGroupId: groupId }, NOW);
+	const saved = saveMcpSettings(
+		database,
+		changedBy(adminId),
+		{ enabled: true, userGroupId: groupId },
+		NOW
+	);
 	if (saved.kind !== 'changed') throw new Error(saved.message);
 	return groupId;
 }

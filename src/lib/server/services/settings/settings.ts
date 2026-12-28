@@ -7,7 +7,7 @@ import {
 	type SettingView
 } from '#lib/domain/settings/settings-definitions.ts';
 import { settings } from '../../database/schema.ts';
-import type { AppDatabase, Queryable } from '../../database/connection.ts';
+import type { Queryable } from '../../database/connection.ts';
 import { recordAudit, type AuditActor } from '../audit/audit.ts';
 
 /**
@@ -81,9 +81,12 @@ export function listSettings(database: Queryable): SettingView[] {
 export type SettingChange =
 	{ kind: 'changed'; settings: SettingView[] } | { kind: 'invalid'; message: string };
 
-/** Changes one setting for an admin, and audits it. */
+/**
+ * Changes one setting for an admin, and audits it. Routes save through `changeSetting`
+ * (notifications area), which adds the alert for a security setting.
+ */
 export function updateSetting(
-	database: AppDatabase,
+	database: Queryable,
 	actorUserId: string,
 	key: SettingKey,
 	value: unknown,

@@ -4,6 +4,8 @@
 		IconArrowLeft,
 		IconArrowRight,
 		IconArrowUp,
+		IconBackspace,
+		IconCornerDownLeft,
 		IconKeyboard
 	} from '@tabler/icons-svelte-runes';
 	import type { InputMessage } from '#lib/domain/desktop/messages.ts';
@@ -19,10 +21,10 @@
 
 	/**
 	 * The phone's keys for the remote screen (SPEC-DESKTOP 5.3): Esc, Tab,
-	 * Ctrl, Alt, the Windows key, arrows, and a button that opens the phone's
-	 * own keyboard, whose characters go as `text`, in a grid that wraps so
-	 * every key is in sight. Ctrl and Alt stay pressed
-	 * for the next key. Pressing a key never takes focus from the typing
+	 * Ctrl, Alt, the Windows key, arrows, Backspace, Return, and a button that
+	 * opens the phone's own keyboard, whose characters go as `text`, in two
+	 * even rows (one where there is width), so every key is in sight. Ctrl
+	 * and Alt stay pressed for the next key. Pressing a key never takes focus from the typing
 	 * area, so the phone's keyboard stays open. Ctrl+Alt+Del and other
 	 * combinations are on the Keys menu (SPEC-DESKTOP-KEYS). `onkeyboard`
 	 * hears when the phone's keyboard opens and closes, so the full-screen
@@ -53,12 +55,15 @@
 	/** What a keyboard composes in the box until the word is done; emptied after. */
 	let typed = $state('');
 
-	const ICONS = {
+	/** The keys drawn as an icon, by id; the others show their text. */
+	const ICONS: Readonly<Record<string, typeof IconArrowUp>> = {
 		up: IconArrowUp,
 		down: IconArrowDown,
 		left: IconArrowLeft,
-		right: IconArrowRight
-	} as const;
+		right: IconArrowRight,
+		backspace: IconBackspace,
+		return: IconCornerDownLeft
+	};
 
 	/** Presses `code` with any latched Ctrl and Alt around it, then lets them go. */
 	function tap(code: string, key: string): void {
@@ -83,7 +88,6 @@
 				return;
 			case 'key':
 				tap(key.code, key.key);
-				return;
 		}
 	}
 
@@ -97,9 +101,9 @@
 
 	/** Typed text: as `text` messages, or as a key with Ctrl or Alt latched. */
 	function typeText(text: string): void {
-		const keys = ctrl || alt ? characterKeys(text) : undefined;
-		if (keys !== undefined) {
-			tap(keys.code, keys.key);
+		const character = ctrl || alt ? characterKeys(text) : undefined;
+		if (character !== undefined) {
+			tap(character.code, character.key);
 			return;
 		}
 		for (const part of textParts(text)) {
@@ -137,76 +141,88 @@
 				return;
 			case 'deleteContentForward':
 				tap('Delete', 'Delete');
-				return;
+				break;
 			default:
-				return;
+				break;
 		}
 	}
 </script>
 
-<div class="keys" role="toolbar" aria-label="Keys">
-	<button
-		data-raw-button="key"
-		type="button"
-		class="key"
-		aria-label={open ? 'Hide the keyboard' : 'Show the keyboard'}
-		aria-pressed={open}
-		onpointerdown={(event) => {
-			event.preventDefault();
-		}}
-		onclick={toggleKeyboard}><IconKeyboard size={18} /></button
-	>
-	{#each keys as key (key.id)}
+<div class="bar">
+	<div class="keys" role="toolbar" aria-label="Keys">
 		<button
 			data-raw-button="key"
 			type="button"
 			class="key"
-			aria-label={key.label}
-			aria-pressed={key.kind === 'ctrl' ? ctrl : key.kind === 'alt' ? alt : undefined}
+			aria-label={open ? 'Hide the keyboard' : 'Show the keyboard'}
+			aria-pressed={open}
 			onpointerdown={(event) => {
 				event.preventDefault();
 			}}
-			onclick={() => {
-				press(key);
-			}}
+			onclick={toggleKeyboard}><IconKeyboard size={18} /></button
 		>
-			{#if key.id === 'up' || key.id === 'down' || key.id === 'left' || key.id === 'right'}
-				{@const Icon = ICONS[key.id]}
-				<Icon size={18} />
-			{:else}
-				{key.text}
-			{/if}
-		</button>
-	{/each}
-	<div
-		class="typing"
-		bind:this={typing}
-		contenteditable="true"
-		role="textbox"
-		tabindex="-1"
-		aria-label="Type on the machine"
-		autocapitalize="off"
-		spellcheck="false"
-		bind:textContent={typed}
-		onbeforeinput={onBeforeInput}
-		oncompositionend={onCompositionEnd}
-		onfocus={() => {
-			open = true;
-			onkeyboard?.(true);
-		}}
-		onblur={() => {
-			open = false;
-			onkeyboard?.(false);
-		}}
-	></div>
+		{#each keys as key (key.id)}
+			{@const Icon = ICONS[key.id]}
+			<button
+				data-raw-button="key"
+				type="button"
+				class="key"
+				aria-label={key.label}
+				aria-pressed={key.kind === 'ctrl' ? ctrl : key.kind === 'alt' ? alt : undefined}
+				onpointerdown={(event) => {
+					event.preventDefault();
+				}}
+				onclick={() => {
+					press(key);
+				}}
+			>
+				{#if Icon !== undefined}
+					<Icon size={18} />
+				{:else}
+					{key.text}
+				{/if}
+			</button>
+		{/each}
+		<div
+			class="typing"
+			bind:this={typing}
+			contenteditable="true"
+			role="textbox"
+			tabindex="-1"
+			aria-label="Type on the machine"
+			autocapitalize="off"
+			spellcheck="false"
+			bind:textContent={typed}
+			onbeforeinput={onBeforeInput}
+			oncompositionend={onCompositionEnd}
+			onfocus={() => {
+				open = true;
+				onkeyboard?.(true);
+			}}
+			onblur={() => {
+				open = false;
+				onkeyboard?.(false);
+			}}
+		></div>
+	</div>
 </div>
 
 <style>
-	/* Every key in sight: the row wraps instead of hiding keys off to the side. */
+	.bar {
+		container-type: inline-size;
+	}
+
+	/* Every key in sight: twelve keys, so two even rows, or one where each key still has 40px. */
 	.keys {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 		gap: var(--space-2);
+	}
+
+	@container (min-width: 568px) {
+		.keys {
+			grid-template-columns: repeat(12, minmax(0, 1fr));
+		}
 	}
 
 	.key {

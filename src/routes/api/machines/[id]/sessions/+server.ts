@@ -1,6 +1,8 @@
 import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
+import { refusalReply } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
+import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
 import { openDesktopSession, openTerminalSession } from '#lib/server/services/sessions/sessions.ts';
 import { openSessionRequestSchema } from '#lib/schemas/sessions/sessions.ts';
@@ -19,6 +21,7 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 		return invalidRequest(parsed.error);
 	}
 	const request = parsed.data;
+	const caller = { user, sessionToken: event.cookies.get(SESSION_COOKIE) ?? '' };
 	const open = { relay: sessionRelay(), ip: event.getClientAddress(), now: Date.now() };
 	const result =
 		request.kind === 'terminal'
@@ -26,7 +29,7 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 					database,
 					open.relay,
 					env.secretsKey,
-					user,
+					caller,
 					event.params.id,
 					request,
 					open.ip,
@@ -36,7 +39,7 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 					database,
 					open.relay,
 					env.secretsKey,
-					user,
+					caller,
 					event.params.id,
 					request,
 					open.ip,
@@ -46,6 +49,7 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 		case 'opened':
 			return Response.json(result.reply);
 		case 'refused':
-			return Response.json({ message: result.message }, { status: result.status });
+		case 'recheck':
+			return refusalReply(result);
 	}
 });

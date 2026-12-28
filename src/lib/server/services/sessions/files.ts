@@ -16,10 +16,12 @@ import {
 } from '#lib/schemas/files/files.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import type { Grant } from '#lib/domain/access/access.ts';
-import { permissionsFor } from '../access/access.ts';
+import { asksFirstMessage, permissionsFor, useOf } from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
 import { unreachableMessage } from '../agents/presence.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { openingRefusal, type RecheckRefused } from '../auth/recheck.ts';
+import { hashSessionToken } from '../auth/sessions.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
 import { getSetting } from '../settings/settings.ts';
 import type { AgentAnswer, FilesChannel, FilesChannels, FilesOp } from './files-channel.ts';
@@ -33,18 +35,25 @@ import { localSessionOpener } from './local-session.ts';
  * machine. Changes are audited (F8); listing is not.
  */
 
+/**
+ * Where the request comes from. A person's browser proves who is there before a files session
+ * opens for it (SPEC-RECHECK A2); what AI assistants do has its own approvals (A7).
+ */
+type FilesCaller = { kind: 'console'; sessionToken: string } | { kind: 'assistant' };
+
 export type FilesContext = {
 	database: AppDatabase;
 	relay: Relay;
 	channels: FilesChannels;
 	secretsKey: Buffer;
 	user: ConsoleUser;
+	caller: FilesCaller;
 	machineId: string;
 	ip: string;
 	now: number;
 };
 
-export type FilesRefusal = { kind: 'refused'; status: number; message: string };
+export type FilesRefusal = { kind: 'refused'; status: number; message: string } | RecheckRefused;
 export type FilesOutcome<T> = { kind: 'ok'; value: T } | FilesRefusal;
 
 /** How long the agent has to answer, by how much work the request is. */
@@ -109,8 +118,13 @@ function allowed(context: FilesContext): FilesOutcome<Allowed> {
 	if (basics === undefined || !grants.some((grant) => grant.permission === 'view')) {
 		return refused(404, 'No machine with this id.');
 	}
-	if (!grants.some((grant) => grant.permission === 'files')) {
-		return refused(403, "You don't have permission to use files on this machine.");
+	switch (useOf(grants, ['files'])) {
+		case 'missing':
+			return refused(403, "You don't have permission to use files on this machine.");
+		case 'asks-first':
+			return refused(409, asksFirstMessage('this machine'));
+		case 'allowed':
+			break;
 	}
 	if (!isAgentConnected(machineId)) {
 		// 503, not 409 as for terminals: an upload waits for the machine to come back.
@@ -119,10 +133,35 @@ function allowed(context: FilesContext): FilesOutcome<Allowed> {
 	return { kind: 'ok', value: { machine: { id: machineId, ...basics }, grants } };
 }
 
-/** The person's files session with the machine, opened with a signed ticket if there is none. */
+/**
+ * Whose files session it is: each browser session has its own, so one that has not proved who is
+ * there cannot ride on a session that another browser, or an AI assistant, opened.
+ */
+function ownerOf(context: FilesContext): string {
+	switch (context.caller.kind) {
+		case 'console':
+			return `${context.user.id}/${hashSessionToken(context.caller.sessionToken)}`;
+		case 'assistant':
+			return `${context.user.id}/assistant`;
+	}
+}
+
+/** The caller's files session with the machine, opened with a signed ticket if there is none. */
 function channelFor(context: FilesContext, access: Allowed): FilesOutcome<FilesChannel> {
+	const owner = ownerOf(context);
+	// Asked once, as the session opens: never of each request on it.
+	if (context.caller.kind === 'console' && !context.channels.has(owner, context.machineId)) {
+		const stale = openingRefusal(
+			context.database,
+			{ user: context.user, sessionToken: context.caller.sessionToken },
+			context.now
+		);
+		if (stale !== undefined) {
+			return stale;
+		}
+	}
 	const found = context.channels.get(
-		context.user.id,
+		owner,
 		context.machineId,
 		localSessionOpener(context, {
 			machineName: access.machine.name,
@@ -142,11 +181,11 @@ export async function withChannel<T>(
 	work: (channel: FilesChannel, machine: FilesMachine) => Promise<FilesOutcome<T>>
 ): Promise<FilesOutcome<T>> {
 	const access = allowed(context);
-	if (access.kind === 'refused') {
+	if (access.kind !== 'ok') {
 		return access;
 	}
 	const channel = channelFor(context, access.value);
-	if (channel.kind === 'refused') {
+	if (channel.kind !== 'ok') {
 		return channel;
 	}
 	return work(channel.value, access.value.machine);

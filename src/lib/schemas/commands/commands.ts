@@ -84,7 +84,13 @@ const plannedMachineSchema: z.ZodType<PlannedMachine> = z.object({
 		z.object({ kind: z.literal('runs') }),
 		z.object({
 			kind: z.literal('skipped'),
-			reason: z.enum(['offline', 'agent-too-old', 'unsupported-system', 'no-permission'])
+			reason: z.enum([
+				'offline',
+				'agent-too-old',
+				'unsupported-system',
+				'no-permission',
+				'asks-first'
+			])
 		})
 	])
 });

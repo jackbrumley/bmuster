@@ -20,11 +20,13 @@ import { SessionLink, type Connection, type SessionRoute } from '#lib/runes/sess
 import { agentDesktopMessageSchema, type DesktopDisplay } from '#lib/schemas/desktop/desktop.ts';
 import { readAutoStart, saveAutoStart, sustainedStart, type AutoStart } from './auto-quality.ts';
 import { DesktopClipboard } from './clipboard.svelte.ts';
+import { CropRequests } from './crop-requests.ts';
 import type { DesktopCanvas } from './desktop-canvas.ts';
+import { rememberedPick, type DisplayMemory } from './display-memory.ts';
 import type { LocalCursor } from './local-cursor.ts';
 import type { Handover } from './pop-out.ts';
-import { containsRegion, padRegion } from './viewport-crop.ts';
 import type { Size } from './input.ts';
+import { ThroughputClock, type Throughput } from './throughput-clock.svelte.ts';
 
 /**
  * One desktop session as the page sees it (SPEC-DESKTOP): the shared session
@@ -32,9 +34,6 @@ import type { Size } from './input.ts';
  * and messages, draws, acknowledges, and sends the viewer's input. A
  * watch-only session never sends input at all.
  */
-
-/** Frames and bytes over the last second, for the status line. */
-export type Throughput = { fps: number; bytesPerSecond: number };
 
 type Viewport = { width: number; height: number; pixelRatio: number };
 
@@ -67,7 +66,6 @@ export class DesktopSession {
 	stalled = $state(false);
 	/** The agent's last error, for the person to read. */
 	problem = $state<string | undefined>(undefined);
-	throughput = $state<Throughput>({ fps: 0, bytesPerSecond: 0 });
 	/** The stream's frame size; undefined before the first frame. */
 	frameSize = $state<{ width: number; height: number } | undefined>(undefined);
 	settings = $state<DesktopSettings>({ ...DEFAULT_DESKTOP_SETTINGS });
@@ -100,26 +98,35 @@ export class DesktopSession {
 	#hasOverview = $state(false);
 	#imageEpoch = 0;
 	#connectionEpoch = 0;
-	#requestedCrop: { region: DesktopRegion; zoom: number } | undefined;
-	#cropTimer: ReturnType<typeof setTimeout> | undefined;
+	readonly #crops = new CropRequests((message) => {
+		this.#send(message);
+	});
+	readonly #memory: DisplayMemory;
+	/** A new session has yet to show a display: the first ones listed decide which. */
+	#opening = false;
 	#drawing: Promise<void> = Promise.resolve();
-	#frames = 0;
-	#bytes = 0;
-	#clock: ReturnType<typeof setInterval> | undefined;
+	readonly #clock = new ThroughputClock(() => {
+		this.#rememberAutoLevel();
+	});
 	#approvalTimer: ReturnType<typeof setTimeout> | undefined;
 
-	/** `route`: the console's own endpoints, or a share link's (SPEC-SHARE-LINKS). */
+	/**
+	 * `route`: the console's own endpoints, or a share link's (SPEC-SHARE-LINKS).
+	 * `memory`: the display last picked here; a share link's guest has none.
+	 */
 	constructor(
 		machineId: string,
 		canvas: DesktopCanvas,
 		cursor: LocalCursor,
 		viewport: () => Viewport,
-		route: SessionRoute
+		route: SessionRoute,
+		memory: DisplayMemory
 	) {
 		this.#canvas = canvas;
 		this.#cursor = cursor;
 		this.#viewport = viewport;
 		this.#machineId = machineId;
+		this.#memory = memory;
 		this.#autoStart = readAutoStart(machineId);
 		this.#link = new SessionLink(route, machineId, {
 			attached: () => {
@@ -143,7 +150,7 @@ export class DesktopSession {
 				this.mode = undefined;
 				this.screen = undefined;
 				this.clipboard.stop();
-				this.#stopClock();
+				this.#clock.stop();
 			}
 		});
 	}
@@ -166,6 +173,10 @@ export class DesktopSession {
 			}
 			this.#approvalTimer = undefined;
 		}, 15_000);
+	}
+
+	get throughput(): Throughput {
+		return this.#clock.latest;
 	}
 
 	get connection(): Connection {
@@ -198,12 +209,13 @@ export class DesktopSession {
 
 	/** Comes back to this tab's running session after a reload; false when there is none. */
 	async resume(): Promise<boolean> {
+		this.#opening = false;
 		const tag = await this.#link.resume();
 		if (tag === undefined) {
 			return false;
 		}
 		this.mode = isMode(tag) ? tag : 'watch';
-		this.#startClock();
+		this.#clock.start();
 		return true;
 	}
 
@@ -212,9 +224,11 @@ export class DesktopSession {
 		this.problem = undefined;
 		this.stalled = false;
 		this.screen = undefined;
+		this.#opening = true;
+		this.#cursor.startOver();
 		if (await this.#link.start({ kind: 'desktop', mode }, mode)) {
 			this.mode = mode;
-			this.#startClock();
+			this.#clock.start();
 		}
 	}
 
@@ -243,10 +257,15 @@ export class DesktopSession {
 		this.#send({ type: 'keyframe' });
 	}
 
+	/** The person picked a display: this browser's next session here opens on it. */
 	selectDisplay(id: string): void {
-		if (id === this.current) {
-			return;
+		this.#memory.save(id);
+		if (id !== this.current) {
+			this.#showDisplay(id);
 		}
+	}
+
+	#showDisplay(id: string): void {
 		this.input({ type: 'release-all' });
 		this.#send({ type: 'select-display', display: id });
 	}
@@ -276,33 +295,14 @@ export class DesktopSession {
 
 	/** Requests detail after the view settles, keeping the current crop while it covers the view. */
 	updateCrop(visible: DesktopRegion | undefined, display: Size | undefined, zoom: number): void {
-		clearTimeout(this.#cropTimer);
+		this.#crops.hold();
 		const generation = this.viewportGeneration;
 		const connection = this.connection;
 		if (generation === undefined || connection.kind !== 'live' || !connection.ready) {
 			return;
 		}
-		const requested = this.#requestedCrop;
 		const needed = this.settings.scale === 'fit' && this.#hasOverview ? visible : undefined;
-		if (
-			requested !== undefined &&
-			(needed === undefined || !containsRegion(requested.region, needed))
-		) {
-			this.#requestedCrop = undefined;
-			this.#send({ type: 'viewport-crop', generation, region: null, zoom: 1 });
-		}
-		if (
-			needed === undefined ||
-			display === undefined ||
-			(requested?.zoom === zoom && containsRegion(requested.region, needed))
-		) {
-			return;
-		}
-		const region = padRegion(needed, display);
-		this.#cropTimer = setTimeout(() => {
-			this.#requestedCrop = { region, zoom };
-			this.#send({ type: 'viewport-crop', generation, region, zoom });
-		}, 140);
+		this.#crops.update(generation, needed, display, zoom);
 	}
 
 	#repairPicture(): void {
@@ -322,10 +322,9 @@ export class DesktopSession {
 	}
 
 	#resetCrop(): void {
-		clearTimeout(this.#cropTimer);
+		this.#crops.reset();
 		this.#finishPictureRepair();
 		this.#drawnCrop = undefined;
-		this.#requestedCrop = undefined;
 		this.#receivedCrop = undefined;
 		this.#cropNeedsKeyframe = false;
 		this.#hasOverview = false;
@@ -349,13 +348,14 @@ export class DesktopSession {
 	}
 
 	async takeBack(): Promise<void> {
+		this.#opening = false;
 		await this.#link.takeBack();
 	}
 
 	/** The page is going away: keys up, let go of the socket, not the session. */
 	detach(): void {
 		this.input({ type: 'release-all' });
-		this.#stopClock();
+		this.#clock.stop();
 		this.#clearApprovalTimer();
 		this.#connectionEpoch += 1;
 		this.#resetCrop();
@@ -401,29 +401,13 @@ export class DesktopSession {
 		}
 	}
 
-	#startClock(): void {
-		this.#stopClock();
-		this.#clock = setInterval(() => {
-			this.throughput = { fps: this.#frames, bytesPerSecond: this.#bytes };
-			this.#frames = 0;
-			this.#bytes = 0;
-			this.#rememberAutoLevel();
-		}, 1000);
-	}
-
-	#stopClock(): void {
-		clearInterval(this.#clock);
-		this.#clock = undefined;
-		this.throughput = { fps: 0, bytesPerSecond: 0 };
-	}
-
 	#clearApprovalTimer(): void {
 		clearTimeout(this.#approvalTimer);
 		this.#approvalTimer = undefined;
 	}
 
 	#onText(text: string): void {
-		this.#bytes += text.length;
+		this.#clock.received(text.length);
 		let json: unknown;
 		try {
 			json = JSON.parse(text);
@@ -454,11 +438,25 @@ export class DesktopSession {
 					this.#parts = undefined;
 					this.displayRevision += 1;
 				}
+				if (
+					this.displays.length > 0 &&
+					!message.list.some(({ id }) => this.displays.some((known) => known.id === id))
+				) {
+					this.#cursor.otherScreen();
+				}
 				this.#awaitingDisplays = false;
 				this.viewportGeneration = message.viewportGeneration;
 				this.displays = message.list;
 				this.current = message.current;
 				this.allScreens = message.allScreens;
+				// While the machine opens its screen the list can be empty: it decides nothing.
+				if (this.#opening && message.list.length > 0) {
+					this.#opening = false;
+					const pick = rememberedPick(this.#memory.read(), message);
+					if (pick !== undefined) {
+						this.#showDisplay(pick);
+					}
+				}
 				return;
 			}
 			case 'stream':
@@ -508,12 +506,11 @@ export class DesktopSession {
 					this.screen = { kind: 'approval', phase: 'declined', message: message.message };
 				}
 				this.problem = message.message;
-				return;
 		}
 	}
 
 	#onBinary(data: Uint8Array): void {
-		this.#bytes += data.byteLength;
+		this.#clock.received(data.byteLength);
 		const parsed = parseFrame(data);
 		if (parsed.kind === 'bad') {
 			if (parsed.wrongVersion) {
@@ -535,7 +532,6 @@ export class DesktopSession {
 				return;
 			case 'tiles':
 				this.#onTiles(frame.header, frame.tiles);
-				return;
 		}
 	}
 
@@ -591,7 +587,7 @@ export class DesktopSession {
 			.then(
 				(drawn) => {
 					if (!drawn || !current()) return;
-					this.#frames += 1;
+					this.#clock.frame();
 					this.#drawnCrop = crop === undefined ? undefined : { region: crop, seq };
 					this.#finishPictureRepair();
 					this.crop = crop;

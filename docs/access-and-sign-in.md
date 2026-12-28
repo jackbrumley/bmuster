@@ -43,6 +43,8 @@ BMuster's main job is unattended access: an IT admin gets onto a machine at lunc
 - **A notice while connected**, on by default: the person at the screen sees "<name> is connected (BMuster)" for as long as a desktop or terminal session is open. Server setting _Show a notice while connected_ (on / off). Many workplaces must tell staff when someone is on their computer; turning it off is the admin's decision and is audited.
 - Every session is audited whatever the consent setting.
 
+- **For now a rule that asks first holds sessions back.** Until BMuster can ask the person at the screen, desktops, terminals, files, command runs, saved commands, storage scans and AI reads under such a rule are refused with one plain message, and running ones end if the rule changes ([SPEC-RECHECK](specs/SPEC-RECHECK.md) part B). Share-link guests are the exception (SPEC-SHARE-LINKS D1).
+
 ### Console roles
 
 - **Admin:** manages users, groups, rules, sign-in settings and enrolment, and has every permission on every machine.
@@ -60,15 +62,26 @@ BMuster's main job is unattended access: an IT admin gets onto a machine at lunc
 
 - Hashes with Argon2id (`@node-rs/argon2`, as in the portal).
 - The first admin is made at setup with a password.
-- **Break-glass:** admins can always sign in with a password, so a broken provider never locks the owner out. Members get a password only if an admin gives them one.
+- **Break-glass:** admins can always sign in with a password, so a broken provider never locks the owner out. Members get a password only if an admin gives them one. Changing your own password needs the current one; setting a first one needs a sign-in within the last 10 minutes. Either way your other console sessions end, and so do your AI assistants' access, diagnostics tokens and share links, as after any password reset.
 - **Two-factor sign-in** ([SPEC-TWO-FACTOR](specs/SPEC-TWO-FACTOR.md)): a code from an authenticator app after the password, with single-use recovery codes. A server setting requires it for admins (the default on a new server) or for everyone who signs in with a password. Provider sign-ins are never asked; the provider handles it. The break-glass password still works, followed by the code when two-factor is on.
+
+### Asking again
+
+- **Opening** a terminal, desktop or files session, or making a share link, needs a password or authenticator code within the last 12 hours. Coming back to a running session does not.
+- **Security changes** ask every time: users, groups, access rules, sign-in providers, email and security settings, AI access, allowing an AI assistant to connect, and diagnostics tokens. Someone with no password needs a sign-in within the last 10 minutes.
+- The server decides (`guards/rechecked.ts`, `services/auth/recheck.ts`); the page shows one shared dialog and sends the request again. The AI consent page is outside the console, so it has the box beside Allow instead. AI assistants and share-link guests are not asked.
+- Wrong answers pause the check as they do sign-in, on a counter of its own, so a stranger at the sign-in page cannot pause someone already signed in.
+
+### Security alerts
+
+Every admin gets a notice in the console, and an email when email is set up, when an admin is added, disabled or enabled again, a role or email address changes, a password or two-factor is reset or turned off, or a sign-in provider, email setting or security setting changes. It names who did it and from where. These alerts cannot be turned off ([SPEC-SECURITY-HARDENING](specs/SPEC-SECURITY-HARDENING.md) A9).
 
 ### Identity providers (OpenID Connect)
 
 - One generic OIDC type covers Microsoft Entra ID (Microsoft 365), Authentik, Keycloak, Google and others. Preset forms for Microsoft 365 and Authentik fill in the issuer URL.
 - Authorisation code flow with PKCE, `state` and `nonce` in a short-lived HttpOnly cookie; ID tokens checked against the provider's JWKS. Library: `openid-client` (proposed).
-- Client secrets are encrypted at rest (AES-256-GCM, key from an environment variable) and are write-only in the UI.
-- A user is linked to a provider by `(provider, subject)`; the email is shown, never used as the key.
+- Client secrets are encrypted at rest (AES-256-GCM, key from an environment variable) and are write-only in the UI. Changing the issuer or client id needs the secret typed again, so a saved one is never sent to another provider.
+- A user is linked to a provider by `(provider, subject)`; the email is shown, never used as the key. The email links an account only once, at the first sign-in of someone invited, when the account has never been used and the provider says the email is verified (Microsoft Entra does not say, so there a missing answer is accepted). Everyone else signs in as usual and links the provider from Account, after a recent sign-in.
 
 ### New people
 

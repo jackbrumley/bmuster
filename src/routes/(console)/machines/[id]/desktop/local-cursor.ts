@@ -1,4 +1,5 @@
 import {
+	blankCursor,
 	cursorCrop,
 	cssCursorSize,
 	cssCursorValues,
@@ -14,8 +15,7 @@ import {
 	type CursorState,
 	type InputKind
 } from './cursor-plan.ts';
-import { contentBox, type Point } from './input.ts';
-import type { Geometry } from './touch-gestures.ts';
+import { contentBox, type Geometry, type Point } from './input.ts';
 import type { Zoom } from './zoom.ts';
 
 /**
@@ -23,35 +23,39 @@ import type { Zoom } from './zoom.ts';
  * the agent sends once, where it says the cursor is, and where we last sent
  * the pointer. `cursor-plan.ts` decides what shows; this draws it: the
  * stage's CSS cursor for a mouse (drawn by the viewer's own computer, with
- * no lag), the cursor canvas otherwise. Nothing here touches the machine's
- * own cursor.
+ * no lag), the cursor canvas otherwise. While a finger drives, the canvas
+ * always has something to draw: the last shape that showed, or a plain
+ * arrow when none has (SPEC-PHONE-SESSIONS part D, 7). Nothing here touches
+ * the machine's own cursor.
  */
 
 type Shape = {
 	image: ImageBitmap;
 	hotspotX: number;
 	hotspotY: number;
+	/** Fully transparent: a program hides its cursor with it. */
+	blank: boolean;
 	/** CSS cursor values by shown size and pixel ratio. */
 	css: Map<string, string[]>;
 };
 
 export type LocalCursorHost = {
 	/** The unzoomed picture box, the picture's size and the display's. */
-	geometry(): Geometry | undefined;
-	zoom(): Zoom;
+	geometry: () => Geometry | undefined;
+	zoom: () => Zoom;
 	/** False for a watch-only session or before the machine's end is open. */
-	controlling(): boolean;
+	controlling: () => boolean;
 };
 
 /** What the screen input tells the cursor, and asks of it. */
 export type CursorFeed = {
 	/** We sent the pointer to this display point. */
-	sent(x: number, y: number, kind: InputKind): void;
+	sent: (x: number, y: number, kind: InputKind) => void;
 	/**
 	 * Where the trackpad should carry on from, in display pixels: the
 	 * reported cursor when it moved without our input; otherwise undefined.
 	 */
-	adoptable(): Point | undefined;
+	adoptable: () => Point | undefined;
 };
 
 /** A picture of `shape` at `size` CSS pixels and `ratio` device pixels per CSS pixel. */
@@ -64,14 +68,44 @@ function pictureUrl(shape: Shape, size: CursorSize, ratio: number): string {
 }
 
 /** The image's padding trimmed (cursorCrop); the whole image where pixels cannot be read. */
-function cropOf(image: ImageBitmap, hotspot: Point): Crop {
+function readImage(image: ImageBitmap, hotspot: Point): { crop: Crop; blank: boolean } {
 	const size = { width: image.width, height: image.height };
 	const context = new OffscreenCanvas(size.width, size.height).getContext('2d');
 	if (context === null) {
-		return { x: 0, y: 0, ...size };
+		return { crop: { x: 0, y: 0, ...size }, blank: false };
 	}
 	context.drawImage(image, 0, 0);
-	return cursorCrop(context.getImageData(0, 0, size.width, size.height).data, size, hotspot);
+	const rgba = context.getImageData(0, 0, size.width, size.height).data;
+	return { crop: cursorCrop(rgba, size, hotspot), blank: blankCursor(rgba) };
+}
+
+/** The plain arrow's outline, in cursor image pixels from its tip, which is the hotspot. */
+const ARROW: readonly (readonly [number, number])[] = [
+	[0, 0],
+	[0, 17],
+	[4, 13.5],
+	[6.5, 19],
+	[9.5, 17.7],
+	[7, 12.3],
+	[12, 12]
+];
+
+/** Draws the plain arrow with its tip at `tip`: white with a black edge, like most machines' own. */
+function drawArrow(context: CanvasRenderingContext2D, tip: Point): void {
+	context.save();
+	context.translate(tip.x, tip.y);
+	context.beginPath();
+	for (const [x, y] of ARROW) {
+		context.lineTo(x, y);
+	}
+	context.closePath();
+	context.lineJoin = 'round';
+	context.lineWidth = 2;
+	context.strokeStyle = 'black';
+	context.stroke();
+	context.fillStyle = 'white';
+	context.fill();
+	context.restore();
 }
 
 export class LocalCursor implements CursorFeed {
@@ -80,7 +114,11 @@ export class LocalCursor implements CursorFeed {
 	readonly #host: LocalCursorHost;
 	readonly #shapes = new Map<number, Shape>();
 	#reported: { id: number; x: number; y: number; visible: boolean } | undefined;
-	/** Where we last sent the pointer, in frame pixels. */
+	/** The last shape that could be seen, for a finger's cursor while the machine shows none. */
+	#last: Shape | undefined;
+	/** The agent has shown that its cursor is apart from the picture (`CursorState.separate`). */
+	#separate = false;
+	/** Where we last sent the pointer, in display pixels: a new stream size does not move it. */
 	#sent: Point | undefined;
 	#sentAt = -Infinity;
 	#kind: InputKind = 'mouse';
@@ -132,43 +170,94 @@ export class LocalCursor implements CursorFeed {
 		this.#render();
 	}
 
+	/** A shape from the agent. One that will not decode leaves the cursor as it was. */
 	async shape(id: number, hotspotX: number, hotspotY: number, png: Uint8Array): Promise<void> {
-		const whole = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }));
-		const crop = cropOf(whole, { x: hotspotX, y: hotspotY });
-		const image = await createImageBitmap(whole, crop.x, crop.y, crop.width, crop.height);
-		whole.close();
-		this.#shapes.get(id)?.image.close();
-		this.#shapes.set(id, {
-			image,
-			hotspotX: hotspotX - crop.x,
-			hotspotY: hotspotY - crop.y,
-			css: new Map()
-		});
+		this.#separate = true;
+		let shape: Shape;
+		try {
+			const whole = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }));
+			const { crop, blank } = readImage(whole, { x: hotspotX, y: hotspotY });
+			const image = await createImageBitmap(whole, crop.x, crop.y, crop.width, crop.height);
+			whole.close();
+			shape = {
+				image,
+				hotspotX: hotspotX - crop.x,
+				hotspotY: hotspotY - crop.y,
+				blank,
+				css: new Map()
+			};
+		} catch {
+			// A finger gets the last shape or the plain arrow; the next shape may decode.
+			this.#render();
+			return;
+		}
+		const replaced = [this.#shapes.get(id)];
+		this.#shapes.set(id, shape);
+		if (!shape.blank) {
+			replaced.push(this.#last);
+			this.#last = shape;
+		}
+		this.#release(replaced);
 		this.#render();
 	}
 
 	position(id: number, x: number, y: number, visible: boolean): void {
+		// An agent whose picture holds the cursor only ever says "hidden, shape 0, at 0,0".
+		this.#separate ||= visible || id !== 0 || x !== 0 || y !== 0;
 		this.#reported = { id, x, y, visible };
 		this.#render();
 	}
 
-	/** A new page or display: shapes are sent again. */
+	/** A new greeting: the agent sends its shapes and position again. A finger's cursor stays put. */
 	forget(): void {
-		for (const shape of this.#shapes.values()) {
-			shape.image.close();
-		}
+		const shapes = [...this.#shapes.values()];
 		this.#shapes.clear();
+		this.#release(shapes);
 		this.#reported = undefined;
-		this.#sent = undefined;
+		if (this.#kind === 'mouse') {
+			this.#sent = undefined;
+		}
+		this.#render();
+	}
+
+	/**
+	 * Another display, or the same ones laid out anew: the position comes
+	 * again, but not the shapes, which the agent sends once per greeting.
+	 */
+	displayChanged(): void {
+		this.#reported = undefined;
+		this.#render();
+	}
+
+	/** The machine shows other displays altogether, maybe with the cursor in their picture. */
+	otherScreen(): void {
+		this.#separate = false;
+	}
+
+	/** A new session: nothing sent and nothing known yet. */
+	startOver(): void {
+		this.#separate = false;
+		this.#kind = 'mouse';
+		this.forget();
+	}
+
+	/** Closes the images of shapes no longer kept. */
+	#release(shapes: readonly (Shape | undefined)[]): void {
+		const kept = new Set([...this.#shapes.values(), this.#last]);
+		for (const shape of shapes) {
+			if (shape !== undefined && !kept.has(shape)) {
+				shape.image.close();
+			}
+		}
+	}
+
+	/** The picture or its place changed: draw the cursor where it belongs now. */
+	redraw(): void {
 		this.#render();
 	}
 
 	sent(x: number, y: number, kind: InputKind): void {
-		const geometry = this.#host.geometry();
-		if (geometry === undefined) {
-			return;
-		}
-		this.#sent = displayToFrame({ x, y }, geometry.display, geometry.picture);
+		this.#sent = { x, y };
 		this.#sentAt = performance.now();
 		this.#kind = kind;
 		clearTimeout(this.#settle);
@@ -192,6 +281,20 @@ export class LocalCursor implements CursorFeed {
 		return frameToDisplay(reported, geometry.picture, geometry.display);
 	}
 
+	/** Where we last sent the pointer, in frame pixels, inside the display on show. */
+	#sentInFrame(): Point | undefined {
+		const geometry = this.#host.geometry();
+		if (this.#sent === undefined || geometry === undefined) {
+			return undefined;
+		}
+		const { display, picture } = geometry;
+		const inside = {
+			x: Math.min(this.#sent.x, display.width - 1),
+			y: Math.min(this.#sent.y, display.height - 1)
+		};
+		return displayToFrame(inside, display, picture);
+	}
+
 	#state(): CursorState {
 		const reported = this.#reported;
 		const shape = reported === undefined ? undefined : this.#shapes.get(reported.id);
@@ -200,8 +303,9 @@ export class LocalCursor implements CursorFeed {
 			kind: this.#kind,
 			// A visible cursor whose shape is still decoding leaves the viewer's alone for that moment.
 			reportsCursor: this.#shapes.size > 0 && (reported?.visible !== true || shape !== undefined),
+			separate: this.#separate,
 			reported,
-			sent: this.#sent,
+			sent: this.#sentInFrame(),
 			over: this.#over,
 			sinceInput: performance.now() - this.#sentAt,
 			fits: shape !== undefined && this.#cssSize(shape) !== undefined
@@ -220,20 +324,25 @@ export class LocalCursor implements CursorFeed {
 	}
 
 	#render(): void {
-		const plan = planCursor(this.#state());
+		const state = this.#state();
+		const plan = planCursor(state);
 		this.#applyCss(plan.css);
 		const context = this.#canvas.getContext('2d');
 		if (context === null) {
 			return;
 		}
 		context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
-		const shape = this.#reported === undefined ? undefined : this.#shapes.get(this.#reported.id);
-		if (plan.canvas.kind === 'at' && shape !== undefined) {
-			context.drawImage(
-				shape.image,
-				plan.canvas.x - shape.hotspotX,
-				plan.canvas.y - shape.hotspotY
-			);
+		if (plan.canvas.kind === 'none') {
+			return;
+		}
+		const { x, y } = plan.canvas;
+		const reported = this.#reported === undefined ? undefined : this.#shapes.get(this.#reported.id);
+		const finger = state.controlling && state.kind === 'touch';
+		const shape = finger && reported?.blank !== false ? this.#last : reported;
+		if (shape !== undefined) {
+			context.drawImage(shape.image, x - shape.hotspotX, y - shape.hotspotY);
+		} else if (finger) {
+			drawArrow(context, { x, y });
 		}
 	}
 

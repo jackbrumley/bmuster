@@ -73,7 +73,8 @@
 	async function loadStatus(opening: boolean): Promise<void> {
 		const result = await api.cleanupStatus();
 		if (!result.ok) {
-			if (opening) {
+			// Not asked for again every few seconds when the person said no (SPEC-RECHECK).
+			if (opening || result.status === 403) {
 				view = { kind: 'failed', message: result.message };
 			}
 			return;

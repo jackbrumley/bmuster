@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { CHROME_ACTIONS } from './session-actions.ts';
-import { scrollEdges, SHEET_QUERY, sheetLayout, sheetTabs } from './sheet-layout.ts';
+import {
+	clearOf,
+	NO_COVER,
+	scrollEdges,
+	SHEET_QUERY,
+	sheetLayout,
+	sheetTabs,
+	shownPart
+} from './sheet-layout.ts';
 
-// SPEC-DESKTOP-FLOATING FA3, FA7.
+// SPEC-DESKTOP-FLOATING FA3, FA7; SPEC-PHONE-SESSIONS PS11, PS13.
 
 const upright = { width: 351, height: 643 };
 const onItsSide = { width: 643, height: 351 };
@@ -74,5 +82,40 @@ describe('the sheet', () => {
 describe('which screens get the sheet', () => {
 	it('FB8: windows under 900px wide, and touch screens under 600px tall', () => {
 		expect(SHEET_QUERY).toBe('(max-width: 899px), (pointer: coarse) and (max-height: 599px)');
+	});
+});
+
+describe('what the sheet covers', () => {
+	const screen = { left: 0, top: 0, width: 360, height: 780 };
+
+	it('PS13: the part left showing is the screen less the sheet, on whichever edge it sits', () => {
+		const part = (edge: 'top' | 'bottom' | 'left' | 'right', size: number) =>
+			shownPart(screen, screen, { kind: 'sheet', edge, size }, screen);
+		expect(shownPart(screen, screen, NO_COVER, screen)).toEqual(screen);
+		expect(part('bottom', 300)).toEqual({ ...screen, height: 480 });
+		expect(part('top', 80)).toEqual({ ...screen, top: 80, height: 700 });
+		expect(part('left', 160)).toEqual({ ...screen, left: 160, width: 200 });
+		expect(part('right', 160)).toEqual({ ...screen, width: 200 });
+	});
+
+	it('PS13: a picture inside the safe areas loses only what the sheet covers of it', () => {
+		const picture = { left: 0, top: 40, width: 360, height: 720 };
+		expect(
+			shownPart(picture, screen, { kind: 'sheet', edge: 'bottom', size: 300 }, screen)
+		).toEqual({ left: 0, top: 40, width: 360, height: 440 });
+	});
+
+	it('PS13: with the phone keyboard up, the part under the keyboard does not count', () => {
+		const aboveKeyboard = { ...screen, height: 460 };
+		expect(
+			shownPart(screen, screen, { kind: 'sheet', edge: 'top', size: 120 }, aboveKeyboard)
+		).toEqual({ ...screen, top: 120, height: 340 });
+	});
+
+	it('PS11: the button moves only as far as it must to be clear of the sheet', () => {
+		const room = { left: 0, top: 0, right: 336, bottom: 400 };
+		expect(clearOf({ x: 288, y: 100 }, room, 48)).toEqual({ x: 288, y: 100 });
+		expect(clearOf({ x: 288, y: 700 }, room, 48)).toEqual({ x: 288, y: 352 });
+		expect(clearOf({ x: 0, y: 0 }, { ...room, left: 170, top: 90 }, 48)).toEqual({ x: 170, y: 90 });
 	});
 });

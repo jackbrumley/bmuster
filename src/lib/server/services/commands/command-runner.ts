@@ -6,7 +6,7 @@ import {
 	type RunCounts
 } from '#lib/domain/commands/commands.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { permissionsFor } from '../access/access.ts';
+import { permissionsFor, useOf } from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
 import type { Relay } from '../sessions/relay.ts';
@@ -26,6 +26,9 @@ import {
 	scriptsOf,
 	waitingMachines
 } from './command-runs.ts';
+
+/** Why a machine is skipped when its rule changed to ask first before its turn. */
+const ASKS_FIRST = 'The access rule now asks the person at the screen first.';
 
 /**
  * Runs live on the server (SPEC-COMMANDS C14–C17): each run starts at most 10 machines at a
@@ -189,11 +192,13 @@ export function createCommandRunner(deps: RunnerDeps) {
 		if (requester?.disabledAt !== null) {
 			return 'The person the assistant acts as was disabled.';
 		}
-		const allowed = permissionsFor(database, toConsoleUser(requester), machineId).some(
-			(grant) => grant.permission === 'ai-commands'
-		);
-		if (!allowed) {
-			return 'AI commands was taken away before its turn.';
+		switch (useOf(permissionsFor(database, toConsoleUser(requester), machineId), ['ai-commands'])) {
+			case 'missing':
+				return 'AI commands was taken away before its turn.';
+			case 'asks-first':
+				return ASKS_FIRST;
+			case 'allowed':
+				break;
 		}
 		return run.origin.unattended.kind === 'yes'
 			? unattendedRefusal(database, run.origin.unattended, machineId)
@@ -231,8 +236,10 @@ export function createCommandRunner(deps: RunnerDeps) {
 		}
 		const user = toConsoleUser(owner);
 		const grants = permissionsFor(database, user, machineId);
-		if (!grants.some((grant) => grant.permission === 'run-commands')) {
-			notRun(runId, run, machine, 'skipped', 'Run commands was taken away before its turn.');
+		const use = useOf(grants, ['run-commands']);
+		if (use !== 'allowed') {
+			const why = use === 'missing' ? 'Run commands was taken away before its turn.' : ASKS_FIRST;
+			notRun(runId, run, machine, 'skipped', why);
 			return;
 		}
 		const script = run.scripts.find((candidate) => candidate.osFamily === basics.osFamily);
@@ -313,7 +320,6 @@ export function createCommandRunner(deps: RunnerDeps) {
 					read: sent.live.read
 				});
 				run.running += 1;
-				return;
 		}
 	}
 

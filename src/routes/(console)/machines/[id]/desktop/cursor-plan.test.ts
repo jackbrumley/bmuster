@@ -12,13 +12,14 @@ import {
 	type CursorState
 } from './cursor-plan.ts';
 
-// SPEC-DESKTOP 22: LC1–LC7.
+// SPEC-DESKTOP 22: LC1–LC7; SPEC-PHONE-SESSIONS PS15.
 
 /** A mouse controlling the machine, over the picture, just moved to (100, 50), where the agent agrees. */
 const MOVING: CursorState = {
 	controlling: true,
 	kind: 'mouse',
 	reportsCursor: true,
+	separate: true,
 	reported: { x: 100, y: 50, visible: true },
 	sent: { x: 100, y: 50 },
 	over: true,
@@ -90,12 +91,58 @@ describe('the local cursor plan', () => {
 			css: 'default',
 			canvas: { kind: 'none' }
 		});
-		expect(planCursor({ ...hidden, kind: 'touch' }).canvas).toEqual({ kind: 'none' });
 	});
 
-	it('LC6: an agent that sends no cursor shapes (cursor in the picture) leaves the viewer cursor alone', () => {
-		const embedded = { ...MOVING, reportsCursor: false, reported: { x: 0, y: 0, visible: false } };
+	it('LC6, PS15: an agent that sends no cursor shapes (cursor in the picture) leaves the viewer cursor alone, and gets no second one', () => {
+		const embedded: CursorState = {
+			...MOVING,
+			reportsCursor: false,
+			separate: false,
+			reported: { x: 0, y: 0, visible: false }
+		};
 		expect(planCursor(embedded)).toEqual({ css: 'default', canvas: { kind: 'none' } });
+		expect(planCursor({ ...embedded, kind: 'touch' })).toEqual({
+			css: 'default',
+			canvas: { kind: 'none' }
+		});
+		expect(planCursor({ ...embedded, kind: 'touch', reported: undefined }).canvas).toEqual({
+			kind: 'none'
+		});
+	});
+
+	it('PS15: touch control draws the cursor where the pointer was sent while the machine reports it hidden, moving or at rest', () => {
+		const hidden: CursorState = {
+			...MOVING,
+			kind: 'touch',
+			over: false,
+			sent: { x: 140, y: 70 },
+			reported: { x: 100, y: 50, visible: false }
+		};
+		for (const sinceInput of [16, SETTLE_MS, 60_000]) {
+			expect(planCursor({ ...hidden, sinceInput })).toEqual({
+				css: 'default',
+				canvas: { kind: 'at', x: 140, y: 70 }
+			});
+		}
+		// No position reported yet, or no shape that decoded: still there.
+		expect(planCursor({ ...hidden, reported: undefined }).canvas).toEqual({
+			kind: 'at',
+			x: 140,
+			y: 70
+		});
+		expect(planCursor({ ...hidden, reportsCursor: false }).canvas).toEqual({
+			kind: 'at',
+			x: 140,
+			y: 70
+		});
+	});
+
+	it('PS15: a mouse and a watch-only session still follow the machine', () => {
+		const hidden = { ...MOVING, reported: { x: 100, y: 50, visible: false } };
+		expect(planCursor(hidden)).toEqual({ css: 'none', canvas: { kind: 'none' } });
+		expect(planCursor({ ...hidden, kind: 'touch', controlling: false }).canvas).toEqual({
+			kind: 'none'
+		});
 	});
 
 	it('LC7: a shape too big for a CSS cursor is drawn on the canvas where we sent the pointer', () => {

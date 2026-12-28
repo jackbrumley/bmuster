@@ -78,7 +78,9 @@ describe('files copied on the machine', () => {
 			count: 1,
 			totalBytes: 3
 		};
-		await new Promise((resolve) => setTimeout(resolve, 2500));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 2500);
+		});
 		expect(asked.filter((url) => url.includes('/session-files/offer'))).toEqual([]);
 		await screen.getByRole('button', { name: 'Get copied files' }).click();
 		await expect.element(screen.getByRole('button', { name: 'Download log.txt' })).toBeVisible();

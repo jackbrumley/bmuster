@@ -49,10 +49,10 @@ export type SessionRecord = {
 /** The server's own end of a session, in the browser's place (file and exec sessions). */
 export type LocalEnd = {
 	/** The agent's socket is open: requests can go. */
-	ready(): void;
+	ready: () => void;
 	/** A text frame from the agent that is not its last word. */
-	text(text: string): void;
-	bytes(data: Uint8Array): void;
+	text: (text: string) => void;
+	bytes: (data: Uint8Array) => void;
 };
 
 /** One copy or paste the agent confirmed (SPEC-DESKTOP 21.6). */

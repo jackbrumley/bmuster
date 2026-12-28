@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { users } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import { resetAdminPassword } from './admin-reset.ts';
@@ -16,7 +16,7 @@ describe('admin:reset (S19)', () => {
 			role: 'admin',
 			password: PASSWORD
 		});
-		const session = startSession(database, admin.id, CLIENT, NOW);
+		const session = startSession(database, admin.id, false, CLIENT, NOW);
 
 		const result = await resetAdminPassword(database, ' Ada@Example.com ', NOW);
 		if (result.kind !== 'reset') throw new Error(result.message);
@@ -26,14 +26,14 @@ describe('admin:reset (S19)', () => {
 		expect(findSession(database, session.token, NOW)).toEqual({ kind: 'none' });
 		const old = await signInWithPassword(
 			database,
-			{ email: 'ada@example.com', password: PASSWORD },
+			{ email: 'ada@example.com', password: PASSWORD, remember: false },
 			CLIENT,
 			NOW
 		);
 		expect(old.kind).toBe('refused');
 		const fresh = await signInWithPassword(
 			database,
-			{ email: 'ada@example.com', password: result.password },
+			{ email: 'ada@example.com', password: result.password, remember: false },
 			CLIENT,
 			NOW
 		);
@@ -73,7 +73,7 @@ describe('admin:reset (S19)', () => {
 			role: 'admin',
 			password: PASSWORD
 		});
-		disableUser(database, keeper.id, disabled.id, NOW);
+		disableUser(database, changedBy(keeper.id), disabled.id, NOW);
 		const before = database.select().from(users).all();
 
 		expect(await resetAdminPassword(database, 'mo@example.com', NOW)).toEqual({

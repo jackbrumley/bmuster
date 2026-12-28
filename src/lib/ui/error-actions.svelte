@@ -27,7 +27,6 @@
 				return;
 			case 'sign-in':
 				await goto(resolve(`/login?returnTo=${encodeURIComponent(home.returnTo)}`));
-				return;
 		}
 	}
 

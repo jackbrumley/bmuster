@@ -36,43 +36,51 @@ const target = z
 	.enum(['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu', 'x86_64-pc-windows-msvc'])
 	.parse(values.target);
 const archive = z.string().parse(values.archive);
-if (archive !== `dist/release/bmuster-app-${target}.tar.gz`)
+if (archive !== `dist/release/bmuster-app-${target}.tar.gz`) {
 	throw new Error('Unexpected server update archive path.');
+}
 const version = stableVersionSchema.parse(
 	z.object({ version: z.string() }).parse(JSON.parse(readFileSync('package.json', 'utf8'))).version
 );
 const releaseCompatibility = compatibility[version];
-if (releaseCompatibility === undefined)
+if (releaseCompatibility === undefined) {
 	throw new Error(`docs/server-update-compatibility.json has no entry for ${version}.`);
-if (compareAgentVersions(releaseCompatibility.minimumLauncher, version) > 0)
+}
+if (compareAgentVersions(releaseCompatibility.minimumLauncher, version) > 0) {
 	throw new Error('minimumLauncher cannot be newer than the release itself.');
+}
 // v0.3.x updated only the app in place; from the next release the bundle is the whole install,
 // which their launcher cannot install, so they must see "re-run the installer" instead.
 if (
 	compareAgentVersions(version, LAST_APP_ONLY_RELEASE) > 0 &&
 	compareAgentVersions(releaseCompatibility.minimumLauncher, LAST_APP_ONLY_RELEASE) <= 0
-)
+) {
 	throw new Error(
 		`minimumLauncher must be newer than ${LAST_APP_ONLY_RELEASE}: no v0.3.x server can install a whole-install bundle.`
 	);
+}
 if (
 	releaseCompatibility.rollbackFrom.some(
 		(older, index, all) => compareAgentVersions(older, version) >= 0 || all.indexOf(older) !== index
 	)
-)
+) {
 	throw new Error('Rollback compatibility must list unique older stable releases.');
+}
 const signingPem = process.env['BMUSTER_RELEASE_SIGNING_KEY'] ?? '';
-if (signingPem.trim() === '')
+if (signingPem.trim() === '') {
 	throw new Error('BMUSTER_RELEASE_SIGNING_KEY is required to publish signed updates.');
+}
 const signingKey = createPrivateKey(signingPem);
 if (signingKey.asymmetricKeyType !== 'ed25519') throw new Error('Release key must be Ed25519.');
 const publicDer = createPublicKey(signingKey).export({ format: 'der', type: 'spki' });
 const derivedPublicKey = publicDer.subarray(publicDer.byteLength - 32).toString('base64');
-if (derivedPublicKey !== PUBLIC_KEY)
+if (derivedPublicKey !== PUBLIC_KEY) {
 	throw new Error('Signing key does not match the public key trusted by installed agents.');
+}
 const archiveBytes = readFileSync(archive);
-if (archiveBytes.byteLength === 0 || archiveBytes.byteLength > 1024 ** 3)
+if (archiveBytes.byteLength === 0 || archiveBytes.byteLength > 1024 ** 3) {
 	throw new Error('Server update archive exceeds the 1 GiB limit.');
+}
 const payload = Buffer.from(
 	JSON.stringify({
 		schemaVersion: 1,
@@ -89,9 +97,9 @@ const payload = Buffer.from(
 const signature = sign(null, Buffer.concat([DOMAIN, payload]), signingKey);
 writeFileSync(
 	`dist/release/bmuster-app-${target}.json`,
-	JSON.stringify({
+	`${JSON.stringify({
 		payload: payload.toString('base64'),
 		signature: signature.toString('base64')
-	}) + '\n'
+	})}\n`
 );
 console.log(`server:sign-update: signed BMuster ${version} update for ${target}`);

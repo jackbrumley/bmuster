@@ -11,6 +11,8 @@ import {
 } from '#lib/server/services/access/groups.ts';
 import type { RuleChange } from '#lib/server/services/access/rules.ts';
 import { endIneligibleGrants } from '#lib/server/services/oauth/grants.ts';
+import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
+import { reviewAllSessions } from '#lib/server/services/sessions/session-access.ts';
 import { invalidRequest, readJson } from './replies.server.ts';
 
 /**
@@ -26,8 +28,11 @@ export function endGrantsNoLongerAllowed(kind: GroupKind, now: number): void {
 /**
  * The handlers behind /api/user-groups and /api/machine-groups (SPEC-ACCESS
  * A1, A2), written once for both kinds. The routes guard them (admins).
+ * Every change to a group or an access rule replies through here, so running
+ * sessions it no longer allows end at once (SPEC-PHONE-SESSIONS part C).
  */
 export function changeReply(result: GroupChange | RuleChange, created: boolean): Response {
+	reviewAllSessions(database, sessionRelay(), Date.now());
 	return result.kind === 'done'
 		? Response.json({ id: result.id }, { status: created ? 201 : 200 })
 		: Response.json({ message: result.message }, { status: result.status });

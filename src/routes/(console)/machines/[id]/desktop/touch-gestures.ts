@@ -1,6 +1,6 @@
 import { BUTTON_LEFT, BUTTON_RIGHT } from '#lib/domain/desktop/messages.ts';
 import { centredOn, clampFixed, dragged, underCentre } from './fixed-cursor.ts';
-import { contentBox, toDisplay, type Box, type Point, type Size } from './input.ts';
+import { contentBox, toDisplay, type Geometry, type Point } from './input.ts';
 import {
 	clampZoom,
 	crept,
@@ -42,14 +42,11 @@ import {
 /** Phones: a trackpad, tap where to click, or a cursor fixed at the centre. */
 export type TouchMode = 'trackpad' | 'touch' | 'fixed';
 
-/** The unzoomed picture box on the page, the picture's size and the display's. */
-export type Geometry = { box: Box; picture: Size; display: Size };
-
 export type TouchSink = {
-	pointer(x: number, y: number, buttons: number): void;
-	wheel(dx: number, dy: number): void;
+	pointer: (x: number, y: number, buttons: number) => void;
+	wheel: (dx: number, dy: number) => void;
 	/** The picture's zoom changed: draw it. */
-	zoom(zoom: Zoom): void;
+	zoom: (zoom: Zoom) => void;
 };
 
 /** Runs `run` after `ms`; returns the function that cancels it. */
@@ -105,9 +102,9 @@ export function twoFingerIntent(
 }
 
 /** Display pixels per page pixel: how far a finger's movement moves the remote pointer. */
-function displayPerPage(box: Box, picture: Size, display: Size): number {
-	const content = contentBox(box, picture);
-	return content.width > 0 ? display.width / content.width : 1;
+function displayPerPage(geometry: Geometry): number {
+	const content = contentBox(geometry.box, geometry.picture);
+	return content.width > 0 ? geometry.display.width / content.width : 1;
 }
 
 type Finger = { x: number; y: number; startX: number; startY: number };
@@ -170,6 +167,18 @@ export class TouchGestures {
 		}
 	}
 
+	/**
+	 * The fixed cursor's centre moved (a sheet opened, closed or changed size):
+	 * the picture moves so the pointer's pixel stays under it. The machine
+	 * hears nothing, because the pointer has not moved.
+	 */
+	recentre(): void {
+		const geometry = this.#geometry();
+		if (this.mode === 'fixed' && geometry !== undefined) {
+			this.#setZoom(centredOn(this.#zoom.scale, this.position, geometry));
+		}
+	}
+
 	down(id: number, x: number, y: number, at: number): void {
 		const geometry = this.#geometry();
 		if (geometry === undefined) {
@@ -183,15 +192,7 @@ export class TouchGestures {
 			this.#stopCreep();
 			// The screen may have turned or resized, or the mode changed, since the last gesture.
 			this.#setZoom(
-				this.mode === 'fixed'
-					? centredOn(
-							this.#zoom.scale,
-							this.position,
-							geometry.box,
-							geometry.picture,
-							geometry.display
-						)
-					: this.#zoom
+				this.mode === 'fixed' ? centredOn(this.#zoom.scale, this.position, geometry) : this.#zoom
 			);
 		}
 		this.#fingers.set(id, { x, y, startX: x, startY: y });
@@ -303,8 +304,8 @@ export class TouchGestures {
 				break;
 			}
 			case 'fixed':
-				this.#setZoom(dragged(this.#zoom, dx, dy, geometry.box, geometry.picture));
-				this.position = underCentre(this.#zoom, geometry.box, geometry.picture, geometry.display);
+				this.#setZoom(dragged(this.#zoom, dx, dy, geometry));
+				this.position = underCentre(this.#zoom, geometry);
 				break;
 		}
 		this.#sink.pointer(this.position.x, this.position.y, this.#holding ? BUTTON_LEFT : 0);
@@ -484,7 +485,7 @@ export class TouchGestures {
 			geometry === undefined
 				? zoom
 				: this.mode === 'fixed'
-					? clampFixed(zoom, geometry.box, geometry.picture)
+					? clampFixed(zoom, geometry)
 					: clampZoom(zoom, geometry.box, geometry.picture);
 		if (sameZoom(next, this.#zoom)) {
 			return;
@@ -552,7 +553,7 @@ export class TouchGestures {
 			case 'undecided':
 				break;
 			case 'scroll': {
-				const ratio = displayPerPage(geometry.box, geometry.picture, geometry.display);
+				const ratio = displayPerPage(geometry);
 				const dx = pinch.mid.x - two.lastMid.x;
 				const dy = pinch.mid.y - two.lastMid.y;
 				if (dx !== 0 || dy !== 0) {
@@ -575,14 +576,14 @@ export class TouchGestures {
 		}
 		const ratio = from.distance > 0 ? pinch.distance / from.distance : 1;
 		const scale = Math.min(Math.max(two.startZoom.scale * ratio, 1), MAX_ZOOM);
-		return centredOn(scale, this.position, geometry.box, geometry.picture, geometry.display);
+		return centredOn(scale, this.position, geometry);
 	}
 
 	/** Back to 1x; the fixed cursor keeps its pixel under the centre. */
 	#unzoomed(): Zoom {
 		const geometry = this.#geometry();
 		return this.mode === 'fixed' && geometry !== undefined
-			? centredOn(1, this.position, geometry.box, geometry.picture, geometry.display)
+			? centredOn(1, this.position, geometry)
 			: NO_ZOOM;
 	}
 

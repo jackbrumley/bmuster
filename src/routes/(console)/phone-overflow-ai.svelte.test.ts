@@ -95,7 +95,11 @@ const PAGES: readonly PhonePage[] = [
 				data: {
 					signedIn: true,
 					userName: LONG_PERSON,
-					fields: [{ name: 'client_id', value: LONG_WORD }],
+					request: `client_id=${LONG_WORD}`,
+					proof: {
+						kind: 'password',
+						message: 'This change needs to know it is you. Type your password to make it.'
+					},
 					view: {
 						kind: 'ask',
 						assistant: {
@@ -134,7 +138,9 @@ const PAGES: readonly PhonePage[] = [
 							required: false
 						},
 						// SPEC-SIGN-IN S21: the count and Sign out everywhere else, at phone width.
-						otherSessions: 12
+						otherSessions: 12,
+						// SPEC-PHONE-SESSIONS part G: a Link button with the longest name.
+						linkable: [{ id: RUN_ID, name: LONG_GROUP }]
 					}
 				},
 				IN_CONSOLE

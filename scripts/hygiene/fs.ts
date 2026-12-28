@@ -28,11 +28,14 @@ export async function walkFiles(root: string, options: WalkOptions = {}): Promis
 		for (const entry of entries) {
 			const path = join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (SKIPPED_FOLDERS.has(entry.name) || options.skipFolders?.has(entry.name) === true)
+				if (SKIPPED_FOLDERS.has(entry.name) || options.skipFolders?.has(entry.name) === true) {
 					continue;
+				}
 				await visit(path);
 			} else if (entry.isFile()) {
-				if (options.extensions && !options.extensions.has(extensionOf(entry.name))) continue;
+				if (options.extensions !== undefined && !options.extensions.has(extensionOf(entry.name))) {
+					continue;
+				}
 				files.push(path);
 			}
 		}
@@ -108,8 +111,8 @@ export function runCommand(
 			[...args],
 			{ cwd, env: commandEnvironment(), maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' },
 			(error, stdout, stderr) => {
-				const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
-				resolve({ success: !error, code, stdout, stderr });
+				const code = error === null ? 0 : typeof error.code === 'number' ? error.code : 1;
+				resolve({ success: error === null, code, stdout, stderr });
 			}
 		);
 	});

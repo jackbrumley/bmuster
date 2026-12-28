@@ -133,7 +133,7 @@
 						<span class="badge dot" aria-label="{item.badge} waiting">{item.badge}</span>
 					{/if}
 				</span>
-				<span>{item.label}</span>
+				<span>{item.tabLabel}</span>
 			</a>
 		{/each}
 		<a class="tab" href={moreHref} aria-current={moreCurrent ? 'page' : undefined}>
@@ -228,6 +228,7 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
+		text-align: center;
 	}
 
 	.tab[aria-current='page'] {

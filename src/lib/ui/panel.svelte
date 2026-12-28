@@ -12,6 +12,8 @@
 	 *   the heading row gets a divider under it. The first content row takes
 	 *   any spare height (a machine card's link above its action buttons).
 	 * - `tone: 'danger'` is for the one panel that destroys something.
+	 * - `tone: 'docked-…'` is for a sheet against that edge of the screen: no
+	 *   border there, and square corners where it meets the edge.
 	 */
 	let {
 		heading,
@@ -22,7 +24,7 @@
 	}: {
 		heading: string | undefined;
 		actions: Snippet | undefined;
-		tone: 'normal' | 'danger';
+		tone: 'normal' | 'danger' | `docked-${'top' | 'right' | 'bottom' | 'left'}`;
 		padding: 'normal' | 'none';
 		children: Snippet;
 	} = $props();
@@ -40,7 +42,11 @@
 	{#if heading !== undefined || actions !== undefined}
 		<div class="head">
 			{#if heading !== undefined}
-				<SectionHeading id={headingId} text={heading} {tone} />
+				<SectionHeading
+					id={headingId}
+					text={heading}
+					tone={tone === 'danger' ? 'danger' : 'normal'}
+				/>
 			{/if}
 			{#if actions !== undefined}
 				<div class="actions">{@render actions()}</div>
@@ -84,6 +90,26 @@
 
 	.tone-danger {
 		border-color: var(--danger);
+	}
+
+	.tone-docked-top {
+		border-width: 0 0 1px;
+		border-radius: 0 0 var(--radius-card) var(--radius-card);
+	}
+
+	.tone-docked-right {
+		border-width: 0 0 0 1px;
+		border-radius: var(--radius-card) 0 0 var(--radius-card);
+	}
+
+	.tone-docked-bottom {
+		border-width: 1px 0 0;
+		border-radius: var(--radius-card) var(--radius-card) 0 0;
+	}
+
+	.tone-docked-left {
+		border-width: 0 1px 0 0;
+		border-radius: 0 var(--radius-card) var(--radius-card) 0;
 	}
 
 	.head {

@@ -1,6 +1,8 @@
 import { resolve } from '$app/paths';
 import { database } from '#lib/server/database/app-database.ts';
+import { refusalReply } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
+import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import {
 	createShareLink,
 	listMachineShareLinks
@@ -30,7 +32,8 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 	if (!parsed.success) {
 		return invalidRequest(parsed.error);
 	}
-	const result = createShareLink(database, user, event.params.id, parsed.data, Date.now());
+	const caller = { user, sessionToken: event.cookies.get(SESSION_COOKIE) ?? '' };
+	const result = createShareLink(database, caller, event.params.id, parsed.data, Date.now());
 	switch (result.kind) {
 		case 'created':
 			return Response.json(
@@ -41,6 +44,7 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 				{ status: 201, headers: { 'cache-control': 'no-store' } }
 			);
 		case 'refused':
-			return Response.json({ message: result.message }, { status: result.status });
+		case 'recheck':
+			return refusalReply(result);
 	}
 });

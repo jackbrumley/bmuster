@@ -125,7 +125,6 @@ export const agentSocketRoute = defineSocketRoute<{
 			case 'checks':
 				// Results after Run checks, for the socket's own machine (SPEC-DIAGNOSTICS 1).
 				storeCheckResults(database, peer.context.machineId, parsed.data.results, Date.now());
-				return;
 		}
 	},
 	binary(peer) {

@@ -29,6 +29,8 @@ export type InviteContext = {
 	secretsKey: Buffer;
 	/** Where the admin is using the console; links fall back to it while email is off. */
 	adminOrigin: string;
+	/** The admin's address, for the alert when they add an admin. */
+	ip: string;
 };
 
 type Refused = Extract<UserChange, { kind: 'refused' }>;
@@ -44,7 +46,7 @@ export async function addUserAndInvite(
 ): Promise<InvitedUser> {
 	const added = await addUser(
 		database,
-		actor.id,
+		{ userId: actor.id, ip: context.ip },
 		{
 			name: input.name,
 			email: input.email,
@@ -107,7 +109,7 @@ export function inviteUser(
 	database: AppDatabase,
 	actor: ConsoleUser,
 	userId: string,
-	context: InviteContext,
+	context: Omit<InviteContext, 'ip'>,
 	now: number
 ): { kind: 'done'; invitation: Invitation } | Refused {
 	const setup = emailSetup(database, context.secretsKey, 'queue');

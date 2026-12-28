@@ -9,7 +9,7 @@ import {
 	RESOURCE
 } from '#tests/helpers/mcp.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW } from '#tests/helpers/people.ts';
 import { oauthCodes, oauthGrants, oauthTokens, userGroupMembers } from '../../database/schema.ts';
 import { disableUser } from '../users/users.ts';
 import { decideConsent } from './authorize.ts';
@@ -238,7 +238,7 @@ describe('lifetimes (SPEC-MCP M9)', () => {
 	it('M9: disabling the person ends their grants at once', async () => {
 		const { database, admin, pat } = await setUp();
 		const connection = await connectAssistant(database, pat.id, 'claude-code', NOW);
-		disableUser(database, admin.id, pat.id, NOW);
+		disableUser(database, changedBy(admin.id), pat.id, NOW);
 		expect(endIneligibleGrants(database, NOW)).toBe(1);
 		const grant = database
 			.select()
@@ -270,7 +270,8 @@ describe('lifetimes (SPEC-MCP M9)', () => {
 		const { database, admin, pat, groupId } = await setUp();
 		const connection = await connectAssistant(database, pat.id, 'claude-code', NOW);
 		expect(
-			saveMcpSettings(database, admin.id, { enabled: false, userGroupId: groupId }, NOW).kind
+			saveMcpSettings(database, changedBy(admin.id), { enabled: false, userGroupId: groupId }, NOW)
+				.kind
 		).toBe('changed');
 		expect(readMcpSettings(database).enabled).toBe(false);
 		const grant = database

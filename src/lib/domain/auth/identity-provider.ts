@@ -36,6 +36,21 @@ export type IdentityProviderView = {
 	createdIso: string;
 };
 
+/** Said under the client secret when `providerMoved` and none was typed. */
+export const SECRET_NEEDED_AGAIN =
+	'The issuer or client id changed, so type the client secret again.';
+
+/**
+ * Whether the saved client secret belongs to another provider now (SPEC-SECURITY-HARDENING A1):
+ * it would be sent to whoever the new issuer is, so it must be typed again.
+ */
+export function providerMoved(
+	saved: { issuer: string; clientId: string },
+	next: { issuer: string; clientId: string }
+): boolean {
+	return saved.issuer !== next.issuer || saved.clientId !== next.clientId;
+}
+
 /** A "Continue with …" button on the sign-in page. */
 export type SignInProvider = { id: string; name: string; kind: ProviderKind };
 

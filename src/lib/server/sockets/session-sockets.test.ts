@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { enrolFakeAgent, type FakeAgent } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { addTestUser, NOW, signedIn } from '#tests/helpers/people.ts';
 import { database } from '../database/app-database.ts';
 import { env } from '../env.ts';
 import {
@@ -31,7 +31,9 @@ const livePeer: LivePeer = { send: () => undefined, close: () => undefined };
 beforeAll(async () => {
 	server = createServer();
 	attachSocketRoutes(server, () => Promise.resolve(SOCKET_ROUTES), 'refuse');
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	await new Promise<void>((resolve) => {
+		server.listen(0, '127.0.0.1', resolve);
+	});
 	base = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	agent = enrolFakeAgent(database, Date.now());
 	agentConnected(agent.machineId, livePeer);
@@ -40,7 +42,9 @@ beforeAll(async () => {
 afterAll(async () => {
 	agentDisconnected(agent.machineId, livePeer);
 	server.closeAllConnections();
-	await new Promise((resolve) => server.close(resolve));
+	await new Promise((resolve) => {
+		server.close(resolve);
+	});
 });
 
 async function openSession(): Promise<{ sessionId: string; browserTicket: string }> {
@@ -55,7 +59,7 @@ async function openSession(): Promise<{ sessionId: string; browserTicket: string
 		database,
 		sessionRelay(),
 		env.secretsKey,
-		admin,
+		signedIn(database, admin),
 		agent.machineId,
 		{ kind: 'terminal', shell: 'bash', cols: 80, rows: 24 },
 		'127.0.0.1',
@@ -124,7 +128,9 @@ describe('session sockets (T4)', () => {
 		expect(texts).toEqual([{ type: 'attached', resumed: false }, { type: 'ready' }]);
 
 		browser.send(JSON.stringify({ type: 'end' }));
-		await new Promise((resolve) => fromAgent.once('close', resolve));
+		await new Promise((resolve) => {
+			fromAgent.once('close', resolve);
+		});
 	});
 
 	it('refuse a browser without a good ticket and an agent without a good signature', async () => {
@@ -152,7 +158,9 @@ describe('session sockets (T4)', () => {
 		while (sent < limit && fromAgent.bufferedAmount < 8 * 1024 * 1024) {
 			fromAgent.send(chunk);
 			sent += chunk.byteLength;
-			await new Promise((resolve) => setImmediate(resolve));
+			await new Promise((resolve) => {
+				setImmediate(resolve);
+			});
 		}
 		expect(fromAgent.bufferedAmount).toBeGreaterThanOrEqual(8 * 1024 * 1024);
 		expect(sent).toBeLessThan(64 * 1024 * 1024);

@@ -3,7 +3,7 @@ import { isHttpError, type RequestEvent } from '@sveltejs/kit';
 import { agentLogPageSchema, serverLogPageSchema } from '#lib/schemas/logs/logs.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { machineInventory, serverLogRecords } from '#lib/server/database/schema.ts';
-import { listAudit } from '#lib/server/services/audit/audit.ts';
+import { listAudit, recordAudit } from '#lib/server/services/audit/audit.ts';
 import { createDiagnosticsToken } from '#lib/server/services/auth/diagnostics-tokens.ts';
 import { resetLogRates, storeLogBatch } from '#lib/server/services/logs/agent-logs.ts';
 import { enrolFakeAgent, SAMPLE_INVENTORY } from '#tests/helpers/fake-agent.ts';
@@ -16,7 +16,6 @@ import { GET as checksGet } from './machines/[id]/checks/+server.ts';
 import { GET as sessionsGet } from './machines/[id]/sessions/+server.ts';
 import { POST as runChecksPost } from '../machines/[id]/checks/+server.ts';
 import { machineChecksSchema, machineSessionsSchema } from '#lib/schemas/logs/checks.ts';
-import { recordAudit } from '#lib/server/services/audit/audit.ts';
 import { storeCheckResults } from '#lib/server/services/logs/machine-checks.ts';
 
 const INSTANCE = '22222222-2222-4222-8222-222222222222';

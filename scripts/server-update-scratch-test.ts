@@ -214,8 +214,9 @@ function status(): { phase: string; message: string } {
 		typeof parsed.phase !== 'string' ||
 		!('message' in parsed) ||
 		typeof parsed.message !== 'string'
-	)
+	) {
 		fail('update-status.json is not understood');
+	}
 	return { phase: parsed.phase, message: parsed.message };
 }
 
@@ -223,8 +224,9 @@ function readyVersion(): string {
 	for (let tries = 0; tries < 50; tries += 1) {
 		if (existsSync(join(data, 'ready.json'))) {
 			const ready: unknown = JSON.parse(readFileSync(join(data, 'ready.json'), 'utf8'));
-			if (typeof ready === 'object' && ready !== null && 'version' in ready)
+			if (typeof ready === 'object' && ready !== null && 'version' in ready) {
 				return String(ready.version);
+			}
 		}
 		spawnSync('sleep', ['0.2']);
 	}

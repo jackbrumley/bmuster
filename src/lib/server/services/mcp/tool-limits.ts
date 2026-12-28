@@ -11,11 +11,11 @@ const HOUR_MS = 60 * 60_000;
 
 export type ToolLimits = {
 	/** Counts a call and says whether it may go ahead, or why not. */
-	take(
+	take: (
 		userId: string,
 		tool: string,
 		now: number
-	): { kind: 'allowed' } | { kind: 'refused'; message: string };
+	) => { kind: 'allowed' } | { kind: 'refused'; message: string };
 };
 
 export function createToolLimits(): ToolLimits {
@@ -63,9 +63,9 @@ export const serverToolLimits: ToolLimits = createToolLimits();
  */
 export type RescanLimits = {
 	/** How long until this connection may ask this machine again; 0 when it may now. */
-	waitMs(grantId: string, machineId: string, now: number): number;
+	waitMs: (grantId: string, machineId: string, now: number) => number;
 	/** Counts a rescan the machine was asked for. */
-	record(grantId: string, machineId: string, now: number): void;
+	record: (grantId: string, machineId: string, now: number) => void;
 };
 
 export function createRescanLimits(everyMs: number): RescanLimits {

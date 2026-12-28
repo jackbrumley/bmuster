@@ -52,13 +52,15 @@ export type BrowserTicketReply = z.infer<typeof browserTicketReplySchema>;
 /** Text frames from the browser. */
 export const browserControlSchema: z.ZodType<BrowserControl> = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('resize'), cols, rows }),
-	z.object({ type: z.literal('end') })
+	z.object({ type: z.literal('end') }),
+	z.object({ type: z.literal('ping') })
 ]);
 
 /** Text frames to the browser (parsed by the terminal page). */
 export const serverControlSchema: z.ZodType<ServerControl> = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('attached'), resumed: z.boolean() }),
 	z.object({ type: z.literal('ready') }),
+	z.object({ type: z.literal('pong') }),
 	z.object({
 		type: z.literal('ended'),
 		reason: z.enum(SESSION_END_REASONS),

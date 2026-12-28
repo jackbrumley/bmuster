@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { serverLog } from '../logs/server-log.ts';
-import { CLOSE_ENDED, CLOSE_REPLACED, createRelay, RELAY_LIMITS, type RelayPeer } from './relay.ts';
+import { CLOSE_ENDED, CLOSE_REPLACED, createRelay, RELAY_LIMITS } from './relay.ts';
+import type { RelayPeer } from './relay-session.ts';
 import type { ClipboardTransfer, EndedSession, SessionRecord } from './session-record.ts';
 
 vi.mock('../logs/server-log.ts', () => ({ serverLog: vi.fn() }));
@@ -12,7 +13,7 @@ type FakePeer = RelayPeer & {
 	paused: boolean;
 	closed: { code: number; reason: string } | undefined;
 	unsent: (() => void)[];
-	flush(): void;
+	flush: () => void;
 };
 
 function fakePeer(writeAtOnce: boolean): FakePeer {
@@ -621,5 +622,165 @@ describe('desktop agent hand-over (SPEC-DESKTOP R13, Windows helper)', () => {
 			kind: 'refused'
 		});
 		expect(agent.closed).toBeUndefined();
+	});
+});
+
+describe('sessions held without a browser (SPEC-PHONE-SESSIONS part A)', () => {
+	const DESKTOP = { ...RECORD, kind: 'desktop', mode: 'control' } as const;
+	const GUEST_DESKTOP = {
+		...DESKTOP,
+		viewer: {
+			kind: 'guest',
+			shareLinkId: 'link-1',
+			sharedBy: { id: 'user-2', name: 'Ada' },
+			identity: { name: 'Alex', company: '' },
+			userAgent: 'Vitest'
+		}
+	} as const;
+
+	function opened(record: SessionRecord) {
+		const relay = createRelay(RELAY_LIMITS);
+		const ended: EndedSession[] = [];
+		relay.start(
+			{ ...record, openedAt: Date.now() },
+			(session) => ended.push(session),
+			() => undefined
+		);
+		const agent = fakePeer(true);
+		relay.attachAgent(RECORD.id, RECORD.machineId, agent);
+		return { relay, ended, agent };
+	}
+
+	/** Joins and leaves with a browser, then says how long the session lasts without one. */
+	function heldFor(record: SessionRecord): { ms: number; message: string } {
+		const { relay, ended } = opened(record);
+		const browser = fakePeer(true);
+		connectBrowser(relay, browser);
+		relay.browserClosed(RECORD.id, browser);
+		const from = Date.now();
+		while (ended.length === 0) {
+			vi.advanceTimersByTime(1000);
+		}
+		const [end] = ended;
+		if (end?.reason !== 'no-browser') throw new Error(`ended: ${end?.reason ?? 'nothing'}`);
+		return { ms: end.endedAt - from, message: end.message };
+	}
+
+	it('PS1: holds a person’s desktop for 15 minutes, and says so', () => {
+		expect(heldFor(DESKTOP)).toEqual({
+			ms: 15 * 60_000,
+			message: 'No browser was connected for 15 minutes.'
+		});
+	});
+
+	it('PS1: a guest’s desktop and a terminal end after 60 seconds', () => {
+		const minute = { ms: 60_000, message: 'No browser was connected for 60 seconds.' };
+		expect(heldFor(GUEST_DESKTOP)).toEqual(minute);
+		expect(heldFor(RECORD)).toEqual(minute);
+	});
+
+	it('PS1: a desktop no browser ever joined ends after 60 seconds', () => {
+		const { ended } = opened(DESKTOP);
+		vi.advanceTimersByTime(59_999);
+		expect(ended).toEqual([]);
+		vi.advanceTimersByTime(1);
+		expect(ended).toMatchObject([
+			{ reason: 'no-browser', message: 'No browser was connected for 60 seconds.' }
+		]);
+	});
+
+	it('PS1: a browser that comes back within the hold keeps the session', () => {
+		const { relay, ended } = opened(DESKTOP);
+		const first = fakePeer(true);
+		connectBrowser(relay, first);
+		relay.browserClosed(RECORD.id, first);
+		vi.advanceTimersByTime(14 * 60_000);
+		connectBrowser(relay, fakePeer(true));
+		vi.advanceTimersByTime(14 * 60_000);
+		expect(ended).toEqual([]);
+	});
+
+	it.each([DESKTOP, RECORD])('PS3: answers a $kind browser’s ping itself', (record) => {
+		const { relay, agent } = opened(record);
+		const browser = fakePeer(true);
+		connectBrowser(relay, browser);
+		relay.browserText(RECORD.id, browser, '{"type":"ping"}');
+		expect(browser.texts.at(-1)).toEqual({ type: 'pong' });
+		expect(agent.texts).toEqual([]);
+	});
+
+	it('PS3: a ping is not input, so it never keeps an idle session alive', () => {
+		const { relay, ended } = opened(DESKTOP);
+		const browser = fakePeer(true);
+		connectBrowser(relay, browser);
+		for (let minute = 0; minute < 60; minute += 1) {
+			expect(ended).toEqual([]);
+			relay.browserText(RECORD.id, browser, '{"type":"ping"}');
+			vi.advanceTimersByTime(60_000);
+		}
+		expect(ended).toMatchObject([{ reason: 'idle', bytesIn: 0 }]);
+	});
+});
+
+/** SPEC-SECURITY-HARDENING, As built: files through the screen end with their desktop. */
+describe('a desktop’s files session ends with it', () => {
+	function desktopWithFiles() {
+		const relay = createRelay(RELAY_LIMITS);
+		const ended: EndedSession[] = [];
+		const note = (session: EndedSession) => ended.push(session);
+		const openedAt = Date.now();
+		relay.start({ ...RECORD, kind: 'desktop', mode: 'control', openedAt }, note, () => undefined);
+		const files = (id: string, desktopSessionId: string) => {
+			relay.startLocal({ ...RECORD, id, kind: 'session-files', desktopSessionId, openedAt }, note, {
+				ready: () => undefined,
+				text: () => undefined,
+				bytes: () => undefined
+			});
+			const agent = fakePeer(true);
+			relay.attachAgent(id, RECORD.machineId, agent);
+			return agent;
+		};
+		const filesAgent = files('files-1', RECORD.id);
+		files('files-2', 'another-desktop');
+		const desktopAgent = fakePeer(true);
+		relay.attachAgent(RECORD.id, RECORD.machineId, desktopAgent);
+		const reportFailed = (message: string) => {
+			relay.agentText('files-1', filesAgent, JSON.stringify({ type: 'failed', message }));
+		};
+		return { relay, ended, filesAgent, desktopAgent, reportFailed };
+	}
+
+	it('closed from the console: closed too, and the agent’s late report changes nothing', () => {
+		const { relay, ended, filesAgent, reportFailed } = desktopWithFiles();
+		const browser = fakePeer(true);
+		connectBrowser(relay, browser);
+		relay.browserText(RECORD.id, browser, '{"type":"end"}');
+		reportFailed('The desktop session ended.');
+		expect(ended.map(({ id, reason }) => ({ id, reason }))).toEqual([
+			{ id: 'files-1', reason: 'closed' },
+			{ id: RECORD.id, reason: 'closed' }
+		]);
+		expect(filesAgent.closed).toEqual({ code: 1000, reason: 'closed' });
+		// Another desktop's files carry on.
+		expect(relay.isRunning('files-2')).toBe(true);
+	});
+
+	it('the desktop is lost: its files are lost with it', () => {
+		const { relay, ended, desktopAgent } = desktopWithFiles();
+		relay.agentClosed(RECORD.id, desktopAgent);
+		vi.advanceTimersByTime(RELAY_LIMITS.agentHandoverMs);
+		expect(ended.map(({ id, reason }) => ({ id, reason }))).toEqual([
+			{ id: 'files-1', reason: 'agent-lost' },
+			{ id: RECORD.id, reason: 'agent-lost' }
+		]);
+	});
+
+	it('the files themselves fail: still failed, and the desktop carries on', () => {
+		const { relay, ended, reportFailed } = desktopWithFiles();
+		reportFailed('Could not start the helper.');
+		expect(ended).toMatchObject([
+			{ id: 'files-1', reason: 'failed', message: 'Could not start the helper.' }
+		]);
+		expect(relay.isRunning(RECORD.id)).toBe(true);
 	});
 });

@@ -90,3 +90,22 @@ describe('share link tokens stay out of the log (SPEC-SHARE-LINKS)', () => {
 		expect(lines).toEqual(['Error ab12cd34: GET /s/…/session: boom']);
 	});
 });
+
+describe('invitation and reset tokens stay out of the log', () => {
+	const TOKEN = 'abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMN_1';
+
+	it.each([
+		[`/invite/${TOKEN}`, '/invite/…'],
+		[`/invite/${TOKEN}/__data.json`, '/invite/…/__data.json'],
+		[`/login/reset/${TOKEN}`, '/login/reset/…'],
+		[`/bmuster/login/reset/${TOKEN}/__data.json`, '/bmuster/login/reset/…/__data.json']
+	])('SH5: %s is written without its token', (path, logged) => {
+		const { lines, run } = handler();
+		void run({ kind: 'unknown', error: `no such row for ${path}` }, path);
+		void run({ kind: 'framework', error: { status: 500, message: `Broke at ${path}` } }, path);
+		expect(lines).toEqual([
+			`Error ab12cd34: GET ${logged}: no such row for ${logged}`,
+			`Error ab12cd34: GET ${logged}: Broke at ${logged}`
+		]);
+	});
+});

@@ -41,7 +41,7 @@ export function downloadFile(
 			await channel.ask({ op: 'stat', path: request.path }, ANSWER_MS.quick),
 			agentStatSchema
 		);
-		if (stat.kind === 'refused') {
+		if (stat.kind !== 'ok') {
 			return stat;
 		}
 		if (stat.value.kind !== 'file') {
@@ -149,7 +149,7 @@ async function stream(
 		// Nothing was sent, so there is nothing to audit.
 		over = true;
 		const failed = outcomeOf(reading.answer, agentReadDoneSchema);
-		return failed.kind === 'refused'
+		return failed.kind !== 'ok'
 			? failed
 			: { kind: 'refused', status: 502, message: 'The download could not start.' };
 	}
@@ -164,7 +164,7 @@ async function stream(
 			finish(true);
 		} else {
 			controller?.error(
-				new Error(done.kind === 'refused' ? done.message : 'The file changed during the download.')
+				new Error(done.kind !== 'ok' ? done.message : 'The file changed during the download.')
 			);
 			finish(false);
 		}

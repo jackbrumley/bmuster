@@ -28,7 +28,8 @@ export type SignInNext =
 
 /**
  * For first-run setup and invitations, which audit the password themselves: the session, or
- * the step to take first.
+ * the step to take first. Neither is ever kept signed in (SPEC-PHONE-SESSIONS part B): nobody
+ * was asked.
  */
 export function sessionOrChallenge(
 	database: Queryable,
@@ -38,8 +39,8 @@ export function sessionOrChallenge(
 ): SignInNext {
 	const step = secondStepFor(database, user);
 	return step === 'none'
-		? { kind: 'session', session: startSession(database, user.id, client, now) }
-		: { kind: 'challenge', challenge: startChallenge(database, user.id, step, client, now) };
+		? { kind: 'session', session: startSession(database, user.id, false, client, now) }
+		: { kind: 'challenge', challenge: startChallenge(database, user.id, step, false, client, now) };
 }
 
 /**
@@ -51,10 +52,11 @@ export function finishSignIn(
 	database: Queryable,
 	user: Pick<UserRow, 'id' | 'email'>,
 	method: string,
+	remember: boolean,
 	client: SignInClient,
 	now: number
 ): StartedSession {
-	clearSignInFailures(database, user.email);
+	clearSignInFailures(database, user.email, ['sign-in']);
 	endChallenges(database, user.id);
 	pruneSessions(database, now);
 	markSignedIn(database, user.id, now);
@@ -69,5 +71,5 @@ export function finishSignIn(
 		},
 		now
 	);
-	return startSession(database, user.id, client, now);
+	return startSession(database, user.id, remember, client, now);
 }

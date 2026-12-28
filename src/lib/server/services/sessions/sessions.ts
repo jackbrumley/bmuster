@@ -7,14 +7,16 @@ import type {
 	OpenSessionRequest
 } from '#lib/schemas/sessions/sessions.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { permissionsFor } from '../access/access.ts';
+import { asksFirstMessage, permissionsFor, useOf } from '../access/access.ts';
 import { isAgentConnected, sendToAgent } from '../agents/live-agents.ts';
 import { unreachableMessage } from '../agents/presence.ts';
 import { serverKey } from '../agents/server-keys.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
+import { openingRefusal, type ConsoleCaller, type RecheckRefused } from '../auth/recheck.ts';
 import { getSetting } from '../settings/settings.ts';
 import type { Relay } from './relay.ts';
 import type { SessionRecord } from './session-record.ts';
+import { reviewSession } from './session-access.ts';
 import {
 	auditDesktopClipboard,
 	auditSessionEnded,
@@ -31,9 +33,12 @@ import { signTicket, TICKET_LIFETIME_MS, type TicketPurpose } from './session-ti
 /** Running sessions one person may have open at once, across machines. */
 export const MAX_SESSIONS_PER_PERSON = 10;
 
-export type OpenSessionResult =
+export type StartResult =
 	| { kind: 'opened'; reply: OpenSessionReply }
 	| { kind: 'refused'; status: 400 | 403 | 404 | 409; message: string };
+
+/** A console user's: they may first have to prove who they are (SPEC-RECHECK A2). */
+type OpenSessionResult = StartResult | RecheckRefused;
 
 type TerminalRequest = Extract<OpenSessionRequest, { kind: 'terminal' }>;
 type DesktopRequest = Extract<OpenSessionRequest, { kind: 'desktop' }>;
@@ -42,24 +47,18 @@ type DesktopRequest = Extract<OpenSessionRequest, { kind: 'desktop' }>;
 export type SessionTerms = { permissions: string[]; purpose: TicketPurpose };
 
 /**
- * Whether BMuster can ask the person at the screen yet (SPEC-DESKTOP 8, phase 5). Until it
- * can, every session under an `ask` rule is refused, never connected without asking. Share
- * links' guests do not come here: by the owner's decision they connect with the machine
- * notified (SPEC-SHARE-LINKS D1). The one place that changes when consent prompts arrive.
+ * The checks every session kind starts with: the machine is visible, online, and the person has
+ * room. `leaving` is how many of their sessions end to make way for the new one.
  */
-function canAskAtScreen(): boolean {
-	return false;
-}
-
-/** The checks every session kind starts with: the machine is visible, online, and the person has room. */
 function checkMachine(
 	database: AppDatabase,
 	relay: Relay,
 	user: ConsoleUser,
-	machineId: string
+	machineId: string,
+	leaving: number
 ):
 	| { kind: 'ok'; grants: Grant[]; machine: { name: string; osFamily: OsFamily } }
-	| Extract<OpenSessionResult, { kind: 'refused' }> {
+	| Extract<StartResult, { kind: 'refused' }> {
 	const grants = permissionsFor(database, user, machineId);
 	const machine = activeMachineBasics(database, machineId);
 	if (machine === undefined || !grants.some((grant) => grant.permission === 'view')) {
@@ -68,7 +67,7 @@ function checkMachine(
 	if (!isAgentConnected(machineId)) {
 		return { kind: 'refused', status: 409, message: unreachableMessage(machineId, Date.now()) };
 	}
-	if (relay.countFor(user.id) >= MAX_SESSIONS_PER_PERSON) {
+	if (relay.countFor(user.id) - leaving >= MAX_SESSIONS_PER_PERSON) {
 		return {
 			kind: 'refused',
 			status: 409,
@@ -90,7 +89,7 @@ export function startSession(
 	machineName: string,
 	terms: SessionTerms,
 	now: number
-): OpenSessionResult {
+): StartResult {
 	const key = serverKey(database, secretsKey, now);
 	const signed = signTicket(
 		{
@@ -131,23 +130,29 @@ export function openTerminalSession(
 	database: AppDatabase,
 	relay: Relay,
 	secretsKey: Buffer,
-	user: ConsoleUser,
+	caller: ConsoleCaller,
 	machineId: string,
 	request: TerminalRequest,
 	ip: string,
 	now: number
 ): OpenSessionResult {
-	const checked = checkMachine(database, relay, user, machineId);
+	const { user } = caller;
+	const checked = checkMachine(database, relay, user, machineId, 0);
 	if (checked.kind === 'refused') {
 		return checked;
 	}
 	const { grants, machine } = checked;
-	if (!grants.some((grant) => grant.permission === 'terminal')) {
-		return {
-			kind: 'refused',
-			status: 403,
-			message: "You don't have permission to open a terminal on this machine."
-		};
+	switch (useOf(grants, ['terminal'])) {
+		case 'missing':
+			return {
+				kind: 'refused',
+				status: 403,
+				message: "You don't have permission to open a terminal on this machine."
+			};
+		case 'asks-first':
+			return { kind: 'refused', status: 409, message: asksFirstMessage('this machine') };
+		case 'allowed':
+			break;
 	}
 	if (!shellsFor(machine.osFamily).some((shell) => shell.id === request.shell)) {
 		return {
@@ -155,6 +160,10 @@ export function openTerminalSession(
 			status: 400,
 			message: `${request.shell} is not offered on this machine.`
 		};
+	}
+	const stale = openingRefusal(database, caller, now);
+	if (stale !== undefined) {
+		return stale;
 	}
 	const record: SessionRecord = {
 		id: crypto.randomUUID(),
@@ -187,19 +196,23 @@ export function openTerminalSession(
  * to only watch. The ticket names exactly the desktop permissions this
  * session has. Sessions that would ask the person at the screen first are
  * refused until the consent prompt is built (phase 5), never connected
- * without asking.
+ * without asking. The person's other desktops on this machine that no
+ * browser is connected to end first, so held ones never use up the
+ * machine's four (SPEC-PHONE-SESSIONS A2).
  */
 export function openDesktopSession(
 	database: AppDatabase,
 	relay: Relay,
 	secretsKey: Buffer,
-	user: ConsoleUser,
+	caller: ConsoleCaller,
 	machineId: string,
 	request: DesktopRequest,
 	ip: string,
 	now: number
 ): OpenSessionResult {
-	const checked = checkMachine(database, relay, user, machineId);
+	const { user } = caller;
+	const left = relay.browserlessDesktops(user.id, machineId);
+	const checked = checkMachine(database, relay, user, machineId, left.length);
 	if (checked.kind === 'refused') {
 		return checked;
 	}
@@ -216,13 +229,15 @@ export function openDesktopSession(
 					: "You don't have permission to watch this machine's screen."
 		};
 	}
-	if (grant.consent === 'ask' && !canAskAtScreen()) {
-		return {
-			kind: 'refused',
-			status: 409,
-			message:
-				'Your access to this machine asks the person at the screen first, and BMuster cannot ask yet. Ask an admin to make the rule unattended, or wait for consent prompts.'
-		};
+	if (useOf(grants, [needed]) === 'asks-first') {
+		return { kind: 'refused', status: 409, message: asksFirstMessage('this machine') };
+	}
+	const stale = openingRefusal(database, caller, now);
+	if (stale !== undefined) {
+		return stale;
+	}
+	for (const sessionId of left) {
+		relay.end(sessionId, 'closed', 'You opened this screen again, so the earlier session ended.');
 	}
 	const record: SessionRecord = {
 		id: crypto.randomUUID(),
@@ -261,12 +276,21 @@ export function openDesktopSession(
 	);
 }
 
-/** A fresh browser ticket for this person's own running session (a reload reattaches). */
+/**
+ * A fresh browser ticket for this person's own running session (a reload reattaches), after the
+ * same check a running session gets (SPEC-PHONE-SESSIONS C5).
+ */
 export function browserTicketFor(
+	database: AppDatabase,
 	relay: Relay,
 	user: ConsoleUser,
-	sessionId: string
+	sessionId: string,
+	now: number
 ): BrowserTicketReply {
+	const record = relay.runningRecord(sessionId);
+	if (record?.userId === user.id) {
+		reviewSession(database, relay, record, now);
+	}
 	const browserTicket = relay.issueBrowserTicket(sessionId, user.id);
 	if (browserTicket !== undefined) {
 		return { kind: 'issued', browserTicket };

@@ -5,7 +5,7 @@ import { env } from '#lib/server/env.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { signInClient } from '#lib/server/services/auth/client.ts';
 import {
-	completeOidcSignIn,
+	completeOidc,
 	discoverProvider,
 	FLOW_COOKIE,
 	FLOW_COOKIE_PATH
@@ -15,13 +15,15 @@ import type { PageServerLoad } from './$types';
 
 /**
  * GET /auth/oidc/<id>/callback: the provider sends the browser back here.
- * Success signs in and moves on; a refusal shows its plain message (the
+ * A sign-in signs in and moves on; a link started from Account goes back there
+ * without a new session (SPEC-PHONE-SESSIONS part G). A refusal shows its plain message (the
  * reason is in the audit log).
  */
 export const load: PageServerLoad = page.public(async (event) => {
 	const flowCookie = event.cookies.get(FLOW_COOKIE);
 	event.cookies.delete(FLOW_COOKIE, { path: FLOW_COOKIE_PATH });
-	const result = await completeOidcSignIn(
+	const { session } = event.locals;
+	const result = await completeOidc(
 		database,
 		event.params.id,
 		{
@@ -29,12 +31,16 @@ export const load: PageServerLoad = page.public(async (event) => {
 			currentUrl: event.url,
 			flowCookie,
 			discover: discoverProvider,
-			client: signInClient(event)
+			client: signInClient(event),
+			signedIn: session.kind === 'signed-in' ? session.user : undefined
 		},
 		Date.now()
 	);
 	if (result.kind === 'refused') {
-		return { message: result.message };
+		return { message: result.message, purpose: result.purpose };
+	}
+	if (result.kind === 'linked') {
+		redirect(303, '/account');
 	}
 	event.cookies.set(
 		SESSION_COOKIE,

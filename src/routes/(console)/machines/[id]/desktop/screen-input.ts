@@ -1,8 +1,9 @@
 import type { InputMessage } from '#lib/domain/desktop/messages.ts';
 import type { InputKind } from './cursor-plan.ts';
-import { KeyFilter, toDisplay, type Point } from './input.ts';
+import { underCentre } from './fixed-cursor.ts';
+import { KeyFilter, toDisplay, type Geometry, type Point } from './input.ts';
 import type { CursorFeed } from './local-cursor.ts';
-import { TouchGestures, type Geometry, type Later, type TouchMode } from './touch-gestures.ts';
+import { TouchGestures, type Later, type TouchMode } from './touch-gestures.ts';
 import { edgePanned, sameZoom, zoomAt, zoomed, zoomedBox, type Zoom } from './zoom.ts';
 
 /**
@@ -21,22 +22,40 @@ import { edgePanned, sameZoom, zoomAt, zoomed, zoomedBox, type Zoom } from './zo
  */
 
 export type ScreenInputHost = {
-	send(message: InputMessage): void;
+	send: (message: InputMessage) => void;
 	/** False for a watch-only session or before the machine's end is open. */
-	controlling(): boolean;
+	controlling: () => boolean;
 	/** The unzoomed picture box, the picture's size and the display's. */
-	geometry(): Geometry | undefined;
-	touchMode(): TouchMode;
+	geometry: () => Geometry | undefined;
+	touchMode: () => TouchMode;
 	/** Draws the picture at this zoom. */
-	zoom(zoom: Zoom): void;
-	readZoom(): Zoom;
-	canPan(): boolean;
+	zoom: (zoom: Zoom) => void;
+	readZoom: () => Zoom;
+	canPan: () => boolean;
 	/** The local cursor (SPEC-DESKTOP 22): told where each pointer message went. */
 	cursor: CursorFeed;
 };
 
-/** Attaches the input; returns the function that takes it off again. */
-export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): () => void {
+export type ScreenInput = {
+	/** Takes the input off again. */
+	detach: () => void;
+	/**
+	 * Fixed cursor: puts the pointer's pixel back under the centre, after the
+	 * view changed around it. The machine hears nothing.
+	 */
+	recentre: () => void;
+};
+
+/**
+ * A finger is on the screen while the phone's keyboard types for the machine
+ * (the key bar's typing area): the tap must not take the focus, or the
+ * keyboard would go away.
+ */
+function typing(): boolean {
+	return document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable;
+}
+
+export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): ScreenInput {
 	const send = (message: InputMessage) => {
 		if (host.controlling()) {
 			host.send(message);
@@ -70,6 +89,26 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 		() => host.geometry(),
 		later
 	);
+	/** A finger has placed the pointer; until then the fixed cursor is wherever the picture's middle is. */
+	let placed = false;
+	/** The last press on the screen was a finger's. */
+	let byFinger = false;
+	const recentre = () => {
+		const shape = host.geometry();
+		if (shape === undefined || host.touchMode() !== 'fixed') {
+			return;
+		}
+		const { width, height } = shape.display;
+		gestures.syncZoom(host.readZoom());
+		gestures.mode = 'fixed';
+		gestures.position = placed
+			? {
+					x: Math.min(gestures.position.x, width - 1),
+					y: Math.min(gestures.position.y, height - 1)
+				}
+			: { x: Math.round(width / 2), y: Math.round(height / 2) };
+		gestures.recentre();
+	};
 	let pendingMove: { x: number; y: number; buttons: number } | undefined;
 	// Edge pan while zoomed (SPEC-DESKTOP-FLOATING FA18): every frame while a finger is down,
 	// so a still finger with the pointer in the margin creeps the view.
@@ -178,15 +217,23 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 		});
 	};
 	on('pointerdown', (event) => {
-		if (event.pointerType === 'touch') {
+		byFinger = event.pointerType === 'touch';
+		if (byFinger) {
+			if (typing()) {
+				event.preventDefault();
+			}
 			clearMouse();
 			gestures.syncZoom(host.readZoom());
 			gestures.mode = host.touchMode();
 			// The trackpad carries on from where the cursor is shown.
 			const shown = host.cursor.adoptable();
+			const shape = host.geometry();
 			if (shown !== undefined) {
 				gestures.position = shown;
+			} else if (!placed && gestures.mode === 'fixed' && shape !== undefined) {
+				gestures.position = underCentre(gestures.zoom, shape);
 			}
+			placed = true;
 			gestures.down(event.pointerId, event.clientX, event.clientY, event.timeStamp);
 			startPan();
 			return;
@@ -194,6 +241,12 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 		surface.focus();
 		surface.setPointerCapture(event.pointerId);
 		button(event);
+	});
+	// The mouse events a browser makes up after a tap move the focus too.
+	on('mousedown', (event) => {
+		if (byFinger && typing()) {
+			event.preventDefault();
+		}
 	});
 	on('pointermove', (event) => {
 		if (event.pointerType === 'touch') {
@@ -281,9 +334,9 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 	surface.tabIndex = 0;
 	window.addEventListener('blur', releaseAll);
 	document.addEventListener('visibilitychange', onVisibility);
-	return () => {
-		for (const detach of detachers) {
-			detach();
+	const detach = () => {
+		for (const takeOff of detachers) {
+			takeOff();
 		}
 		surface.removeEventListener('pointerover', enteredControl);
 		surface.removeEventListener('focusin', enteredControl);
@@ -296,4 +349,5 @@ export function attachScreenInput(surface: HTMLElement, host: ScreenInputHost): 
 			cancelAnimationFrame(panFrame);
 		}
 	};
+	return { detach, recentre };
 }

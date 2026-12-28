@@ -30,11 +30,12 @@ export function challengeCookieOptions(expiresAt: Date): ChallengeCookieOptions 
 	return { path: '/login', httpOnly: true, secure: true, sameSite: 'lax', expires: expiresAt };
 }
 
-/** Starts a challenge; the person's older ones, and everyone's expired ones, are deleted. */
+/** Starts a challenge, keeping whether to stay signed in (`remember`) for the session it leads to; the person's older ones, and everyone's expired ones, are deleted. */
 export function startChallenge(
 	database: Queryable,
 	userId: string,
 	step: SignInStep,
+	remember: boolean,
 	client: SignInClient,
 	now: number
 ): StartedChallenge {
@@ -54,13 +55,15 @@ export function startChallenge(
 			createdAt: new Date(now),
 			expiresAt,
 			ip: client.ip,
-			userAgent: client.userAgent.slice(0, 300)
+			userAgent: client.userAgent.slice(0, 300),
+			remember
 		})
 		.run();
 	return { token, expiresAt, step };
 }
 
-export type FoundChallenge = { kind: 'none' } | { kind: 'active'; userId: string };
+export type FoundChallenge =
+	{ kind: 'none' } | { kind: 'active'; userId: string; remember: boolean };
 
 /** The challenge behind a cookie, if it is for this step and has not run out. */
 export function findChallenge(
@@ -79,7 +82,7 @@ export function findChallenge(
 	if (row === undefined || row.expiresAt.getTime() <= now) {
 		return { kind: 'none' };
 	}
-	return { kind: 'active', userId: row.userId };
+	return { kind: 'active', userId: row.userId, remember: row.remember };
 }
 
 /** Ends every challenge a person has: the sign-in finished, or their two-factor was reset. */

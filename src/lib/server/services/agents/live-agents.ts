@@ -5,8 +5,8 @@ import type { ServerSocketMessage } from '#lib/schemas/agents/agent-protocol.ts'
  * figures. Process-local by design: BMuster runs as one instance (AGENTS.md §3).
  */
 export type LivePeer = {
-	send(message: ServerSocketMessage): void;
-	close(code: number, reason: string): void;
+	send: (message: ServerSocketMessage) => void;
+	close: (code: number, reason: string) => void;
 };
 
 type LiveFigures = { cpuPercent: number; memoryUsedBytes: number; atMs: number };

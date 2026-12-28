@@ -8,7 +8,7 @@ import {
 } from '#tests/helpers/assistant-runs.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { connectAssistant, enableMcp } from '#tests/helpers/mcp.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW } from '#tests/helpers/people.ts';
 import { oauthGrants } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import { settleEndedGrantRuns } from '../commands/assistant-pending.ts';
@@ -35,7 +35,7 @@ describe('Stop all AI access (SPEC-MCP M14)', () => {
 		enableMcp(database, admin.id, [pat.id, admin.id]);
 		const first = await connectAssistant(database, pat.id, 'claude-code', NOW);
 		const second = await connectAssistant(database, admin.id, 'registered', NOW);
-		expect(stopAllAiAccess(database, admin.id, NOW + 1000)).toBe(2);
+		expect(stopAllAiAccess(database, changedBy(admin.id), NOW + 1000)).toBe(2);
 		expect(mcpEnabled(database)).toBe(false);
 		expect(
 			database
@@ -77,7 +77,7 @@ describe('Stop all AI access ends assistant runs too (SPEC-MCP M29)', () => {
 		const startedId = started.kind === 'ok' ? started.output.runId : '';
 		connect(machine.reception);
 		await approveRun(consoleAs('pat'), startedId, asAsked('uptime', 60_000, 1));
-		stopAllAiAccess(database, people.admin.id, clock.now);
+		stopAllAiAccess(database, changedBy(people.admin.id), clock.now);
 		expect(settleEndedGrantRuns({ database, runner, now: clock.now })).toBe(2);
 		expect(findRun(database, pendingId)?.status).toBe('cancelled');
 		expect(findRun(database, startedId)?.status).toBe('cancelled');

@@ -63,7 +63,7 @@ function reasonList(reasons: Readonly<Record<string, string>>): string {
 function scanRawControlFile(file: SourceFile): RawControlIssue[] {
 	if (!isRawControlScope(file.relPath)) return [];
 	const document = file.svelte();
-	if (!document) return [];
+	if (document === null) return [];
 	const issues: RawControlIssue[] = [];
 
 	const check = (element: AST.ElementLike): void => {
@@ -78,7 +78,7 @@ function scanRawControlFile(file: SourceFile): RawControlIssue[] {
 
 		if (tag === 'input') {
 			const type = findAttribute(element, 'type');
-			if (type && attributeText(type) === 'hidden') return;
+			if (type !== undefined && attributeText(type) === 'hidden') return;
 		}
 
 		const rule = isButton ? RAW_BUTTON_RULE : RAW_INPUT_RULE;
@@ -87,13 +87,13 @@ function scanRawControlFile(file: SourceFile): RawControlIssue[] {
 		const help = isButton ? 'use <Button> from src/lib/ui/button.svelte' : FIELD_HELP;
 
 		const wrongName = isButton ? 'data-raw-input' : 'data-raw-button';
-		if (findAttribute(element, wrongName)) {
+		if (findAttribute(element, wrongName) !== undefined) {
 			add(rule, `carries ${wrongName}; a <${tag}> uses ${name}`);
 			return;
 		}
 
 		const found = findAttribute(element, name);
-		if (!found) {
+		if (found === undefined) {
 			add(
 				rule,
 				`${help}, or for a specialised widget add ${name}="<reason>" (${reasonList(reasons)})`

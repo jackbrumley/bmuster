@@ -17,10 +17,10 @@ const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
  */
 /** Anything that emits Node's `upgrade` event: http.Server, Vite's dev server. */
 export type UpgradeSource = {
-	on(
+	on: (
 		event: 'upgrade',
 		listener: (incoming: IncomingMessage, stream: Duplex, head: Buffer) => void
-	): unknown;
+	) => unknown;
 };
 
 export function attachSocketRoutes(
@@ -89,7 +89,9 @@ export function attachSocketRoutes(
 		sockets.handleUpgrade(incoming, stream, head, (accepted) => {
 			socket = accepted;
 			alive.set(accepted, true);
-			accepted.on('pong', () => alive.set(accepted, true));
+			accepted.on('pong', () => {
+				alive.set(accepted, true);
+			});
 			accepted.on('message', (data, isBinary) => {
 				if (isBinary) {
 					session.binary(bytesOf(data));

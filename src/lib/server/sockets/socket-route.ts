@@ -8,13 +8,13 @@
 /** One connection, as a route's handlers see it. */
 export type SocketPeer<Context> = {
 	readonly context: Context;
-	send(data: string): void;
+	send: (data: string) => void;
 	/** Sends bytes; `sent` runs once they are handed to the network (backpressure). */
-	sendBinary(data: Uint8Array, sent: () => void): void;
+	sendBinary: (data: Uint8Array, sent: () => void) => void;
 	/** Stops (and restarts) reading from this connection, so its sender slows down. */
-	pause(): void;
-	resume(): void;
-	close(code: number, reason: string): void;
+	pause: () => void;
+	resume: () => void;
+	close: (code: number, reason: string) => void;
 };
 
 /** Refused upgrade: sent as JSON `{ reason, message }` with this status. */
@@ -31,30 +31,30 @@ export type PathParams = Readonly<Record<string, string>>;
 export type SocketRouteHandlers<Context> = {
 	/** The path, with `[name]` for a segment that varies, e.g. `/agent/v1/sessions/[id]`. */
 	readonly path: string;
-	upgrade(request: Request, params: PathParams): Promise<Context | SocketRefusal>;
-	open(peer: SocketPeer<Context>): void;
-	message(peer: SocketPeer<Context>, data: string): void;
-	binary(peer: SocketPeer<Context>, data: Uint8Array): void;
-	close(peer: SocketPeer<Context>): void;
+	upgrade: (request: Request, params: PathParams) => Promise<Context | SocketRefusal>;
+	open: (peer: SocketPeer<Context>) => void;
+	message: (peer: SocketPeer<Context>, data: string) => void;
+	binary: (peer: SocketPeer<Context>, data: Uint8Array) => void;
+	close: (peer: SocketPeer<Context>) => void;
 };
 
 /** The transport side of one connection, provided by attach.ts. */
 type SocketConnection = Omit<SocketPeer<never>, 'context'>;
 
 type SocketSession = {
-	open(): void;
-	message(data: string): void;
-	binary(data: Uint8Array): void;
-	close(): void;
+	open: () => void;
+	message: (data: string) => void;
+	binary: (data: Uint8Array) => void;
+	close: () => void;
 };
 
 export type SocketRoute = {
 	readonly path: string;
-	accept(
+	accept: (
 		request: Request,
 		params: PathParams,
 		connection: SocketConnection
-	): Promise<SocketSession | SocketRefusal>;
+	) => Promise<SocketSession | SocketRefusal>;
 };
 
 export function isSocketRefusal(value: unknown): value is SocketRefusal {

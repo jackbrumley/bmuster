@@ -1,7 +1,7 @@
-import {
-	type ApprovalsNav,
-	type ApprovalSummary,
-	type LiveEvent
+import type {
+	ApprovalsNav,
+	ApprovalSummary,
+	LiveEvent
 } from '#lib/domain/commands/assistant-runs.ts';
 import { firstLine } from '#lib/domain/commands/commands.ts';
 import { assistantLabel } from '#lib/domain/mcp/mcp.ts';

@@ -164,10 +164,10 @@ function preview(body: string): string {
 	return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-function toView(note: NoteRow, authorName: string, viewer: ConsoleUser): NoteView {
+function toView(note: NoteRow, author: string, viewer: ConsoleUser): NoteView {
 	return {
 		id: note.id,
-		authorName,
+		authorName: author,
 		body: note.body,
 		createdIso: note.createdAt.toISOString(),
 		edited:

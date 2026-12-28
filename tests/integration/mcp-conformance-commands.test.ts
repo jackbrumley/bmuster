@@ -9,6 +9,7 @@ import {
 } from '#lib/schemas/mcp/tools.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { machines } from '#lib/server/database/schema.ts';
+import { writeUnattendedAllowed } from '#lib/server/services/oauth/mcp-settings.ts';
 import { startSession } from '#lib/server/services/auth/sessions.ts';
 import { appRunner } from '#lib/server/services/commands/app-runner.ts';
 import { expirePendingRuns } from '#lib/server/services/commands/assistant-pending.ts';
@@ -32,7 +33,7 @@ import {
 	rpcReply,
 	type EventOptions
 } from '#tests/helpers/mcp.ts';
-import { addTestUser, NOW, PASSWORD } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { addSaved, savedFields } from '#tests/helpers/saved-commands.ts';
 import { POST as approvePost } from '../../src/routes/api/commands/runs/[id=uuid]/approve/+server.ts';
 import { POST as denyPost } from '../../src/routes/api/commands/runs/[id=uuid]/deny/+server.ts';
@@ -89,6 +90,7 @@ beforeAll(async () => {
 		consent: 'unattended'
 	});
 	enableMcp(database, admin.id, [pat.id]);
+	writeUnattendedAllowed(database, changedBy(admin.id), true, Date.now());
 	const saved = { parameters: [], timeoutMs: 60_000 };
 	addSaved(
 		database,
@@ -114,6 +116,7 @@ beforeAll(async () => {
 	sessionToken = startSession(
 		database,
 		pat.id,
+		false,
 		{ ip: ADDRESS, userAgent: 'Vitest' },
 		Date.now()
 	).token;
@@ -194,7 +197,9 @@ async function waitingRun(): Promise<string> {
 	for (let tries = 0; tries < 50; tries += 1) {
 		const [run] = pendingFor(database, pat);
 		if (run !== undefined) return run.id;
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 10);
+		});
 	}
 	throw new Error('No request is waiting');
 }
@@ -202,7 +207,9 @@ async function waitingRun(): Promise<string> {
 /** The fake agent's answer to the next ticket it gets. */
 async function answer(tickets: Ticket[], stdout: string): Promise<void> {
 	for (let tries = 0; tries < 50 && tickets.length === 0; tries += 1) {
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 10);
+		});
 	}
 	const ticket = tickets.shift();
 	if (ticket === undefined) throw new Error('No ticket reached the agent');

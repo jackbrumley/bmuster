@@ -1,7 +1,10 @@
+import type { ChangedBy } from '#lib/server/services/notifications/security-alerts.ts';
 import type { AppDatabase } from '#lib/server/database/connection.ts';
-import type { ConsoleRole } from '#lib/domain/users/user.ts';
+import type { ConsoleRole, ConsoleUser } from '#lib/domain/users/user.ts';
 import type { SignInClient } from '#lib/server/services/auth/client.ts';
 import { hashPassword } from '#lib/server/services/auth/passwords.ts';
+import type { ConsoleCaller } from '#lib/server/services/auth/recheck.ts';
+import { startSession } from '#lib/server/services/auth/sessions.ts';
 import { insertUser, type UserRow } from '#lib/server/services/users/users.ts';
 
 export const NOW = 1_794_000_000_000;
@@ -25,4 +28,14 @@ export async function addTestUser(
 		},
 		NOW
 	);
+}
+
+/** This person at a browser they signed in on at `now`. */
+export function signedIn(database: AppDatabase, user: ConsoleUser, now = NOW): ConsoleCaller {
+	return { user, sessionToken: startSession(database, user.id, false, CLIENT, now).token };
+}
+
+/** The admin making a change, from a fixed address, as routes name them. */
+export function changedBy(userId: string): ChangedBy {
+	return { userId, ip: '192.0.2.7' };
 }

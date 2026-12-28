@@ -202,6 +202,7 @@ mod unix {
             let dir = unsafe { OwnedFd::from_raw_fd(opened) };
             // SAFETY: an out-parameter for fstat on an open descriptor.
             let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: `dir` is open and `stat` is a valid out-pointer.
             check(unsafe { libc::fstat(dir.as_raw_fd(), &mut stat) }).map_err(failed)?;
             // SAFETY: geteuid cannot fail.
             let me = unsafe { libc::geteuid() };
@@ -280,6 +281,8 @@ mod unix {
         pub fn free(&self) -> io::Result<u64> {
             // SAFETY: an out-parameter for fstatvfs on an open descriptor.
             let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+            // SAFETY: the folder's descriptor is open and `stat` is a valid
+            // out-pointer.
             check(unsafe { libc::fstatvfs(self.dir.as_raw_fd(), &mut stat) })?;
             Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
         }

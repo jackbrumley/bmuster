@@ -14,7 +14,7 @@ use super::spawn::{Launch, Program};
 use super::unit::TransientUnit;
 use super::PtySize;
 use anyhow::{Context as _, Result};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, BufReader, PipeReader, PipeWriter, Write};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::net::UnixStream;
@@ -43,15 +43,17 @@ impl HostProgram {
 }
 
 /// `launch` as `agent <host> <socket> -- <program> <args>`, with the same
-/// environment and folder. systemd cannot set `argv[0]`, so a login shell
+/// environment and folder. A command's text is left out: systemd shows a
+/// unit's arguments and environment to every user, so [`start`] sends it over
+/// the socket and `--command-from-agent` has the host wait for it. systemd cannot set `argv[0]`, so a login shell
 /// (`-bash`) asks with `-l`.
 pub fn hosted(host: HostProgram, agent: &Path, socket: &Path, launch: &Launch) -> Launch {
-    let mut args: Vec<OsString> = vec![
-        host.subcommand().into(),
-        socket.as_os_str().to_os_string(),
-        "--".into(),
-        launch.program.path.clone().into_os_string(),
-    ];
+    let mut args: Vec<OsString> = vec![host.subcommand().into(), socket.as_os_str().to_os_string()];
+    if launch.program.command.is_some() {
+        args.push("--command-from-agent".into());
+    }
+    args.push("--".into());
+    args.push(launch.program.path.clone().into_os_string());
     if launch.program.arg0.as_bytes().starts_with(b"-") {
         args.push("-l".into());
     }
@@ -61,6 +63,7 @@ pub fn hosted(host: HostProgram, agent: &Path, socket: &Path, launch: &Launch) -
             arg0: agent.as_os_str().to_os_string(),
             path: agent.to_path_buf(),
             args,
+            command: None,
         },
         env: launch.env.clone(),
         cwd: launch.cwd.clone(),
@@ -158,6 +161,11 @@ impl HostInput {
     pub fn send_bytes(&self, bytes: &[u8]) -> io::Result<()> {
         let mut stream = self.0.lock().unwrap_or_else(|p| p.into_inner());
         channel::write_split(&mut *stream, bytes, Frame::Input)
+    }
+
+    /// The text of the command the host's shell runs.
+    fn send_command(&self, text: &OsStr) -> io::Result<()> {
+        self.send(&Frame::Command(text.as_bytes().to_vec()))
     }
 
     /// The program's input ends (it reads end of file).
@@ -329,11 +337,18 @@ pub fn start(
     let peer = Peer::new(uid, unit.name(), unit.manager());
     let connected = connect::start(socket, &peer, command, host.subcommand(), stop)?;
     let reading = connected.stream.try_clone()?;
-    Ok(Started {
+    let started = Started {
         channels: channels(reading)?,
         systemd_run: SystemdRun {
             child: Mutex::new(Some(connected.systemd_run)),
             stream: connected.stream,
         },
-    })
+    };
+    if let Some(text) = &launch.program.command {
+        if let Err(error) = started.channels.input.send_command(text) {
+            unit.stop();
+            return Err(error).context("could not send the command to its host");
+        }
+    }
+    Ok(started)
 }

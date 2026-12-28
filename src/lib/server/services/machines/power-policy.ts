@@ -21,7 +21,7 @@ export function setPowerPolicy(
 	database: AppDatabase,
 	machineId: string,
 	actorUserId: string,
-	keepAwakeOnAc: boolean,
+	keepAwake: boolean,
 	send: (message: ServerSocketMessage) => boolean,
 	now: number
 ): PowerPolicyResult {
@@ -34,8 +34,8 @@ export function setPowerPolicy(
 		if (machine === undefined) {
 			return false;
 		}
-		if (machine.keepAwakeOnAc !== keepAwakeOnAc) {
-			tx.update(machines).set({ keepAwakeOnAc }).where(eq(machines.id, machineId)).run();
+		if (machine.keepAwakeOnAc !== keepAwake) {
+			tx.update(machines).set({ keepAwakeOnAc: keepAwake }).where(eq(machines.id, machineId)).run();
 			recordAudit(
 				tx,
 				{
@@ -43,7 +43,7 @@ export function setPowerPolicy(
 					kind: 'machine-power-policy-changed',
 					target: machine.name,
 					machineId,
-					detail: { from: onOff(machine.keepAwakeOnAc), to: onOff(keepAwakeOnAc) }
+					detail: { from: onOff(machine.keepAwakeOnAc), to: onOff(keepAwake) }
 				},
 				now
 			);
@@ -54,8 +54,8 @@ export function setPowerPolicy(
 		return { kind: 'not-found' };
 	}
 	// Sent even when unchanged, so an agent that missed it hears it again.
-	const delivered = send({ type: 'power-policy', keepAwakeOnAc });
-	return { kind: 'saved', keepAwakeOnAc, delivered };
+	const delivered = send({ type: 'power-policy', keepAwakeOnAc: keepAwake });
+	return { kind: 'saved', keepAwakeOnAc: keepAwake, delivered };
 }
 
 /** The machine's setting; false for an unknown machine. */

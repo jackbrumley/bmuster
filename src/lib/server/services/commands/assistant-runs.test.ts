@@ -369,10 +369,12 @@ describe('the hybrid wait and the result (SPEC-MCP M23)', () => {
 		const big = 'é'.repeat(20_000);
 		const [first] = mint;
 		const [second] = reception;
-		if (first !== undefined)
+		if (first !== undefined) {
 			agentAnswers(relay, first, { stdout: big, stderr: 'warn', exitCode: 0 });
-		if (second !== undefined)
+		}
+		if (second !== undefined) {
 			agentAnswers(relay, second, { stdout: 'two', stderr: '', exitCode: 3 });
+		}
 		const page1 = await getCommandResultTool(tools(pat), read(runId));
 		expect(page1).toMatchObject({
 			kind: 'ok',

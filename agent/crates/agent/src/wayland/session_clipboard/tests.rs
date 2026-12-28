@@ -267,20 +267,27 @@ fn c25_calls_route_to_the_helper_and_back() {
 #[test]
 fn c26_silent_or_gone_helper_fails_and_is_replaced() {
     let (agent, user) = UnixStream::pair().unwrap();
-    let helper = UserHelper::over(1000, agent, Duration::from_millis(200), Box::new(())).unwrap();
+    let helper = UserHelper::over(1000, agent, Duration::from_secs(1), Box::new(())).unwrap();
     let error = helper.ask(|id| Command::ClipboardGet { id }).unwrap_err();
     assert!(error.0.contains("did not answer"), "{error:?}");
-    // The late answer for call 1 goes nowhere; call 2 gets its own.
-    let mut late = user.try_clone().unwrap();
-    wire::json(
-        &mut late,
-        &Event::ClipboardText {
-            id: 1,
-            text: "late".into(),
-        },
-    )
-    .unwrap();
-    wire::json(&mut late, &Event::ClipboardSet { id: 2 }).unwrap();
+    // The late answer for call 1 goes nowhere; call 2 gets its own. The helper
+    // answers once call 2 has reached it: an answer sent before the call was
+    // made would rightly be dropped too. Then it goes.
+    let answering = std::thread::spawn(move || {
+        let mut late = user;
+        for _ in 0..2 {
+            wire::read(&mut late).unwrap();
+        }
+        wire::json(
+            &mut late,
+            &Event::ClipboardText {
+                id: 1,
+                text: "late".into(),
+            },
+        )
+        .unwrap();
+        wire::json(&mut late, &Event::ClipboardSet { id: 2 }).unwrap();
+    });
     assert_eq!(
         helper
             .ask(|id| Command::ClipboardSet {
@@ -290,8 +297,7 @@ fn c26_silent_or_gone_helper_fails_and_is_replaced() {
             .unwrap(),
         Reply::Set
     );
-    drop(user);
-    drop(late);
+    answering.join().unwrap();
     let started = Instant::now();
     while !helper.replies.is_closed() && started.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(10));

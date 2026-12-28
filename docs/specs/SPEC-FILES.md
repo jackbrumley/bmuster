@@ -67,6 +67,8 @@ Zip download of a folder or a selection (later, streamed); running as the signed
 
 ## 6. As built (2026-11-07)
 
+- _Since 0.6.1:_ opening needs a sign-in check within 12 hours, and an access rule that asks first holds files back (SPEC-RECHECK).
+
 | #   | Where                                                                                                                                                                                                                                                                                                                                       | Tests                                                                                                      |
 | :-- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------- |
 | F1  | `services/sessions/files.ts` `withChannel`: every request runs `permissionsFor` (404 without `view`, 403 without `files`, 503 offline). Ticket purpose `{ "kind": "files" }` (a struct variant, so unknown fields are refused); `protocol::session` requires `files`; only a files ticket reaches `sessions::files`.                        | `files.test.ts`, `session-ticket.test.ts` and `ticket-vectors.json` (files vector), agent `session::tests` |

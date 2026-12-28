@@ -16,7 +16,9 @@ export type TerminalShell = (typeof TERMINAL_SHELLS)[number];
 export type BrowserControl =
 	| { type: 'resize'; cols: number; rows: number }
 	/** The person ended the session. */
-	| { type: 'end' };
+	| { type: 'end' }
+	/** Is the connection still there? The server answers `pong` itself (SPEC-PHONE-SESSIONS A3). */
+	| { type: 'ping' };
 
 /** Server to browser. */
 export type ServerControl =
@@ -24,6 +26,7 @@ export type ServerControl =
 	| { type: 'attached'; resumed: boolean }
 	/** The agent's end of the session is open (input now reaches the shell). */
 	| { type: 'ready' }
+	| { type: 'pong' }
 	| { type: 'ended'; reason: SessionEndReason; message: string };
 
 export const SESSION_END_REASONS = [
@@ -64,7 +67,7 @@ export function endReasonLabel(reason: SessionEndReason): string {
 		case 'idle':
 			return 'No input for 60 minutes';
 		case 'no-browser':
-			return 'No browser for 60 seconds';
+			return 'No browser connected in time';
 		case 'agent-lost':
 			return 'The connection to the machine was lost';
 		case 'agent-timeout':

@@ -11,11 +11,11 @@ export interface ModuleImport {
 
 function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
 	const clause = node.importClause;
-	if (!clause) return false; // `import 'x'` runs the module.
+	if (clause === undefined) return false; // `import 'x'` runs the module.
 	if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return true;
-	if (clause.name) return false;
+	if (clause.name !== undefined) return false;
 	const bindings = clause.namedBindings;
-	if (!bindings || ts.isNamespaceImport(bindings)) return false;
+	if (bindings === undefined || ts.isNamespaceImport(bindings)) return false;
 	return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly);
 }
 
@@ -23,7 +23,7 @@ function isTypeOnlyExport(node: ts.ExportDeclaration): boolean {
 	if (node.isTypeOnly) return true;
 	const clause = node.exportClause;
 	return (
-		!!clause &&
+		clause !== undefined &&
 		ts.isNamedExports(clause) &&
 		clause.elements.length > 0 &&
 		clause.elements.every((element) => element.isTypeOnly)
@@ -49,7 +49,7 @@ export function findImports(fileName: string, text: string): ModuleImport[] {
 			});
 		} else if (
 			ts.isExportDeclaration(node) &&
-			node.moduleSpecifier &&
+			node.moduleSpecifier !== undefined &&
 			ts.isStringLiteral(node.moduleSpecifier)
 		) {
 			imports.push({
@@ -59,7 +59,7 @@ export function findImports(fileName: string, text: string): ModuleImport[] {
 			});
 		} else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
 			const argument = node.arguments[0];
-			if (argument && ts.isStringLiteralLike(argument)) {
+			if (argument !== undefined && ts.isStringLiteralLike(argument)) {
 				imports.push({
 					specifier: argument.text,
 					typeOnly: false,

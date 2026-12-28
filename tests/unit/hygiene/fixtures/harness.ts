@@ -83,7 +83,7 @@ export async function inWorkspace(
 	try {
 		if (options.git) {
 			await git(root, 'init', '--quiet');
-			if (options.committed) {
+			if (options.committed !== undefined) {
 				await writeFiles(root, options.committed);
 				await git(root, 'add', '--all');
 				await git(root, 'commit', '--quiet', '--no-verify', '-m', 'fixture');

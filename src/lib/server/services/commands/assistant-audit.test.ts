@@ -34,8 +34,9 @@ describe('audit (SPEC-MCP M29, section 12)', () => {
 		const runId = asked.kind === 'ok' ? asked.output.runId : '';
 		await approveRun(consoleAs('pat'), runId, asAsked('systemctl status restic', 60_000, 1));
 		const [ticket] = tickets;
-		if (ticket !== undefined)
+		if (ticket !== undefined) {
 			agentAnswers(relay, ticket, { stdout: 'ok', stderr: '', exitCode: 0 });
+		}
 
 		const entries = withActorNames(database, listAudit(database, 10)).reverse();
 		const byKind = (kind: string) => entries.find((entry) => entry.kind === kind);

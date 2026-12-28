@@ -7,11 +7,12 @@ import { findChallenge, type SignInStep } from './sign-in-challenges.ts';
 import { finishSignIn } from './sign-in-steps.ts';
 import {
 	confirmTotpSetUp,
-	pausedRefusal,
+	beginAttempt,
 	recordRecoveryCodeUse,
-	recordWrongAnswer,
+	recordRefusedAttempt,
 	startTotpSetUp,
-	verifySecondFactor
+	verifySecondFactor,
+	type AttemptContext
 } from './two-factor.ts';
 
 /**
@@ -24,19 +25,22 @@ const WRONG_CODE = 'That code is not right. Try the newest code from your app, o
 
 type Timed = { kind: 'timed-out' };
 
-/** The person behind a live challenge for this step; a disabled person has no challenge. */
+/**
+ * The person behind a live challenge for this step, and whether they asked to be kept signed in;
+ * a disabled person has no challenge.
+ */
 function challengedUser(
 	database: AppDatabase,
 	token: string,
 	step: SignInStep,
 	now: number
-): UserRow | undefined {
+): { user: UserRow; remember: boolean } | undefined {
 	const found = findChallenge(database, token, step, now);
 	if (found.kind === 'none') {
 		return undefined;
 	}
 	const user = findUserById(database, found.userId);
-	return user?.disabledAt !== null ? undefined : user;
+	return user?.disabledAt !== null ? undefined : { user, remember: found.remember };
 }
 
 /** The code step (TF5, TF6, TF10): an authenticator code or a recovery code. */
@@ -48,13 +52,19 @@ export function answerCodeStep(
 	client: SignInClient,
 	now: number
 ): { kind: 'signed-in'; session: StartedSession } | Timed | { kind: 'refused'; message: string } {
-	const user = challengedUser(database, token, 'code', now);
-	if (user === undefined) {
+	const challenged = challengedUser(database, token, 'code', now);
+	if (challenged === undefined) {
 		return { kind: 'timed-out' };
 	}
-	const paused = pausedRefusal(database, user, client.ip, 'authenticator code', now);
-	if (paused !== undefined) {
-		return { kind: 'refused', message: paused.message };
+	const { user, remember } = challenged;
+	const trying: AttemptContext = {
+		ip: client.ip,
+		counter: 'sign-in',
+		method: 'authenticator code'
+	};
+	const attempted = beginAttempt(database, user, trying, now);
+	if (attempted.kind === 'refused') {
+		return { kind: 'refused', message: attempted.message };
 	}
 	return database.transaction((transaction) => {
 		const answer = verifySecondFactor(
@@ -67,40 +77,49 @@ export function answerCodeStep(
 		);
 		switch (answer.kind) {
 			case 'wrong':
-				recordWrongAnswer(
-					transaction,
-					user,
-					client.ip,
-					{ method: 'authenticator code', reason: 'wrong-code' },
-					now
-				);
+				recordRefusedAttempt(transaction, user, trying, 'wrong-code', now);
 				return { kind: 'refused', message: WRONG_CODE };
 			case 'recovery':
 				recordRecoveryCodeUse(transaction, user, 'signing in', answer.remaining, now);
 				return {
 					kind: 'signed-in',
-					session: finishSignIn(transaction, user, 'password and recovery code', client, now)
+					session: finishSignIn(
+						transaction,
+						user,
+						'password and recovery code',
+						remember,
+						client,
+						now
+					)
 				};
 			case 'code':
 				return {
 					kind: 'signed-in',
-					session: finishSignIn(transaction, user, 'password and authenticator code', client, now)
+					session: finishSignIn(
+						transaction,
+						user,
+						'password and authenticator code',
+						remember,
+						client,
+						now
+					)
 				};
 		}
 	});
 }
 
-/** What the set-up step shows (TF8, TF9): the pending key, the same one on every reload. */
+/** What the set-up step shows (TF8, TF9): a new key each time it is opened. */
 export function setUpStepKey(
 	database: AppDatabase,
 	secretsKey: Buffer,
 	token: string,
 	now: number
 ): { kind: 'key'; key: TwoFactorKey; email: string } | Timed {
-	const user = challengedUser(database, token, 'set-up', now);
-	if (user === undefined) {
+	const challenged = challengedUser(database, token, 'set-up', now);
+	if (challenged === undefined) {
 		return { kind: 'timed-out' };
 	}
+	const { user } = challenged;
 	const started = startTotpSetUp(database, secretsKey, user, now);
 	// Refused only once it is on; the challenge was for set-up, so it has been used up.
 	return started.kind === 'started'
@@ -121,10 +140,11 @@ export async function answerSetUpStep(
 	| Timed
 	| { kind: 'refused'; message: string }
 > {
-	const user = challengedUser(database, token, 'set-up', now);
-	if (user === undefined) {
+	const challenged = challengedUser(database, token, 'set-up', now);
+	if (challenged === undefined) {
 		return { kind: 'timed-out' };
 	}
+	const { user, remember } = challenged;
 	const result = await confirmTotpSetUp(
 		database,
 		secretsKey,
@@ -137,7 +157,7 @@ export async function answerSetUpStep(
 		return { kind: 'refused', message: result.message };
 	}
 	const session = database.transaction((transaction) =>
-		finishSignIn(transaction, user, 'password, then set up two-factor', client, now)
+		finishSignIn(transaction, user, 'password, then set up two-factor', remember, client, now)
 	);
 	return { kind: 'signed-in', session, recoveryCodes: result.recoveryCodes, email: user.email };
 }

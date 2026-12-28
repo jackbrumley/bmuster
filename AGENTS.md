@@ -170,6 +170,7 @@ docs/                   concept, plans, specs
 - `npm run verify` runs lint, type check, format check, hygiene, dead code and duplication in parallel, then the tests and the build, and prints one pass/fail table. The pre-push hook runs `verify --fast --skip-if-verified`.
 - Run checks as separate commands; never chain them so one failure hides another.
 - **Version:** bump `package.json` (semver) for every user-visible change and add a line to `src/lib/domain/releases/changelog.ts` in plain words. Fill the entry's `testing` with the steps to try on real machines (`{ kind: 'steps', steps: [...] }`), or `{ kind: 'none' }`; they become the release notes' "What to test on real machines" section (SPEC-RELEASE-NOTES).
+- **One release, everything in it.** A release takes GitHub about 30 minutes, so never plan two close together. Before tagging, list for the developer anything approved, half-built or put off to "the next version", and ask whether it goes in; build what does, then release once. Don't split work into versions to ship one after the other. A second release soon after is only for a fault that can't wait, and only when the developer agrees.
 - **Commits:** imperative subject, body with the why. Never add AI co-author trailers or "generated with" footers. Jack Brumley is the only author of record.
 - **Never push without the developer's go-ahead.** Never discard someone else's changes with `checkout`, `restore`, `reset`, `stash` or `clean`.
 
@@ -237,7 +238,7 @@ The design is in `docs/access-and-sign-in.md`.
 - **Identity:** an Ed25519 key pair made on first run; the private key never leaves the machine. Short-lived tokens from signed assertions.
 - **Updates** are signed with a key kept off the server; the agent refuses anything else. The launcher never replaces itself during an update.
 - **Least surprise on the machine:** no telemetry, nothing sent except to its own server, consent prompts honoured.
-- Gate: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, run by `npm run verify`.
+- Gate: `cargo fmt --check`, `cargo clippy -- -D warnings -D clippy::unwrap_used`, the same over `--all-targets` without the unwrap rule, `cargo test`, all `--locked` and run by `npm run verify`.
 
 ---
 
@@ -285,6 +286,11 @@ The design is in `docs/access-and-sign-in.md`.
 - `css-placement` (violation, §4): Global CSS lives in two files; stray
   stylesheets leak styles across components. **Fix:** Move the styles into the
   component’s scoped `<style>` block (global rules go in src/app.css).
+- `destructive-migration-forbidden` (violation, §3): Migrations run by
+  themselves when a server starts, so one that drops, deletes or renames loses
+  the data of every installation. **Fix:** Add new tables or columns and
+  backfill them with UPDATE or INSERT; dropping or renaming is a developer
+  decision.
 - `destructive-request-confirmation` (violation, §12): A delete, remove or
   revoke sent without a confirmation dialog is one stray tap from losing data or
   access. **Fix:** Confirm with `confirmAction()`, or list a caller-confirmed
@@ -302,6 +308,9 @@ The design is in `docs/access-and-sign-in.md`.
 - `env-var-registered` (violation, §9): .env.example is the list of settings an
   installer fills in, so it must match what env.ts reads. **Fix:** Add the
   variable (with a comment) to .env.example, or remove the entry nothing reads.
+- `exact-dependency-version-required` (violation, §7): A version range lets two
+  installs of the same commit run different code. **Fix:** Write the exact
+  version in package.json, without `^`, `~`, a tag or a URL.
 - `file-size` (violation, §7): Files over 1000 lines are too big to read and
   review as one unit. **Fix:** Split the file along functional boundaries
   (sub-components, helpers, services); never squash lines.
@@ -312,6 +321,10 @@ The design is in `docs/access-and-sign-in.md`.
   bottom of the screen sits under the status bar, notch or home bar on phones.
   **Fix:** Offset it by the inset: `top: calc(<gap> + var(--safe-top))`,
   `bottom: calc(<gap> + var(--safe-bottom))`.
+- `foundation-imports-feature-forbidden` (violation, §6): Every area builds on
+  settings and audit, so one of them importing a feature area ties the whole
+  server into a knot. **Fix:** Take what it needs as a parameter, or move the
+  code into the feature area.
 - `git-naming-case` (violation, §2): A case-only rename git did not record
   passes on a case-insensitive disk but breaks Linux builds. **Fix:** Rename the
   tracked path to kebab-case with `git mv`.
@@ -325,6 +338,13 @@ The design is in `docs/access-and-sign-in.md`.
 - `hygiene-docs-current` (violation, §16): The hygiene rule index in AGENTS.md
   is generated from the rule registry and must match it. **Fix:** Run
   `npm run hygiene:docs`.
+- `icon-package-forbidden` (violation, §5): A second icon set looks different
+  beside Tabler and adds to every page load. **Fix:** Use an icon from
+  @tabler/icons-svelte-runes and remove the other package.
+- `import-cycle-forbidden` (violation, §6): Modules that import each other can
+  run before what they need has loaded, and none can be tested or moved alone.
+  **Fix:** Move the shared part into a module of its own, or pass it as a
+  parameter; `import type` does not count.
 - `important-forbidden` (violation, §4): `!important` overrides the cascade and
   hides specificity problems. **Fix:** Fix the selector or the structure
   instead.
@@ -379,6 +399,10 @@ The design is in `docs/access-and-sign-in.md`.
   field’s label, error slot and phone sizing. **Fix:** Use `<TextField>`
   (src/lib/ui/text-field.svelte), or for a specialised widget add
   `data-raw-input="<reason>"` from the list in raw-controls.ts.
+- `re-export-forbidden` (violation, §10): A re-export is a second path to the
+  same thing, and hides where it is declared. **Fix:** Import the name from the
+  module that declares it, and change every caller (only
+  src/lib/server/database/schema.ts gathers the tables for drizzle-kit).
 - `redirect-cookie-mutation-forbidden` (violation, §6): A `Response.redirect`
   has immutable headers, so setting a cookie on it throws at runtime. **Fix:**
   Set cookies with `event.cookies` and redirect with `redirect()` from
@@ -401,6 +425,10 @@ The design is in `docs/access-and-sign-in.md`.
   src/routes/s/[token]/; `route.oauth(…)` only under src/routes/oauth/ and
   src/routes/.well-known/, `page.oauth(…)` only under src/routes/oauth/;
   `route.mcp(…)` only under src/routes/mcp/.
+- `route-server-file-size` (violation, §6): A route server file of 200 lines or
+  more holds logic that belongs in a service, where scripts and tests can reach
+  it. **Fix:** Move the logic into src/lib/server/services/<area>/; the route
+  validates, calls the service and replies.
 - `server-imports-app-modules-forbidden` (violation, §6): src/lib/server/** runs
   outside Vite (scripts, tests), where `$app/*` and `$env/*` do not exist.
   **Fix:** Take what the module needs as a parameter from the route or hook.

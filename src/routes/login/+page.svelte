@@ -8,6 +8,7 @@
 	} from '@tabler/icons-svelte-runes';
 	import PublicPage from '#lib/shell/public-page.svelte';
 	import Button from '#lib/ui/button.svelte';
+	import Checkbox from '#lib/ui/checkbox.svelte';
 	import TextField from '#lib/ui/text-field.svelte';
 	import type { PageProps } from './$types';
 
@@ -16,17 +17,24 @@
 
 	let email = $state('');
 	let password = $state('');
+	/** Keep me signed in on this device: for a password and for "Continue with" (SPEC-PHONE-SESSIONS part B). */
+	let remember = $state(false);
 
 	/** "Continue with": off to the provider, then back to the page that was asked for. */
-	const returnQuery = $derived(new URLSearchParams({ returnTo: data.returnTo }).toString());
+	const returnQuery = $derived(
+		new URLSearchParams({
+			returnTo: data.returnTo,
+			...(remember ? { remember: '1' } : {})
+		}).toString()
+	);
 </script>
-
-<svelte:head>
-	<title>Sign in · BMuster</title>
-</svelte:head>
 
 <PublicPage width="compact">
 	<h1>Sign in</h1>
+
+	<div class="remember">
+		<Checkbox label="Keep me signed in on this device" error={undefined} bind:checked={remember} />
+	</div>
 
 	{#if data.providers.length > 0}
 		<div class="providers">
@@ -64,6 +72,7 @@
 		{:else if data.timedOut}
 			<p class="problem" role="alert">Your sign-in timed out. Sign in again.</p>
 		{/if}
+		<input type="hidden" name="remember" value={remember ? '1' : ''} />
 		<TextField
 			label="Email"
 			name="email"
@@ -102,6 +111,10 @@
 		font-size: var(--text-xl);
 		font-weight: var(--weight-bold);
 		text-align: center;
+	}
+
+	.remember {
+		margin-bottom: var(--space-4);
 	}
 
 	.providers {

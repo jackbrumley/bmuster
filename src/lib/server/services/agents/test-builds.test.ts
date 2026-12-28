@@ -15,7 +15,7 @@ const NOW = Date.parse('2026-11-11T12:00:00.000Z');
 
 const folders: string[] = [];
 afterEach(() => {
-	for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+	for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true });
 });
 
 function folder(): string {

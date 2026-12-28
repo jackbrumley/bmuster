@@ -59,6 +59,8 @@ function dataFor(machine: Machine) {
 		runCommands: false,
 		assistant: { kind: 'none' as const },
 		approvals: { kind: 'hidden' as const },
+		securityAlerts: [],
+		unknownProxy: null,
 		signedIn: true as const,
 		now: NOW,
 		machine,
@@ -70,7 +72,9 @@ function dataFor(machine: Machine) {
 async function settle(): Promise<void> {
 	await tick();
 	for (let frame = 0; frame < 2; frame += 1) {
-		await new Promise((done) => requestAnimationFrame(done));
+		await new Promise((done) => {
+			requestAnimationFrame(done);
+		});
 	}
 }
 

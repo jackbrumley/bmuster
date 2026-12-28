@@ -19,6 +19,9 @@ export type ConfirmOptions = {
 type TypedCheck =
 	{ kind: 'none' } | { kind: 'text'; text: string } | { kind: 'count'; count: number };
 
+/** How the check on who is there is worded: beside the box, and after a wrong answer. */
+type RecheckWords = { note: string; error: string | undefined };
+
 /** How the dialog was answered; `recheck` is `none` unless it asked for something. */
 export type ConfirmAnswer = { kind: 'no' } | { kind: 'yes'; recheck: RecheckRequest };
 
@@ -29,13 +32,21 @@ type Pending =
 			options: ConfirmOptions;
 			typed: TypedCheck;
 			recheck: RecheckAsk;
+			words: RecheckWords;
+			/** `danger` for what may destroy something; `primary` when it only asks who is there. */
+			tone: 'danger' | 'primary';
 			answer: (answer: ConfirmAnswer) => void;
 	  };
 
 export const confirmation = $state<{ current: Pending }>({ current: { kind: 'none' } });
 
+/** Settles when the question now asked is answered. */
+let answered: Promise<unknown> = Promise.resolve();
+
+const PLAIN: RecheckWords = { note: '', error: undefined };
+
 export async function confirmAction(options: ConfirmOptions): Promise<boolean> {
-	return (await ask(options, { kind: 'none' }, 'none')).kind === 'yes';
+	return (await ask(options, { kind: 'none' }, 'none', PLAIN, 'danger')).kind === 'yes';
 }
 
 /**
@@ -45,7 +56,10 @@ export async function confirmAction(options: ConfirmOptions): Promise<boolean> {
 export async function confirmByTyping(
 	options: ConfirmOptions & { text: string }
 ): Promise<boolean> {
-	return (await ask(options, { kind: 'text', text: options.text }, 'none')).kind === 'yes';
+	return (
+		(await ask(options, { kind: 'text', text: options.text }, 'none', PLAIN, 'danger')).kind ===
+		'yes'
+	);
 }
 
 /**
@@ -59,28 +73,58 @@ export function confirmWithChecks(
 	return ask(
 		options,
 		options.typedCount === null ? { kind: 'none' } : { kind: 'count', count: options.typedCount },
-		options.recheck
+		options.recheck,
+		{ note: ' (you signed in more than 10 minutes ago)', error: undefined },
+		'danger'
+	);
+}
+
+/**
+ * Asks who is there, because the server wants to know before it goes on (SPEC-RECHECK A6): the
+ * API client calls this, so no page does it for itself. It waits for a question already on the
+ * screen, rather than answering it with no. `error` is why the last answer was not accepted.
+ */
+export async function askWhoIsThere(asked: {
+	ask: 'password' | 'code';
+	message: string;
+	error: string | undefined;
+}): Promise<ConfirmAnswer> {
+	while (confirmation.current.kind === 'asking') {
+		await answered;
+	}
+	return ask(
+		{ title: 'Is it still you?', message: asked.message, confirmLabel: 'Continue' },
+		{ kind: 'none' },
+		asked.ask,
+		{ note: '', error: asked.error },
+		'primary'
 	);
 }
 
 function ask(
 	options: ConfirmOptions,
 	typed: TypedCheck,
-	recheck: RecheckAsk
+	recheck: RecheckAsk,
+	words: RecheckWords,
+	tone: 'danger' | 'primary'
 ): Promise<ConfirmAnswer> {
 	if (confirmation.current.kind === 'asking') {
 		confirmation.current.answer({ kind: 'no' });
 	}
-	return new Promise((resolve) => {
+	const answer = new Promise<ConfirmAnswer>((resolve) => {
 		confirmation.current = {
 			kind: 'asking',
 			options,
 			typed,
 			recheck,
-			answer: (answer) => {
+			words,
+			tone,
+			answer: (given) => {
 				confirmation.current = { kind: 'none' };
-				resolve(answer);
+				resolve(given);
 			}
 		};
 	});
+	answered = answer;
+	return answer;
 }

@@ -97,7 +97,7 @@ function scriptBody(text: string, script: AST.Script): readonly [number, number]
 }
 
 function buildDocument(text: string, root: AST.Root): SvelteDocument {
-	const scripts = [root.instance, root.module].filter((s): s is AST.Script => !!s);
+	const scripts = [root.instance, root.module].filter((s): s is AST.Script => Boolean(s));
 	const bodies = scripts.map((s) => scriptBody(text, s));
 	const outsideScripts: (readonly [number, number])[] = [];
 	let from = 0;
@@ -108,7 +108,7 @@ function buildDocument(text: string, root: AST.Root): SvelteDocument {
 	outsideScripts.push([from, text.length]);
 
 	const nonMarkup: (readonly [number, number])[] = scripts.map((s) => [s.start, s.end]);
-	if (root.css) nonMarkup.push([root.css.start, root.css.end]);
+	if (root.css !== null) nonMarkup.push([root.css.start, root.css.end]);
 
 	const elements: AST.ElementLike[] = [];
 	const eachBlocks: AST.EachBlock[] = [];

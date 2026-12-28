@@ -109,6 +109,51 @@ export function permissionsFor(database: Queryable, user: ConsoleUser, machineId
 	}
 }
 
+/**
+ * Whether BMuster can ask the person at the screen yet (SPEC-DESKTOP 8, phase 5). Until it can,
+ * whatever acts on a machine under an `ask` rule is refused, never done without asking: desktops,
+ * terminals, files, commands and storage (SPEC-RECHECK part B). Share links' guests do not come
+ * here: by the owner's decision they connect with the machine notified (SPEC-SHARE-LINKS D1). The
+ * one place that changes when consent prompts arrive.
+ */
+function canAskAtScreen(): boolean {
+	return false;
+}
+
+/** Whether someone's grants let them do something: hold every permission it needs, unasked. */
+export type Use = 'missing' | 'asks-first' | 'allowed';
+
+/**
+ * The one answer for opening something and for the check while it runs, so the two cannot
+ * disagree. A permission another rule gives unattended does not ask (the union, see above).
+ */
+export function useOf(grants: readonly Grant[], needed: readonly Permission[]): Use {
+	const held = needed.map((permission) => grants.find((grant) => grant.permission === permission));
+	if (held.some((grant) => grant === undefined)) {
+		return 'missing';
+	}
+	return held.some((grant) => grant?.consent === 'ask') && !canAskAtScreen()
+		? 'asks-first'
+		: 'allowed';
+}
+
+/** What someone held back by a rule that asks first is told; `where` is the machine, or several. */
+export function asksFirstMessage(where: string): string {
+	return `Your access to ${where} asks the person at the screen first, and BMuster cannot ask yet. Ask an admin to make the rule unattended, or wait for consent prompts.`;
+}
+
+/** Those of `machineIds` where the person holds what is needed, but a rule asks first. */
+export function askingFirst(
+	database: Queryable,
+	user: ConsoleUser,
+	machineIds: readonly string[],
+	needed: readonly Permission[]
+): string[] {
+	return machineIds.filter(
+		(id) => useOf(permissionsFor(database, user, id), needed) === 'asks-first'
+	);
+}
+
 /** True when the person may see the machine at all (`view`). Others get 404, not 403 (A6). */
 export function canSeeMachine(database: Queryable, user: ConsoleUser, machineId: string): boolean {
 	return permissionsFor(database, user, machineId).some((grant) => grant.permission === 'view');

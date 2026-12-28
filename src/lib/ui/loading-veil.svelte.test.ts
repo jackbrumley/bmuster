@@ -67,7 +67,9 @@ describe('LoadingVeil (SPEC-LOADING L2)', () => {
 			children: covered
 		});
 		await screen.rerender({ active: false });
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 300);
+		});
 		await expect.element(screen.getByText('Reading the checks')).not.toBeInTheDocument();
 	});
 });

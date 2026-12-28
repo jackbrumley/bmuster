@@ -274,7 +274,7 @@ describe('Activity export (X5, X7)', () => {
 			NOW + 10
 		);
 		// Only the laptop's enrolment, rename and description, a day ago.
-		expect(column(result.header, result.rows, 'Target').toSorted()).toEqual([
+		expect(column(result.header, result.rows, 'Target').map(String).toSorted()).toEqual([
 			'Office laptop',
 			'Office laptop',
 			'Test machine'

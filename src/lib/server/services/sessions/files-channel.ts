@@ -6,8 +6,8 @@ import { sessionRelay, type Relay } from './relay.ts';
 import type { EndedSession, LocalEnd } from './session-record.ts';
 
 /**
- * The server's end of a files session (SPEC-FILES): one per person per
- * machine, opened by the first files request and ended after `idleMs` with
+ * The server's end of a files session (SPEC-FILES): one per owner (a person's
+ * browser session, or their AI assistants) per machine, opened by the first files request and ended after `idleMs` with
  * nothing running. Requests from any number of HTTP calls share it,
  * numbered so each reply finds its caller. Binary frames carry a 4-byte
  * request id, then the bytes.
@@ -55,21 +55,21 @@ export type FilesOp =
 /** A read the caller is streaming: acknowledge what was passed on, or give up. */
 export type ReadHandle<Code extends string = FileErrorCode> = {
 	done: Promise<AgentAnswer<Code>>;
-	ack(bytes: number): void;
-	cancel(): void;
+	ack: (bytes: number) => void;
+	cancel: () => void;
 };
 
 export type Channel<Op extends { op: string }, Code extends string> = {
 	readonly sessionId: string;
-	ask(request: Op, timeoutMs: number): Promise<AgentAnswer<Code>>;
+	ask: (request: Op, timeoutMs: number) => Promise<AgentAnswer<Code>>;
 	/** One upload chunk: its request (`op` included), then its data. */
-	chunk(request: Op, data: Uint8Array, timeoutMs: number): Promise<AgentAnswer<Code>>;
+	chunk: (request: Op, data: Uint8Array, timeoutMs: number) => Promise<AgentAnswer<Code>>;
 	/** Streams what `request` reads to `onBytes`; quiet for `timeoutMs` means failed. */
-	read(
+	read: (
 		request: Op,
 		onBytes: (data: Uint8Array) => void,
 		timeoutMs: number
-	): Promise<
+	) => Promise<
 		{ kind: 'reading'; handle: ReadHandle<Code> } | { kind: 'failed'; answer: AgentAnswer<Code> }
 	>;
 };
@@ -102,8 +102,10 @@ type Pending<Code extends string> = {
 };
 
 export type Channels<Op extends { op: string }, Code extends string> = {
-	/** The person's channel to the machine, asking for a session with `open` if there is none. */
-	get(userId: string, machineId: string, open: OpenSession): ChannelLookup<Channel<Op, Code>>;
+	/** Whether `get` would find one open, rather than ask for a session. */
+	has: (owner: string, machineId: string) => boolean;
+	/** The owner's channel to the machine, asking for a session with `open` if there is none. */
+	get: (owner: string, machineId: string, open: OpenSession) => ChannelLookup<Channel<Op, Code>>;
 };
 
 export type FilesChannels = Channels<FilesChannelOp, FileErrorCode>;
@@ -298,8 +300,9 @@ export function createChannels<Op extends { op: string }, Code extends string>(
 	}
 
 	return {
-		get(userId, machineId, open) {
-			const key = `${userId}/${machineId}`;
+		has: (owner, machineId) => channels.has(`${owner}/${machineId}`),
+		get(owner, machineId, open) {
+			const key = `${owner}/${machineId}`;
 			const existing = channels.get(key);
 			return existing === undefined ? create(key, open) : { kind: 'channel', channel: existing };
 		}

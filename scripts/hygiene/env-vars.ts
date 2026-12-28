@@ -31,10 +31,7 @@ const PLATFORM_READ_VARS: ReadonlySet<string> = new Set([
 	'PORT',
 	'HOST',
 	'SOCKET_PATH',
-	'ORIGIN',
 	'BODY_SIZE_LIMIT',
-	'ADDRESS_HEADER',
-	'XFF_DEPTH',
 	'PROTOCOL_HEADER',
 	'HOST_HEADER',
 	'PORT_HEADER',
@@ -77,7 +74,7 @@ function scanEnvAccess(relPath: string, text: string): EnvAccess {
 			READERS.has(node.expression.text)
 		) {
 			const argument = node.arguments[0];
-			if (argument && ts.isStringLiteralLike(argument) && KEY.test(argument.text)) {
+			if (argument !== undefined && ts.isStringLiteralLike(argument) && KEY.test(argument.text)) {
 				reads.push({ key: argument.text, line: lineOf(node) });
 			}
 		}

@@ -1,3 +1,4 @@
+import type { Permission } from '#lib/domain/access/access.ts';
 import { ASSISTANT_RUN_LIMITS } from '#lib/domain/commands/assistant-runs.ts';
 import { commandOsLabel, type CommandOsFamily } from '#lib/domain/commands/commands.ts';
 import {
@@ -9,7 +10,7 @@ import {
 } from '#lib/domain/commands/saved-commands.ts';
 import { SAVED_APPROVAL, type ListSavedCommandsOutput } from '#lib/schemas/mcp/tools.ts';
 import type { Queryable } from '../../database/connection.ts';
-import { machineIdsWith, permissionsFor } from '../access/access.ts';
+import { askingFirst, machineIdsWith, permissionsFor, useOf } from '../access/access.ts';
 import { activeMachineNames, machineAgentFacts } from '../machines/machine-views.ts';
 import { findGrant, viaDetail } from '../oauth/grants.ts';
 import { unattendedAllowed } from '../oauth/mcp-settings.ts';
@@ -120,8 +121,14 @@ function overallApproval(
 /** `list_saved_commands` (SC15): what this person's assistant may use, never the scripts. */
 export function listSavedForAssistant(context: AssistantContext): ListSavedCommandsOutput {
 	const { database, principal, now } = context;
-	const aiMachines = machineIdsWith(database, principal.user, 'ai-commands');
-	const runMachines = machineIdsWith(database, principal.user, 'run-commands');
+	// A machine whose rule asks first would be refused (SPEC-RECHECK part B), so it is not offered.
+	const usable = (permission: Permission): Set<string> => {
+		const held = machineIdsWith(database, principal.user, permission);
+		const asking = askingFirst(database, principal.user, [...held], [permission]);
+		return new Set([...held].filter((id) => !asking.includes(id)));
+	};
+	const aiMachines = usable('ai-commands');
+	const runMachines = usable('run-commands');
 	const left = unattendedLeft(database, principal.grantId, now);
 	const switchedOn = unattendedAllowed(database);
 	return {
@@ -183,10 +190,7 @@ function approvalReasons(
 	const { database, principal, now } = context;
 	const names = activeMachineNames(database);
 	const lacking = machineIds.filter(
-		(id) =>
-			!permissionsFor(database, principal.user, id).some(
-				(grant) => grant.permission === 'run-commands'
-			)
+		(id) => useOf(permissionsFor(database, principal.user, id), ['run-commands']) !== 'allowed'
 	);
 	return [
 		...(command.aiUnattended

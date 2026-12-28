@@ -4,9 +4,10 @@ import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { codeFor, turnOnTwoFactor } from '#tests/helpers/two-factor.ts';
 import { listAudit } from '../audit/audit.ts';
+import { signInWithPassword } from './password-sign-in.ts';
 import { reconfirmSignIn, signInCheck } from './recent-sign-in.ts';
 import { startSession } from './sessions.ts';
-import { EMAIL_LIMIT } from './sign-in-limits.ts';
+import { EMAIL_LIMIT, PAUSED } from './sign-in-limits.ts';
 
 const TEN_MINUTES = 10 * 60_000;
 const LATER = NOW + 20 * 60_000;
@@ -19,7 +20,7 @@ async function signedInWithTwoFactor() {
 		password: PASSWORD
 	});
 	const codes = await turnOnTwoFactor(database, user, NOW);
-	const { token } = startSession(database, user.id, CLIENT, NOW);
+	const { token } = startSession(database, user.id, false, CLIENT, NOW);
 	return { database, user, codes, token };
 }
 
@@ -103,7 +104,7 @@ describe('the recent sign-in check with two-factor on (SPEC-TWO-FACTOR TF13)', (
 			role: 'member',
 			password: PASSWORD
 		});
-		const { token } = startSession(database, user.id, CLIENT, NOW);
+		const { token } = startSession(database, user.id, false, CLIENT, NOW);
 		expect(signInCheck(database, token, user.id, TEN_MINUTES, LATER)).toEqual({ kind: 'password' });
 		const result = await reconfirmSignIn(
 			database,
@@ -112,5 +113,56 @@ describe('the recent sign-in check with two-factor on (SPEC-TWO-FACTOR TF13)', (
 			LATER
 		);
 		expect(result).toEqual({ kind: 'confirmed' });
+	});
+});
+
+describe('its own failure counter (SPEC-SECURITY-HARDENING A3)', () => {
+	async function signedInWithPassword() {
+		const database = testDatabase();
+		const user = await addTestUser(database, {
+			email: 'pat@example.com',
+			role: 'member',
+			password: PASSWORD
+		});
+		const { token } = startSession(database, user.id, false, CLIENT, NOW);
+		const prove = (password: string) =>
+			reconfirmSignIn(
+				database,
+				SECRETS_KEY,
+				{ token, userId: user.id, recheck: { kind: 'password', password }, ip: CLIENT.ip },
+				LATER
+			);
+		const signIn = (password: string) =>
+			signInWithPassword(database, { email: user.email, password, remember: false }, CLIENT, LATER);
+		return { prove, signIn };
+	}
+
+	it('SH3: failures at the sign-in page never pause someone already signed in', async () => {
+		const { prove, signIn } = await signedInWithPassword();
+		for (let attempt = 0; attempt < EMAIL_LIMIT.failures; attempt += 1) {
+			await signIn('a stranger guessing');
+		}
+		expect(await signIn(PASSWORD)).toEqual({ kind: 'refused', message: PAUSED });
+		expect(await prove(PASSWORD)).toEqual({ kind: 'confirmed' });
+		// Proving who you are does not lift the stranger's pause either.
+		expect(await signIn(PASSWORD)).toEqual({ kind: 'refused', message: PAUSED });
+	});
+
+	it('SH3: nor the other way round, and the re-check still pauses', async () => {
+		const { prove, signIn } = await signedInWithPassword();
+		for (let attempt = 0; attempt < EMAIL_LIMIT.failures; attempt += 1) {
+			expect(await prove('a wrong password')).toMatchObject({ status: 403 });
+		}
+		expect(await prove(PASSWORD)).toMatchObject({ kind: 'refused', status: 429 });
+		expect((await signIn(PASSWORD)).kind).toBe('signed-in');
+		expect(await prove(PASSWORD)).toMatchObject({ kind: 'refused', status: 429 });
+	});
+
+	it('SH2: twenty wrong answers sent together check no more than the limit', async () => {
+		const { prove } = await signedInWithPassword();
+		const results = await Promise.all(Array.from({ length: 20 }, () => prove('a wrong password')));
+		expect(
+			results.filter((result) => result.kind === 'refused' && result.status === 403)
+		).toHaveLength(EMAIL_LIMIT.failures);
 	});
 });

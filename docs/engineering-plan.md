@@ -100,7 +100,7 @@ Also port:
 - `.githooks/pre-push`: `npm run verify -- --fast --skip-if-verified`, installed by `prepare`.
 - A design-token generator (`design-tokens.ts` → `.css`) with a staleness test, once the token set settles.
 
-The Rust agent gets its own gate: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, run from `verify.ts`.
+The Rust agent gets its own gate: `cargo fmt --check`, `cargo clippy` (warnings are errors, tests included), `cargo test`, run from `verify.ts`.
 
 ## 5. Database: SQLite and Drizzle
 

@@ -137,7 +137,7 @@ describe('what AI can reach (SPEC-SAVED-COMMANDS SC24, SC25)', () => {
 });
 
 describe('the server switch (SPEC-SAVED-COMMANDS SC21)', () => {
-	it('SC21: Allow AI to run saved commands without approval, on by default, saved when changed', async () => {
+	it('SC21: Allow AI to run saved commands without approval shows the saved choice, saved when changed', async () => {
 		const sent = stubSends();
 		const screen = await renderPage({ kind: 'no-group' }, true);
 		const control = screen.getByRole('group', {

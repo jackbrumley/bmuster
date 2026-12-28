@@ -78,7 +78,6 @@ export function storeCheckInStorage(
 				}
 			}
 			recordCleanupResult(database, machineId, report.cleanup, now);
-			return;
 		}
 	}
 }

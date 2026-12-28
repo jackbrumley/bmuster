@@ -11,6 +11,13 @@ export type Box = { left: number; top: number; width: number; height: number };
 export type Size = { width: number; height: number };
 export type Point = { x: number; y: number };
 
+/**
+ * The view the input maps through: the unzoomed picture box on the page, the
+ * picture's size and the display's, and `centre`, the point of the page where
+ * the fixed cursor sits (the middle of what an open sheet leaves showing).
+ */
+export type Geometry = { box: Box; picture: Size; display: Size; centre: Point };
+
 /** Where the picture sits inside `box` when shown whole and centred (object-fit: contain). */
 export function contentBox(box: Box, picture: Size): Box {
 	if (picture.width <= 0 || picture.height <= 0 || box.width <= 0 || box.height <= 0) {

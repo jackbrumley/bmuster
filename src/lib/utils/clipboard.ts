@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Copy text to the clipboard. When the browser refuses (no secure context, a
  * policy, or no recent click or key press), the result carries the browser's
@@ -38,9 +40,9 @@ export async function readText(): Promise<PasteResult> {
  * A permission name TypeScript's list lacks (`clipboard-read`: Chromium knows it; Firefox and
  * Safari throw on it, which reads as not granted).
  */
-function permissionName(name: string): PermissionName {
-	return name as PermissionName;
-}
+const CLIPBOARD_READ = z
+	.custom<PermissionName>((name) => name === 'clipboard-read')
+	.parse('clipboard-read');
 
 /**
  * True when the browser already lets this page read the clipboard without asking (Chromium,
@@ -51,7 +53,7 @@ export async function readGranted(): Promise<boolean> {
 		return false;
 	}
 	try {
-		const status = await navigator.permissions.query({ name: permissionName('clipboard-read') });
+		const status = await navigator.permissions.query({ name: CLIPBOARD_READ });
 		return status.state === 'granted';
 	} catch {
 		return false;

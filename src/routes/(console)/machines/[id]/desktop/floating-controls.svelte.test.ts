@@ -8,8 +8,10 @@ import { DesktopClipboard } from './clipboard.svelte.ts';
 import FloatingControls from './floating-controls.svelte';
 import { DEFAULT_POSITION, type FloatingPosition } from './floating-position.ts';
 import { availableActions } from './session-actions.ts';
+import { NO_COVER, type SheetCover } from './sheet-layout.ts';
 
-// SPEC-DESKTOP-FLOATING F2, F3, F4, F6, FA1, FA4, FA5, FA6, FA7, FA8, FA9, FB10. Remembering the
+// SPEC-DESKTOP-FLOATING F2, F3, F4, F6, FA1, FA4, FA5, FA6, FA7, FA8, FA9, FB10;
+// SPEC-PHONE-SESSIONS PS10, PS11, PS12. Remembering the
 // button's place is the floating chrome's (FB7, floating-chrome.svelte.test.ts).
 
 const TWO_SCREENS = [
@@ -36,6 +38,7 @@ async function setup(
 	position: FloatingPosition = DEFAULT_POSITION
 ) {
 	const onmoved = vi.fn();
+	const covers: SheetCover[] = [];
 	const sent: InputMessage[] = [];
 	const backToScreen = vi.fn();
 	const onexit = vi.fn();
@@ -48,6 +51,9 @@ async function setup(
 		fab: undefined,
 		position,
 		onmoved,
+		oncover: (cover: SheetCover) => {
+			covers.push(cover);
+		},
 		expand: undefined,
 		zoom: { scale: () => 1, step: () => undefined, reset: () => undefined },
 		actions: availableActions({
@@ -92,9 +98,10 @@ async function setup(
 	// The full-screen element the controls float over.
 	screen.container.style.cssText =
 		'position: fixed; inset: 0; width: 100vw; height: 100vh; background: black;';
-	const button = screen.getByRole('button', { name: 'Session controls' });
+	// Session controls, or Close session controls while the sheet is open.
+	const button = screen.getByRole('button', { name: /session controls$/i });
 	await expect.element(button).toBeVisible();
-	return { screen, sent, toAgent, backToScreen, onexit, ondisconnect, button, onmoved };
+	return { screen, sent, toAgent, backToScreen, onexit, ondisconnect, button, onmoved, covers };
 }
 
 function pointer(target: Element, type: string, x: number, y: number): void {
@@ -120,7 +127,7 @@ function dragTo(fab: Element, x: number, y: number): void {
 }
 
 describe('the floating controls', () => {
-	it('F4, FA8: a tap opens the sheet; a second tap, a tap outside or Escape closes it', async () => {
+	it('F4, FA8, PS10, PS11: a tap opens the sheet; a second tap or Escape closes it, a tap outside does not', async () => {
 		const { screen, button } = await setup('control');
 		const sheet = screen.getByRole('group', { name: 'Session options' });
 		await expect.element(sheet).not.toBeInTheDocument();
@@ -132,12 +139,12 @@ describe('the floating controls', () => {
 
 		await button.click();
 		await expect.element(sheet).toBeVisible();
-		await screen
-			.getByRole('button', { name: 'Close the controls' })
-			.click({ position: { x: 5, y: 5 } });
-		await expect.element(sheet).not.toBeInTheDocument();
+		// Nothing lies over the screen beside the sheet: the tap goes to what is behind, and the sheet stays.
+		const behind = document.elementFromPoint(100, 100);
+		expect(behind).toBe(screen.container);
+		await userEvent.click(screen.container, { position: { x: 100, y: 100 } });
+		await expect.element(sheet).toBeVisible();
 
-		await button.click();
 		await sheet.getByRole('tab', { name: 'Session' }).click();
 		await userEvent.keyboard('{Escape}');
 		await expect.element(sheet).not.toBeInTheDocument();
@@ -229,16 +236,16 @@ describe('the floating controls', () => {
 		expect(at.height).toBe(48);
 	});
 
-	it('FA4: a bottom sheet on an upright phone, a full-height side panel on its side', async () => {
+	it('FA4, PS12: a bottom sheet on an upright phone, a full-height side panel on its side', async () => {
 		const portrait = await setup('control');
 		await portrait.button.click();
 		const tall = portrait.screen.getByRole('group', { name: 'Session options' });
 		await expect.element(tall).toBeVisible();
 		const bottom = tall.element().getBoundingClientRect();
-		expect(bottom.left).toBeCloseTo(EDGE, 0);
-		expect(bottom.right).toBeCloseTo(375 - EDGE, 0);
-		expect(bottom.bottom).toBeCloseTo(667 - EDGE, 0);
-		expect(bottom.height).toBeLessThanOrEqual((667 - 2 * EDGE) * 0.7 + 1);
+		expect(bottom.left).toBe(0);
+		expect(bottom.right).toBe(375);
+		expect(bottom.bottom).toBe(667);
+		expect(bottom.height).toBeLessThanOrEqual(667 * 0.45 + 1);
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
 		await portrait.screen.unmount();
 
@@ -252,16 +259,119 @@ describe('the floating controls', () => {
 			const wide = landscape.screen.getByRole('group', { name: 'Session options' });
 			await expect.element(wide).toBeVisible();
 			const panel = wide.element().getBoundingClientRect();
-			expect(panel.top).toBeCloseTo(EDGE, 0);
-			expect(panel.bottom).toBeCloseTo(375 - EDGE, 0);
-			expect(panel.width).toBeLessThanOrEqual(Math.min(380, (667 - 2 * EDGE) / 2) + 1);
+			expect(panel.top).toBe(0);
+			expect(panel.bottom).toBe(375);
+			expect(panel.width).toBeLessThanOrEqual(667 / 2 + 1);
 			if (side === 'right') {
-				expect(panel.right).toBeCloseTo(667 - EDGE, 0);
+				expect(panel.right).toBe(667);
 			} else {
-				expect(panel.left).toBeCloseTo(EDGE, 0);
+				expect(panel.left).toBe(0);
 			}
 			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(667);
 			await landscape.screen.unmount();
+		}
+	});
+
+	const PHONES = [
+		[360, 780],
+		[780, 360]
+	] as const;
+	const PLACES = [
+		{ edge: 'right', at: 0.5 },
+		{ edge: 'right', at: 1 },
+		{ edge: 'left', at: 0.8 },
+		{ edge: 'bottom', at: 0.5 },
+		{ edge: 'bottom', at: 0 },
+		{ edge: 'top', at: 0.9 }
+	] as const;
+
+	// One test each, so a busy machine does not run twelve layouts out of one time limit.
+	it.each(
+		PHONES.flatMap(([width, height]) => PLACES.map((place) => ({ width, height, ...place })))
+	)(
+		'PS11: at $width by $height, $edge $at, the button shows an X while the sheet is open, always clear of it, and goes back to its place',
+		async ({ width, height, ...position }) => {
+			await page.viewport(width, height);
+			const { screen, button, onmoved } = await setup('control', [], undefined, position);
+			const fab = button.element();
+			const rest = fab.getBoundingClientRect();
+			expect(fab.querySelector('.tabler-icon-x')).toBeNull();
+			await button.click();
+			const sheet = screen.getByRole('group', { name: 'Session options' });
+			await expect.element(sheet).toBeVisible();
+			await expect.element(button).toHaveAccessibleName('Close session controls');
+			expect(fab.querySelector('.tabler-icon-x')).not.toBeNull();
+			const clear = () => {
+				const at = fab.getBoundingClientRect();
+				const box = sheet.element().getBoundingClientRect();
+				const inside = at.left >= 0 && at.top >= 0 && at.right <= width && at.bottom <= height;
+				const apart =
+					at.right <= box.left ||
+					at.left >= box.right ||
+					at.bottom <= box.top ||
+					at.top >= box.bottom;
+				return inside && apart;
+			};
+			await expect.poll(clear).toBe(true);
+			// The folded typing form is at the top: clear of that too.
+			await sheet.getByRole('button', { name: 'Show the keyboard' }).click();
+			await expect.poll(clear).toBe(true);
+			await button.click();
+			await expect.element(sheet).not.toBeInTheDocument();
+			await expect.element(button).toHaveAccessibleName('Session controls');
+			expect(fab.getBoundingClientRect()).toEqual(rest);
+			expect(onmoved).not.toHaveBeenCalled();
+		}
+	);
+
+	it('PS12: the sheet has square corners at the screen edge and pads its content by the safe areas', async () => {
+		const root = document.documentElement;
+		const insets = { top: 30, right: 21, bottom: 24, left: 17 };
+		for (const [side, size] of Object.entries(insets)) {
+			root.style.setProperty(`--safe-${side}`, `${size}px`);
+		}
+		try {
+			const { screen, button, covers } = await setup('control');
+			await button.click();
+			const sheet = screen.getByRole('group', { name: 'Session options' });
+			await expect.element(sheet).toBeVisible();
+			const at = sheet.element().getBoundingClientRect();
+			expect([at.left, at.right, at.bottom]).toEqual([0, 375, 667]);
+			expect(at.height).toBeLessThanOrEqual(667 * 0.45 + 1);
+			const look = getComputedStyle(sheet.element().querySelector('.panel') ?? root);
+			expect([look.borderBottomLeftRadius, look.borderBottomRightRadius]).toEqual(['0px', '0px']);
+			expect(look.borderTopLeftRadius).not.toBe('0px');
+			const tabs = sheet.getByRole('tablist').element().getBoundingClientRect();
+			expect(tabs.left).toBeGreaterThanOrEqual(insets.left);
+			expect(tabs.right).toBeLessThanOrEqual(375 - insets.right);
+			const content = sheet.getByRole('tabpanel').element().getBoundingClientRect();
+			expect(content.bottom).toBeLessThanOrEqual(667 - insets.bottom);
+			expect(covers.at(-1)).toEqual({ kind: 'sheet', edge: 'bottom', size: at.height });
+			await sheet.getByRole('button', { name: 'Show the keyboard' }).click();
+			await expect.poll(() => sheet.element().getBoundingClientRect().top).toBe(0);
+			expect(
+				sheet.getByRole('toolbar', { name: 'Keys' }).element().getBoundingClientRect().top
+			).toBeGreaterThanOrEqual(insets.top);
+			await expect.poll(() => covers.at(-1)).toMatchObject({ kind: 'sheet', edge: 'top' });
+			await button.click();
+			expect(covers.at(-1)).toEqual(NO_COVER);
+			await screen.unmount();
+
+			await page.viewport(667, 375);
+			const wide = await setup('control');
+			await wide.button.click();
+			const side = wide.screen.getByRole('group', { name: 'Session options' });
+			await expect.element(side).toBeVisible();
+			const box = side.element().getBoundingClientRect();
+			expect([box.top, box.right, box.bottom]).toEqual([0, 667, 375]);
+			const inner = side.getByRole('tablist').element().getBoundingClientRect();
+			expect(inner.top).toBeGreaterThanOrEqual(insets.top);
+			expect(inner.right).toBeLessThanOrEqual(667 - insets.right);
+			expect(wide.covers.at(-1)).toEqual({ kind: 'sheet', edge: 'right', size: box.width });
+		} finally {
+			for (const side of Object.keys(insets)) {
+				root.style.removeProperty(`--safe-${side}`);
+			}
 		}
 	});
 
@@ -399,7 +509,7 @@ describe('the floating controls', () => {
 		await expect.element(sheet.getByRole('tablist')).not.toBeInTheDocument();
 		await expect.element(sheet.getByRole('button', { name: /^Alt\+Tab/ })).not.toBeInTheDocument();
 		await expect.element(sheet.getByRole('button', { name: 'Hide the keyboard' })).toBeVisible();
-		expect(sheet.element().getBoundingClientRect().top).toBeCloseTo(EDGE, 0);
+		expect(sheet.element().getBoundingClientRect().top).toBe(0);
 
 		await userEvent.keyboard('hi');
 		expect(sent.filter((message) => message.type === 'text')).not.toEqual([]);

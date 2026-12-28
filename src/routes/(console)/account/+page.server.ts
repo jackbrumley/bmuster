@@ -4,6 +4,7 @@ import { database } from '#lib/server/database/app-database.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { listGrants } from '#lib/server/services/oauth/grants.ts';
 import { connectEligibility, mcpEnabled } from '#lib/server/services/oauth/mcp-settings.ts';
+import { linkableProviders } from '#lib/server/services/auth/identity-providers.ts';
 import { otherSessionCount, SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import { twoFactorStatus } from '#lib/server/services/auth/two-factor.ts';
 import { findUserById, providerNamesOf } from '#lib/server/services/users/users.ts';
@@ -11,7 +12,7 @@ import type { PageServerLoad } from './$types';
 
 /**
  * Account (SPEC-MCP 8.5, M10): every signed-in person's own page: who they are, how they sign
- * in, their two-factor sign-in (SPEC-TWO-FACTOR 2.6), where else they are signed in
+ * in, the providers they may link (SPEC-PHONE-SESSIONS part G), their two-factor sign-in (SPEC-TWO-FACTOR 2.6), where else they are signed in
  * (SPEC-SIGN-IN S21), and the AI assistants connected as them, with how to connect one.
  */
 export const load: PageServerLoad = page.user(({ url, cookies }, { user }) => {
@@ -41,6 +42,7 @@ export const load: PageServerLoad = page.user(({ url, cookies }, { user }) => {
 		grants: listGrants(database, { kind: 'user', userId: user.id }, now),
 		origin: url.origin,
 		twoFactor,
-		otherSessions: otherSessionCount(database, user.id, sessionToken, now)
+		otherSessions: otherSessionCount(database, user.id, sessionToken, now),
+		linkable: linkableProviders(database, user.id)
 	};
 });

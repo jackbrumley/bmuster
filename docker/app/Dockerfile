@@ -49,16 +49,10 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/bmuster.db \
     RELEASES_PATH=/opt/bmuster/releases
 
-# Behind a reverse proxy (adapter-node's settings; see docs/hosting.md).
-# The client address is read from X-Forwarded-For, counting proxies from the
-# right. Each trusted proxy appends the address it was reached from, so with
-# Nginx Proxy Manager in front of Coolify's Traefik the client is the second
-# entry from the right: XFF_DEPTH=2. One proxy only: set XFF_DEPTH=1. The
-# depth must match the real chain, or a client can choose its own address
-# (too high) or every client looks like the proxy (too low).
-ENV ADDRESS_HEADER=X-Forwarded-For \
-    XFF_DEPTH=2 \
-    PROTOCOL_HEADER=x-forwarded-proto \
+# Behind a reverse proxy (adapter-node's settings; see docs/hosting.md): the
+# scheme and host name people use, which the proxy passes on. Whose address a
+# request comes from is not set here: an admin trusts the proxies in Settings.
+ENV PROTOCOL_HEADER=x-forwarded-proto \
     HOST_HEADER=x-forwarded-host
 # The two headers give the request's origin (https://<the public name>),
 # which the cross-site checks compare with the browser's. adapter-node 6
@@ -72,7 +66,7 @@ ENV BODY_SIZE_LIMIT=16M
 
 ENV BMUSTER_DEPLOYMENT=docker
 
-# Account recovery (docs/hosting.md section 7, SPEC-SERVER-INSTALL I15):
+# Account recovery (docs/hosting.md section 8, SPEC-SERVER-INSTALL I15):
 # `docker exec <container> bmuster-server reset-password | reset-two-factor
 # --email <email>`, the installed server's commands, run as the image user
 # with the container's settings. Root is refused so no file beside the

@@ -29,9 +29,9 @@ export function parseInline(line: string): Inline[] {
 		const [whole, bold, code, linkText, linkHref, bare] = match;
 		if (bold !== undefined) runs.push({ kind: 'bold', text: bold });
 		else if (code !== undefined) runs.push({ kind: 'code', text: code });
-		else if (linkText !== undefined && linkHref !== undefined)
+		else if (linkText !== undefined && linkHref !== undefined) {
 			runs.push({ kind: 'link', text: linkText, href: linkHref });
-		else if (bare !== undefined) runs.push({ kind: 'link', text: bare, href: bare });
+		} else if (bare !== undefined) runs.push({ kind: 'link', text: bare, href: bare });
 		at = start + whole.length;
 	}
 	if (at < line.length) runs.push({ kind: 'text', text: line.slice(at) });

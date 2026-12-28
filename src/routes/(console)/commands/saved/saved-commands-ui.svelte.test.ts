@@ -35,6 +35,8 @@ const CONSOLE = {
 	runCommands: true,
 	assistant: { kind: 'none' as const },
 	approvals: { kind: 'hidden' as const },
+	securityAlerts: [],
+	unknownProxy: null,
 	signedIn: true
 };
 

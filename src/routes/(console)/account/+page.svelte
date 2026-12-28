@@ -4,12 +4,13 @@
 	import PageHeader from '#lib/ui/page-header.svelte';
 	import Panel from '#lib/ui/panel.svelte';
 	import ConnectedAssistants from '../connected-assistants.svelte';
+	import LinkProviders from './link-providers.svelte';
 	import OtherSessionsPanel from './other-sessions-panel.svelte';
 	import TwoFactorPanel from './two-factor-panel.svelte';
 	import type { PageProps } from './$types';
 
 	/**
-	 * Account (SPEC-MCP 8.5, M10): the person's details, two-factor sign-in, where else they are
+	 * Account (SPEC-MCP 8.5, M10): the person's details, providers to link, two-factor sign-in, where else they are
 	 * signed in (SPEC-SIGN-IN S21) and connected AI assistants.
 	 */
 	let { data }: PageProps = $props();
@@ -33,6 +34,10 @@
 		<dd>{data.signIn.length === 0 ? 'Nothing yet' : data.signIn.join(', ')}</dd>
 	</dl>
 </Panel>
+
+{#if data.linkable.length > 0}
+	<LinkProviders providers={data.linkable} />
+{/if}
 
 <TwoFactorPanel
 	status={data.twoFactor}

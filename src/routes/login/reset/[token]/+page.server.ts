@@ -4,6 +4,9 @@ import { database } from '#lib/server/database/app-database.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { findUsableLink } from '#lib/server/services/auth/password-links.ts';
 import { resetPassword } from '#lib/server/services/auth/password-reset.ts';
+import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
+import { reviewAllSessions } from '#lib/server/services/sessions/session-access.ts';
+import { sweepShareLinks } from '#lib/server/services/share-links/share-links.ts';
 import { formText } from '#lib/utils/form-data.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -30,6 +33,9 @@ export const actions = {
 					message: 'This link has expired or was already used. Ask for a new one.'
 				});
 			case 'done':
+				// Signed out everywhere, so their remote sessions end too (SPEC-PHONE-SESSIONS part C).
+				reviewAllSessions(database, sessionRelay(), Date.now());
+				sweepShareLinks(database, sessionRelay(), Date.now());
 				return { done: true as const };
 		}
 	})

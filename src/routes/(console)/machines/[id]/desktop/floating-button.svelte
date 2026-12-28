@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { IconClipboard, IconDownload, IconMenu2 } from '@tabler/icons-svelte-runes';
+	import { IconClipboard, IconDownload, IconMenu2, IconX } from '@tabler/icons-svelte-runes';
 	import { BUTTON_SIZE, clampCorner, snapped, type FloatingPosition } from './floating-position.ts';
 	import { PressDrag, type Point } from './press-drag.ts';
 	import type { Attention } from './session-actions.ts';
@@ -9,14 +9,18 @@
 	 * The round controls button over the screen (SPEC-DESKTOP-FLOATING): a
 	 * finger or the mouse drags it anywhere and, let go, it snaps to the
 	 * nearest edge. A tap opens the sheet, or on a wide screen expands the
-	 * bar. A badge shows while something waits (FB6). It is white in both
-	 * themes, so it stands out over any remote screen (FB10). It sits inside
-	 * `area`, the screen less the safe-area insets, which its parent draws.
+	 * bar. While the sheet is open the button shows an X that closes it, and
+	 * sits at `place`, clear of the sheet, without losing its own position
+	 * (SPEC-PHONE-SESSIONS part D, 2). A badge shows while something waits
+	 * (FB6). It is white in both themes, so it stands out over any remote
+	 * screen (FB10). It sits inside `area`, the screen less the safe-area
+	 * insets, which its parent draws.
 	 */
 	let {
 		element = $bindable(),
 		position = $bindable(),
 		area,
+		place,
 		attention,
 		expanded,
 		controls,
@@ -30,8 +34,10 @@
 		position: FloatingPosition;
 		/** Where the button may sit; its parent's element. */
 		area: HTMLElement | undefined;
+		/** Where the button shows for now instead of at `position`: its top-left corner in the area. */
+		place: Point | undefined;
 		attention: Attention | undefined;
-		/** What the button opens is open (`aria-expanded`). */
+		/** What the button opens is open (`aria-expanded`): the button closes it. */
 		expanded: boolean;
 		/** The id of what it opens, while that is the sheet. */
 		controls: string | undefined;
@@ -47,17 +53,18 @@
 	/** The button's top-left corner inside the area while it is dragged. */
 	let drag = $state<Point>();
 
-	const label = $derived(
-		attention === undefined ? 'Session controls' : `Session controls, ${attention.text}`
-	);
+	const corner = $derived(drag ?? place);
 
-	function inArea(corner: Point): { corner: Point; box: DOMRect } | undefined {
+	const name = $derived(expanded ? 'Close session controls' : 'Session controls');
+	const label = $derived(attention === undefined ? name : `${name}, ${attention.text}`);
+
+	function inArea(point: Point): { corner: Point; box: DOMRect } | undefined {
 		if (area === undefined) {
 			return undefined;
 		}
 		const box = area.getBoundingClientRect();
 		return {
-			corner: clampCorner({ x: corner.x - box.left, y: corner.y - box.top }, box, BUTTON_SIZE),
+			corner: clampCorner({ x: point.x - box.left, y: point.y - box.top }, box, BUTTON_SIZE),
 			box
 		};
 	}
@@ -66,11 +73,11 @@
 		started: () => {
 			ondragstart();
 		},
-		moved: (corner) => {
-			drag = inArea(corner)?.corner;
+		moved: (point) => {
+			drag = inArea(point)?.corner;
 		},
-		dropped: (corner) => {
-			const at = inArea(corner);
+		dropped: (point) => {
+			const at = inArea(point);
 			drag = undefined;
 			if (at !== undefined) {
 				position = snapped(at.corner, at.box, BUTTON_SIZE);
@@ -89,10 +96,11 @@
 	data-raw-button="icon"
 	type="button"
 	class="fab edge-{position.edge}"
+	class:placed={corner !== undefined}
 	class:dragging={drag !== undefined}
 	style:--at={String(position.at)}
-	style:--x={drag === undefined ? undefined : `${drag.x}px`}
-	style:--y={drag === undefined ? undefined : `${drag.y}px`}
+	style:--x={corner === undefined ? undefined : `${corner.x}px`}
+	style:--y={corner === undefined ? undefined : `${corner.y}px`}
 	aria-label={label}
 	title={shortcut === undefined ? label : `${label} (${shortcut})`}
 	aria-expanded={expanded}
@@ -100,10 +108,17 @@
 	onpointerdown={(event: PointerEvent) => {
 		if (element !== undefined) drags.down(event, element);
 	}}
+	onmousedown={(event: MouseEvent) => {
+		// Taking the focus from the typing area would unfold the sheet and move this button
+		// from under the press, so the tap to close would miss.
+		if (expanded) event.preventDefault();
+	}}
 	onclick={(event: MouseEvent) => {
 		if (drags.tapped()) ontap(event.detail === 0);
 	}}
-	><IconMenu2 size={24} />{#if attention !== undefined}<span class="badge" aria-hidden="true"
+	>{#if expanded}<IconX size={24} />{:else}<IconMenu2
+			size={24}
+		/>{/if}{#if attention !== undefined}<span class="badge" aria-hidden="true"
 			>{#if attention.kind === 'files'}<IconDownload size={14} />{:else}<IconClipboard
 					size={14}
 				/>{/if}</span
@@ -160,11 +175,14 @@
 		left: var(--along);
 	}
 
-	.fab.dragging {
+	.fab.placed {
 		top: var(--y);
 		right: auto;
 		bottom: auto;
 		left: var(--x);
+	}
+
+	.fab.dragging {
 		cursor: grabbing;
 	}
 

@@ -6,8 +6,8 @@ import { findUserById } from '#lib/server/services/users/users.ts';
 import type { RequestHandler } from './$types';
 
 /**
- * POST /api/account/two-factor/set-up: the key to scan (TF2, TF9), the same pending one for an
- * hour. Refused once two-factor is on, so the key is never sent again.
+ * POST /api/account/two-factor/set-up: the key to scan (TF2, TF9), a new one each time.
+ * Refused once two-factor is on, so the key is never sent again.
  */
 export const POST: RequestHandler = route.user((_event, { user }) => {
 	const row = findUserById(database, user.id);

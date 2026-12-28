@@ -22,6 +22,12 @@ export const CONSOLE = {
 	runCommands: true,
 	assistant: { kind: 'none' as const },
 	approvals: { kind: 'hidden' as const },
+	securityAlerts: [],
+	// The longest addresses there are (SPEC-PROXY).
+	unknownProxy: {
+		proxy: '2001:db8:ffff:ffff:ffff:ffff:ffff:fffe',
+		client: '2001:db8:ffff:ffff:ffff:ffff:ffff:ffff'
+	},
 	signedIn: true
 };
 const GRANTS: Grant[] = PERMISSIONS.map((permission) => ({ permission, consent: 'unattended' }));

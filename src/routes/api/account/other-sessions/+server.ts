@@ -1,6 +1,8 @@
 import { database } from '#lib/server/database/app-database.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { SESSION_COOKIE, signOutOtherSessions } from '#lib/server/services/auth/sessions.ts';
+import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
+import { reviewAllSessions } from '#lib/server/services/sessions/session-access.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -13,6 +15,8 @@ export const DELETE: RequestHandler = route.user(({ cookies }, { user }) => {
 	if (token === undefined) {
 		return Response.json({ message: 'Sign in again.' }, { status: 401 });
 	}
-	const ended = signOutOtherSessions(database, token, user, Date.now());
+	const now = Date.now();
+	const ended = signOutOtherSessions(database, token, user, now);
+	reviewAllSessions(database, sessionRelay(), now);
 	return Response.json({ ended });
 });

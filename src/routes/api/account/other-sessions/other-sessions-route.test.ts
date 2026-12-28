@@ -47,8 +47,8 @@ describe('DELETE /api/account/other-sessions (SPEC-SIGN-IN S21)', () => {
 	it("S21: ends the person's other console sessions, keeps this one, and is audited", async () => {
 		const user = await person();
 		const now = Date.now();
-		const here = startSession(database, user.id, CLIENT, now);
-		const elsewhere = startSession(database, user.id, CLIENT, now);
+		const here = startSession(database, user.id, false, CLIENT, now);
+		const elsewhere = startSession(database, user.id, false, CLIENT, now);
 		const response = await remove({ kind: 'signed-in', user }, here.token);
 		expect(response.status).toBe(200);
 		expect(otherSessionsEndedReplySchema.parse(await response.json())).toEqual({ ended: 1 });

@@ -27,3 +27,21 @@ export function recheckAsk(check: SignInCheck): RecheckAsk {
 			return 'code';
 	}
 }
+
+/**
+ * What a page that posts a form asks for before a security change, and the words above the box
+ * (SPEC-RECHECK A3): pages in the console ask through the shared dialog instead.
+ */
+export type ChangeProof =
+	{ kind: 'none' } | { kind: 'password' | 'code' | 'sign-in-again'; message: string };
+
+/**
+ * Why the server held a request back until the person proves it is them (SPEC-RECHECK A5), and how
+ * the page carries on. `answer` says where what they type goes: `first`, to the check on its own
+ * and then the same request again (opening a session, whose request may be a download or an
+ * upload), or `with-request`, in the request itself, so it proves that one change only.
+ */
+export type RecheckNeeded = {
+	ask: 'password' | 'code' | 'sign-in-again';
+	answer: 'first' | 'with-request';
+};

@@ -130,7 +130,10 @@ function pageOf<R extends Row, V>(
 	switch (direction) {
 		case 'arrival': {
 			// Read oldest-arrival first, so a burst larger than the limit is followed in order.
-			const sorted = [...kept].sort((a, b) => b.at.getTime() - a.at.getTime() || b.rowid - a.rowid);
+			const sorted = [...kept].sort((a, b) => {
+				const byTime = b.at.getTime() - a.at.getTime();
+				return byTime === 0 ? b.rowid - a.rowid : byTime;
+			});
 			const from = query.cursor.kind === 'newer' ? query.cursor.rowid : latestRowid;
 			return {
 				records: sorted.map(view),

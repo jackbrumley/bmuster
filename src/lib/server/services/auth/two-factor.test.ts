@@ -104,16 +104,30 @@ describe('setting up two-factor (SPEC-TWO-FACTOR TF2, TF3, TF9)', () => {
 		expect(isTwoFactorOn(database, user.id)).toBe(false);
 	});
 
-	it('shows the same pending key for an hour, then a new one', async () => {
+	it('SH6: makes a new key each time it starts; only the last one works', async () => {
 		const { database, user } = await person();
 		const first = startTotpSetUp(database, SECRETS_KEY, user, NOW);
-		const again = startTotpSetUp(database, SECRETS_KEY, user, NOW + 59 * 60_000);
-		const later = startTotpSetUp(database, SECRETS_KEY, user, NOW + 61 * 60_000);
-		if (first.kind !== 'started' || again.kind !== 'started' || later.kind !== 'started') {
+		const oldCode = codeFor(database, user.id, NOW);
+		const second = startTotpSetUp(database, SECRETS_KEY, user, NOW + 1000);
+		if (first.kind !== 'started' || second.kind !== 'started') {
 			throw new Error('set-up refused');
 		}
-		expect(again.key.otpauthUri).toBe(first.key.otpauthUri);
-		expect(later.key.otpauthUri).not.toBe(first.key.otpauthUri);
+		expect(second.key.otpauthUri).not.toBe(first.key.otpauthUri);
+		const newCode = codeFor(database, user.id, NOW);
+		const confirm = (code: string) =>
+			confirmTotpSetUp(
+				database,
+				SECRETS_KEY,
+				user,
+				{ code, password: { kind: 'just-typed' } },
+				{ ip: CLIENT.ip, where: 'sign-in' },
+				NOW
+			);
+		// One in a million: the two keys share this code.
+		if (oldCode !== newCode) {
+			expect((await confirm(oldCode)).kind).toBe('refused');
+		}
+		expect((await confirm(newCode)).kind).not.toBe('refused');
 	});
 
 	it('refuses to start again while it is on, so the key is never shown after set-up', async () => {
@@ -148,7 +162,7 @@ describe('checking codes (TF4)', () => {
 			const shown = codeFor(database, user.id, at + offset * STEP);
 			// Two steps' codes can match by chance (one in a million); then the check proves nothing.
 			if (offset === 2 || offset === -2) {
-				const near = [-1, 0, 1].map((near) => codeFor(database, user.id, at + near * STEP));
+				const near = [-1, 0, 1].map((step) => codeFor(database, user.id, at + step * STEP));
 				if (near.includes(shown)) continue;
 			}
 			const result = verifySecondFactor(database, SECRETS_KEY, user.id, shown, 'code-only', at);

@@ -38,7 +38,7 @@ function countByRule(findings: readonly Finding[]): string[] {
 	const counts = new Map<string, number>();
 	for (const { rule } of findings) counts.set(rule, (counts.get(rule) ?? 0) + 1);
 	return [...counts.entries()]
-		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.sort((a, b) => (b[1] === a[1] ? a[0].localeCompare(b[0]) : b[1] - a[1]))
 		.map(([rule, count]) => `  ${String(count).padStart(5)}  ${rule}`);
 }
 

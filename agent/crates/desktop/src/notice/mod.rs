@@ -13,15 +13,20 @@
 //! server went away.
 //!
 //! Notice version 2: the bar opens full size when it comes up and when a
-//! viewer joins, then folds to a small pill at the same edge ([`state`]);
-//! hovering or pressing it opens it again. The tray helper shows the same
-//! viewers on every desktop, including those with no bar (Wayland).
+//! viewer joins, then folds to a small pill in the same corner ([`state`]);
+//! hovering or pressing it opens it again. It sits at the bottom right of
+//! the primary display, above the panel or taskbar ([`position`]). The tray
+//! helper shows the same viewers on every desktop, including those with no
+//! bar (Wayland).
 
+pub mod position;
 pub mod state;
 #[cfg(windows)]
 pub mod windows;
 #[cfg(target_os = "linux")]
 pub mod x11;
+#[cfg(target_os = "linux")]
+mod x11_place;
 
 use crate::control::EndReason;
 use crate::session::Incoming;

@@ -1,6 +1,7 @@
 import type { Connection } from '#lib/runes/session-link.svelte.ts';
-import type { Size } from './input.ts';
-import type { Geometry } from './touch-gestures.ts';
+import { centreOf } from './fixed-cursor.ts';
+import type { Box, Geometry, Size } from './input.ts';
+import { shownPart, type SheetCover } from './sheet-layout.ts';
 
 /**
  * What the stage shows while it waits, shared by the desktop tab and its
@@ -43,23 +44,45 @@ export function connectingTitle(
 
 /**
  * Where the picture sits on the page, for mapping input: the unzoomed box (the zoom is drawn
- * on the canvases inside it), the stream's size and the shown display's. Undefined until the
- * first frame.
+ * on the canvases inside it), the stream's size and the shown display's, and the middle of
+ * the part an open sheet (`cover`) leaves showing. Undefined until the first frame.
  */
 export function stageGeometry(
+	stage: HTMLElement | undefined,
 	picture: HTMLElement | undefined,
 	frame: Size | undefined,
-	display: Size | undefined
+	display: Size | undefined,
+	cover: SheetCover
 ): Geometry | undefined {
-	if (picture === undefined || display === undefined || frame === undefined) {
+	if (
+		stage === undefined ||
+		picture === undefined ||
+		display === undefined ||
+		frame === undefined
+	) {
 		return undefined;
 	}
 	const rect = picture.getBoundingClientRect();
+	const box = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
 	return {
-		box: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+		box,
 		picture: frame,
-		display
+		display,
+		centre:
+			cover.kind === 'none'
+				? centreOf(box)
+				: centreOf(shownPart(box, stage.getBoundingClientRect(), cover, aboveKeyboard()))
 	};
+}
+
+/** The part of the page above the phone's keyboard, which lies over the page and resizes nothing. */
+function aboveKeyboard(): Box {
+	const view = window.visualViewport;
+	const whole = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+	// Zoomed into the page, what shows says nothing about a keyboard.
+	return view?.scale === 1
+		? { left: view.offsetLeft, top: view.offsetTop, width: view.width, height: view.height }
+		: whole;
 }
 
 /** The size the agent fits the stream to: the stage's width, and its height in full screen. */

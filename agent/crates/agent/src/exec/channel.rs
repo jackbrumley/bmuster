@@ -14,6 +14,7 @@ const EXIT: u8 = 3;
 const INPUT_CLOSED: u8 = 4;
 const RESIZE: u8 = 5;
 const FAILED: u8 = 6;
+const COMMAND: u8 = 7;
 
 /// The largest payload either side sends or accepts; longer byte runs are
 /// split into several frames.
@@ -28,6 +29,9 @@ pub enum Frame {
     /// Agent → host: the terminal's new size (also the first frame a
     /// terminal host waits for).
     Resize(PtySize),
+    /// Agent → host: the text of the command the shell runs, the first frame
+    /// when the host was started to wait for one.
+    Command(Vec<u8>),
     /// Host → agent: the program's output (the terminal's screen bytes).
     Stdout(Vec<u8>),
     /// Host → agent: the program's error output.
@@ -57,6 +61,7 @@ pub fn write(output: &mut impl Write, frame: &Frame) -> io::Result<()> {
             payload.extend_from_slice(&size.rows.to_be_bytes());
             (RESIZE, payload)
         }
+        Frame::Command(text) => (COMMAND, text.clone()),
         Frame::Stdout(bytes) => (STDOUT, bytes.clone()),
         Frame::Stderr(bytes) => (STDERR, bytes.clone()),
         Frame::Exit(code) => (EXIT, code.to_be_bytes().to_vec()),
@@ -123,6 +128,7 @@ pub fn read(input: &mut impl Read) -> io::Result<Option<Frame>> {
                 u16::from_be_bytes([payload[2], payload[3]]),
             ))
         }
+        COMMAND => Frame::Command(payload),
         STDOUT => Frame::Stdout(payload),
         STDERR => Frame::Stderr(payload),
         EXIT => {
@@ -150,6 +156,7 @@ mod tests {
                 cols: 132,
                 rows: 43,
             }),
+            Frame::Command(b"echo hi".to_vec()),
             Frame::Stdout(vec![0, 255]),
             Frame::Stderr(b"oops".to_vec()),
             Frame::Exit(-1),

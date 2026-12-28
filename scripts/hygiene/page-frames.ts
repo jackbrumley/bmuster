@@ -84,7 +84,7 @@ function applicableLayouts(relPath: string, layouts: ReadonlySet<string>): strin
 	const name = relPath.slice(relPath.lastIndexOf('/') + 1);
 	const reset = /^\+page@([^.]*)\.svelte$/.exec(name);
 	let dir = dirname(relPath);
-	if (reset) {
+	if (reset !== null) {
 		const target = reset[1] ?? '';
 		while (dir !== 'src/routes' && (target === '' || !dir.endsWith(`/${target}`))) {
 			dir = dirname(dir);

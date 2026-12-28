@@ -51,7 +51,7 @@ export class DesktopCanvas {
 		this.#screen
 			.getContext('2d', { alpha: false })
 			?.clearRect(0, 0, this.#screen.width, this.#screen.height);
-		this.#cursor.forget();
+		this.#cursor.displayChanged();
 	}
 
 	/** Draws one whole frame (every batch of it). Decoding runs in parallel; drawing in order. */

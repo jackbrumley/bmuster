@@ -1,12 +1,16 @@
-//! The notice bar on X11: an override-redirect window at the top centre of
-//! the screen, drawn with the server's built-in `fixed` font, on its own
+//! The notice bar on X11: an override-redirect window at the bottom right of
+//! the primary monitor, above its panel (`x11_place` reads both, [`corner`]
+//! decides), drawn with the server's built-in `fixed` font, on its own
 //! thread and its own connection. X11 cannot keep a window out of a screen
 //! capture, so viewers see the bar too (SPEC-DESKTOP open question 3).
 //! It folds to a pill and opens again on hover as [`Fold`] says.
 
+use super::position::{corner, Place};
 use super::state::{pill_text, Fold, Size};
+use super::x11_place::PlaceReader;
 use super::{bar_text, BarCommand, BAR_TITLE, DISCONNECT_LABEL};
 use crate::capture::x11_session::{connect, X11Target};
+use crate::capture::Rect;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
@@ -21,6 +25,8 @@ use x11rb::wrapper::ConnectionExt as _;
 /// How often the bar checks for commands and raises itself.
 const POLL: Duration = Duration::from_millis(50);
 const RAISE_EVERY: Duration = Duration::from_secs(1);
+/// How often the bar looks for changed monitors and panels.
+const PLACE_EVERY: Duration = Duration::from_secs(2);
 const PADDING: i16 = 10;
 const BUTTON_GAP: i16 = 16;
 /// The pill's padding around its text, and the gap after its marker.
@@ -94,7 +100,9 @@ struct Bar {
     window: Window,
     gc: Gcontext,
     font: Font,
-    screen_width: u16,
+    reader: PlaceReader,
+    /// The primary monitor and its panels, as last read.
+    place: Place,
     char_width: i16,
     ascent: i16,
     descent: i16,
@@ -110,8 +118,24 @@ struct Bar {
 impl Bar {
     fn open(target: &X11Target, names: &[String]) -> Result<Bar, String> {
         let (connection, screen) = connect(target)?;
-        let root = connection.setup().roots[screen].root;
-        let screen_width = connection.setup().roots[screen].width_in_pixels;
+        let setup = &connection.setup().roots[screen];
+        let root = setup.root;
+        let whole_screen = Rect::new(
+            0,
+            0,
+            setup.width_in_pixels.into(),
+            setup.height_in_pixels.into(),
+        );
+        let reader = PlaceReader::new(&connection, screen)?;
+        // The bar must show whatever happens: without its monitors it goes by
+        // the whole screen until a later read works.
+        let place = reader.read(&connection).unwrap_or_else(|error| {
+            log::warn!("The notice bar could not read the monitors: {error}");
+            Place {
+                display: whole_screen,
+                panels: Vec::new(),
+            }
+        });
         let font = connection.generate_id().map_err(failed("font id"))?;
         connection
             .open_font(font, b"fixed")
@@ -129,7 +153,8 @@ impl Bar {
             window,
             gc,
             font,
-            screen_width,
+            reader,
+            place,
             char_width: info.max_bounds.character_width.max(1),
             ascent: info.font_ascent,
             descent: info.font_descent,
@@ -153,13 +178,14 @@ impl Bar {
         };
         bar.set_names(names);
         let (width, height) = bar.dimensions();
+        let (x, y) = bar.corner();
         bar.connection
             .create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
                 window,
                 root,
-                bar.x(),
-                0,
+                x as i16,
+                y as i16,
                 width,
                 height,
                 0,
@@ -206,9 +232,10 @@ impl Bar {
         }
     }
 
-    fn x(&self) -> i16 {
-        let (width, _) = self.dimensions();
-        ((i32::from(self.screen_width) - i32::from(width)) / 2).max(0) as i16
+    /// The window's top left corner at its current size.
+    fn corner(&self) -> (i32, i32) {
+        let (width, height) = self.dimensions();
+        corner(&self.place, (width.into(), height.into()), 1.0)
     }
 
     fn set_names(&mut self, names: &[String]) {
@@ -251,11 +278,13 @@ impl Bar {
     /// Moves and sizes the window for its current size, then draws it.
     fn place(&self) -> Result<(), String> {
         let (width, height) = self.dimensions();
+        let (x, y) = self.corner();
         self.connection
             .configure_window(
                 self.window,
                 &ConfigureWindowAux::new()
-                    .x(i32::from(self.x()))
+                    .x(x)
+                    .y(y)
                     .width(u32::from(width))
                     .height(u32::from(height)),
             )
@@ -271,6 +300,23 @@ impl Bar {
         }
         self.size = size;
         self.place()
+    }
+
+    /// Reads the monitors and panels again and moves the bar when they
+    /// changed. A failed read leaves the bar where it is; a lost connection
+    /// ends [`Bar::run`] on its next event.
+    fn follow_place(&mut self) -> Result<(), String> {
+        match self.reader.read(&self.connection) {
+            Ok(place) if place != self.place => {
+                self.place = place;
+                self.place()
+            }
+            Ok(_) => Ok(()),
+            Err(error) => {
+                log::warn!("The notice bar could not read the monitors: {error}");
+                Ok(())
+            }
+        }
     }
 
     fn raise(&self) -> Result<(), String> {
@@ -373,6 +419,7 @@ impl Bar {
 
     fn run(&mut self, inbox: &Receiver<BarCommand>) -> Result<(), String> {
         let mut raised = Instant::now();
+        let mut placed = Instant::now();
         loop {
             while let Some(event) = self
                 .connection
@@ -413,6 +460,10 @@ impl Bar {
                 Ok(BarCommand::Check) | Err(RecvTimeoutError::Timeout) => {}
             }
             self.refold(Instant::now())?;
+            if placed.elapsed() >= PLACE_EVERY {
+                placed = Instant::now();
+                self.follow_place()?;
+            }
             if raised.elapsed() >= RAISE_EVERY {
                 raised = Instant::now();
                 self.raise()?;

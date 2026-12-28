@@ -239,7 +239,16 @@ export function keyBarFor(os: OsFamily): readonly BarKey[] {
 			kind: 'key',
 			code: 'ArrowRight',
 			key: 'ArrowRight'
-		}
+		},
+		{
+			id: 'backspace',
+			label: 'Backspace',
+			text: 'Backspace',
+			kind: 'key',
+			code: 'Backspace',
+			key: 'Backspace'
+		},
+		{ id: 'return', label: 'Return', text: 'Return', kind: 'key', code: 'Enter', key: 'Enter' }
 	];
 }
 

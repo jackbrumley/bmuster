@@ -1,6 +1,6 @@
-import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { alertAdmins, type ChangedBy } from '../notifications/security-alerts.ts';
 import { findUserByEmail, findUserById } from '../users/users.ts';
 import { endChallenges } from './sign-in-challenges.ts';
 import { clearSignInFailures } from './sign-in-limits.ts';
@@ -18,11 +18,11 @@ export type AdminReset =
 /** An admin resets another person's two-factor, from the Users page (TF14). */
 export function resetTwoFactorByAdmin(
 	database: AppDatabase,
-	actor: ConsoleUser,
+	by: ChangedBy,
 	userId: string,
 	now: number
 ): AdminReset {
-	if (userId === actor.id) {
+	if (userId === by.userId) {
 		return {
 			kind: 'refused',
 			status: 409,
@@ -46,12 +46,18 @@ export function resetTwoFactorByAdmin(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actor.id },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'two-factor-reset',
 				target: user.email,
 				machineId: null,
 				detail: { how: 'by an admin' }
 			},
+			now
+		);
+		alertAdmins(
+			transaction,
+			{ kind: 'two-factor-reset', person: user.name },
+			{ kind: 'user', ...by },
 			now
 		);
 		return { kind: 'reset' };
@@ -79,7 +85,7 @@ export function resetTwoFactorFromHost(
 		const wasOn = isTwoFactorOn(transaction, user.id);
 		removeTwoFactor(transaction, user.id);
 		endChallenges(transaction, user.id);
-		clearSignInFailures(transaction, user.email);
+		clearSignInFailures(transaction, user.email, ['sign-in', 'signed-in']);
 		recordAudit(
 			transaction,
 			{
@@ -91,6 +97,14 @@ export function resetTwoFactorFromHost(
 			},
 			now
 		);
+		if (wasOn) {
+			alertAdmins(
+				transaction,
+				{ kind: 'two-factor-reset', person: user.name },
+				{ kind: 'command-line' },
+				now
+			);
+		}
 		return { kind: 'reset', email: user.email, wasOn };
 	});
 }

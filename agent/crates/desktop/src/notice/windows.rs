@@ -1,26 +1,29 @@
 //! The notice bar on Windows (SPEC-DESKTOP 8): a small topmost tool window
-//! at the top centre of the primary display, "<names> is connected
-//! (BMuster)" and a Disconnect button, on its own thread with its own
-//! message loop. `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` keeps it
-//! out of DXGI and GDI captures (Windows 10 2004 and later; older builds
-//! show it in the stream). It folds to a pill and opens again when the
-//! pointer is over it, as [`Fold`] says; the pointer is read on each timer
-//! tick, so moving onto the Disconnect button (a child window) still counts
-//! as over the bar.
+//! at the bottom right of the primary display, above the taskbar, "<names>
+//! is connected (BMuster)" and a Disconnect button, on its own thread with
+//! its own message loop. `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`
+//! keeps it out of DXGI and GDI captures (Windows 10 2004 and later; older
+//! builds show it in the stream). It folds to a pill and opens again when
+//! the pointer is over it, as [`Fold`] says; the pointer is read on each
+//! timer tick, so moving onto the Disconnect button (a child window) still
+//! counts as over the bar.
 //!
 //! The helper process starts on the Default desktop and the bar's thread
 //! never moves, so the bar shows on the user's desktop only: not on the
 //! lock screen, the sign-in screen or a UAC prompt, which are the Winlogon
 //! desktop. Written from the Win32 documentation.
 
+use super::position::{corner, work_area_panels, Place};
 use super::state::{pill_text, Fold, Size};
 use super::{bar_text, disconnect_all, BarCommand, BAR_TITLE, DISCONNECT_LABEL};
+use crate::capture::Rect;
 use ::windows::core::PCWSTR;
 use ::windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use ::windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
-    GetDC, GetTextExtentPoint32W, InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
-    DT_LEFT, DT_SINGLELINE, DT_VCENTER, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, TRANSPARENT,
+    GetDC, GetMonitorInfoW, GetTextExtentPoint32W, InvalidateRect, MonitorFromPoint, ReleaseDC,
+    SelectObject, SetBkMode, SetTextColor, DT_LEFT, DT_SINGLELINE, DT_VCENTER, HDC, HFONT, HGDIOBJ,
+    MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT, TRANSPARENT,
 };
 use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use ::windows::Win32::UI::HiDpi::GetDpiForSystem;
@@ -28,7 +31,7 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW,
     GetSystemMetrics, GetWindowRect, PostQuitMessage, RegisterClassExW, SendMessageW, SetTimer,
     SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
-    BS_PUSHBUTTON, HMENU, HWND_TOPMOST, MSG, NONCLIENTMETRICSW, SM_CXSCREEN,
+    BS_PUSHBUTTON, HMENU, HWND_TOPMOST, MSG, NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN,
     SPI_GETNONCLIENTMETRICS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
     SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_DISPLAY_AFFINITY, WINDOW_STYLE,
     WM_COMMAND, WM_DESTROY, WM_LBUTTONDOWN, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CHILD,
@@ -36,7 +39,7 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
 };
 use std::cell::RefCell;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Windows 10 2004: the window is left out of every capture.
 const WDA_EXCLUDEFROMCAPTURE: WINDOW_DISPLAY_AFFINITY = WINDOW_DISPLAY_AFFINITY(0x11);
@@ -45,6 +48,8 @@ const BUTTON_ID: usize = 1;
 const TIMER_ID: usize = 1;
 /// How often the bar reads its commands and the pointer, and stays on top.
 const POLL_MS: u32 = 200;
+/// How often the bar looks for a changed display or taskbar.
+const PLACE_EVERY: Duration = Duration::from_secs(2);
 /// Sizes at 96 dpi.
 const PADDING: i32 = 10;
 const BUTTON_WIDTH: i32 = 96;
@@ -67,6 +72,9 @@ struct State {
     fold: Fold,
     /// The size the window has now.
     size: Size,
+    /// The primary display and its taskbar, and when they were last read.
+    place: Place,
+    placed: Instant,
 }
 
 thread_local! {
@@ -90,6 +98,7 @@ pub fn start(names: Vec<String>) -> Result<Sender<BarCommand>, String> {
             match unsafe { open(&names, inbox) } {
                 Ok(()) => {
                     let _ = opened.send(Ok(()));
+                    // SAFETY: `open` made the window on this thread.
                     unsafe { run() };
                 }
                 Err(error) => {
@@ -161,18 +170,60 @@ unsafe fn dimensions(state: &State) -> (i32, i32) {
     }
 }
 
-/// Puts the bar at the top centre: full size with its button on the
+fn rect(from: RECT) -> Rect {
+    Rect::new(
+        from.left,
+        from.top,
+        (from.right - from.left).max(0) as u32,
+        (from.bottom - from.top).max(0) as u32,
+    )
+}
+
+/// The primary display and what the taskbar keeps of it. A taskbar that
+/// hides itself keeps nothing, which counts as no panel found.
+unsafe fn primary_place() -> Place {
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` has cbSize set, as the call requires.
+    unsafe {
+        let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        if GetMonitorInfoW(primary, &mut info).as_bool() {
+            let display = rect(info.rcMonitor);
+            return Place {
+                display,
+                panels: work_area_panels(display, rect(info.rcWork)),
+            };
+        }
+        // The bar must show whatever happens: the primary display always
+        // starts at 0, 0, and without its work area no taskbar is known.
+        log::warn!("The notice bar could not read the primary display's work area");
+        Place {
+            display: Rect::new(
+                0,
+                0,
+                GetSystemMetrics(SM_CXSCREEN).max(0) as u32,
+                GetSystemMetrics(SM_CYSCREEN).max(0) as u32,
+            ),
+            panels: Vec::new(),
+        }
+    }
+}
+
+/// Puts the bar at the bottom right: full size with its button on the
 /// right, or the pill with the button hidden.
 unsafe fn place(window: HWND, state: &State) {
     // SAFETY: our own windows.
     unsafe {
         let (width, height) = dimensions(state);
-        let left = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
+        let size = (width.max(0) as u32, height.max(0) as u32);
+        let (left, top) = corner(&state.place, size, state.scale);
         let _ = SetWindowPos(
             window,
             Some(HWND_TOPMOST),
             left,
-            0,
+            top,
             width,
             height,
             SWP_NOACTIVATE,
@@ -267,6 +318,8 @@ unsafe fn open(names: &[String], inbox: Receiver<BarCommand>) -> Result<(), Stri
             scale: f64::from(GetDpiForSystem().max(96)) / 96.0,
             fold: Fold::new(names, Instant::now()),
             size: Size::Full,
+            place: primary_place(),
+            placed: Instant::now(),
         };
         place(window, &state);
         STATE.with(|cell| *cell.borrow_mut() = Some(state));
@@ -348,6 +401,14 @@ unsafe fn read_commands(window: HWND) -> bool {
             if size != state.size {
                 state.size = size;
                 changed = true;
+            }
+            if state.placed.elapsed() >= PLACE_EVERY {
+                state.placed = now;
+                let place = primary_place();
+                if place != state.place {
+                    state.place = place;
+                    changed = true;
+                }
             }
             if changed {
                 place(window, state);
@@ -491,7 +552,6 @@ unsafe extern "system" fn window_proc(
 mod tests {
     use super::*;
     use ::windows::Win32::UI::WindowsAndMessaging::FindWindowW;
-    use std::time::{Duration, Instant};
 
     fn bar_window() -> Option<HWND> {
         let class = wide(CLASS);
@@ -505,7 +565,23 @@ mod tests {
     #[test]
     fn notice_bar_on_windows_opens_renames_and_closes() {
         let bar = start(vec!["Kim".into()]).unwrap();
-        assert!(bar_window().is_some(), "the bar window exists");
+        let window = bar_window().expect("the bar window exists");
+        let mut bounds = RECT::default();
+        // SAFETY: reading the window's place and the primary display.
+        let place = unsafe {
+            GetWindowRect(window, &mut bounds).unwrap();
+            primary_place()
+        };
+        let bounds = rect(bounds);
+        assert_eq!(
+            bounds.intersect(&place.display),
+            Some(bounds),
+            "PS16: the whole bar is on the primary display"
+        );
+        assert!(
+            bounds.x > place.display.x + place.display.width as i32 / 2,
+            "PS16: on its right"
+        );
         bar.send(BarCommand::Names(vec!["Kim".into(), "Lee".into()]))
             .unwrap();
         bar.send(BarCommand::Close).unwrap();

@@ -2,6 +2,19 @@
 //! on one service, the folder rules for its data, and the status values a
 //! running service reports.
 
+use ::windows::core::{BOOL, PCWSTR, PWSTR};
+use ::windows::Win32::Foundation::{LocalFree, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HLOCAL};
+use ::windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    GetNamedSecurityInfoW, ProgressInvokeNever, TreeResetNamedSecurityInfoW, SDDL_REVISION_1,
+    SE_FILE_OBJECT,
+};
+use ::windows::Win32::Security::{
+    GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, ACL, DACL_SECURITY_INFORMATION,
+    OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SECURITY_ATTRIBUTES,
+};
+use ::windows::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT};
 use anyhow::{bail, Context as _, Result};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -246,12 +259,15 @@ pub struct Grant {
     pub rights: Rights,
 }
 
-/// The rules of a restricted folder in SDDL: a protected DACL (`P`, so no
+/// The owner and rules of a restricted folder in SDDL: Administrators own it
+/// (an owner may always change the rules), and a protected DACL (`P`, so no
 /// rule is inherited from the folder above) giving SYSTEM and Administrators
 /// full control, plus `extra`, every rule inherited by files (`OI`) and
 /// folders (`CI`) inside.
 pub fn restricted_dir_sddl(extra: &[Grant]) -> String {
-    let mut sddl = format!("D:P(A;OICI;FA;;;{SYSTEM_SID})(A;OICI;FA;;;{ADMINISTRATORS_SID})");
+    let mut sddl = format!(
+        "O:{ADMINISTRATORS_SID}D:P(A;OICI;FA;;;{SYSTEM_SID})(A;OICI;FA;;;{ADMINISTRATORS_SID})"
+    );
     for grant in extra {
         let rights = match grant.rights {
             Rights::Modify => "0x1301bf",
@@ -262,69 +278,174 @@ pub fn restricted_dir_sddl(extra: &[Grant]) -> String {
     sddl
 }
 
-/// Sets `dir` to [`restricted_dir_sddl`] and resets everything already
-/// inside it to inherit those rules alone: any rule set on a file or folder
-/// inside (and any protection from inheritance there) is removed, so an
-/// existing settings file or database ends up exactly as private as a new
-/// one. Needs an Administrator or SYSTEM (WRITE_DAC on every object).
-pub fn restrict_dir(dir: &Path, extra: &[Grant]) -> Result<()> {
-    use ::windows::core::{BOOL, PCWSTR};
-    use ::windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
-    use ::windows::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, ProgressInvokeNever,
-        TreeResetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
-    };
-    use ::windows::Win32::Security::{
-        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
-        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-    };
+/// A path or text for Windows: UTF-16 with a NUL at the end.
+fn wide(text: &OsStr) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt as _;
+    text.encode_wide().chain(Some(0)).collect()
+}
 
-    let sddl: Vec<u16> = restricted_dir_sddl(extra)
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-    let path: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+/// A security descriptor Windows allocated, freed when dropped.
+struct Descriptor(PSECURITY_DESCRIPTOR);
+
+impl Descriptor {
+    fn from_sddl(sddl: &str) -> Result<Descriptor> {
+        let sddl = wide(OsStr::new(sddl));
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: `sddl` is NUL-terminated and `descriptor` a valid
+        // out-pointer; both outlive the call.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .context("could not build the folder's rules")?;
+        Ok(Descriptor(descriptor))
+    }
+}
+
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        // SAFETY: Windows allocated it with LocalAlloc for us, and only this
+        // drop frees it.
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(self.0 .0)));
+        }
+    }
+}
+
+/// The owner of `dir`, as a SID.
+fn owner_of(dir: &Path) -> Result<String> {
+    let path = wide(dir.as_os_str());
+    let mut owner = PSID::default();
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: both strings are NUL-terminated and outlive the calls; the
-    // descriptor is allocated by Windows, the DACL points into it, and it is
-    // freed only after TreeResetNamedSecurityInfoW has copied the rules.
+    // SAFETY: `path` is NUL-terminated, and the out-pointers are valid.
     unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            PCWSTR(sddl.as_ptr()),
-            SDDL_REVISION_1,
+        GetNamedSecurityInfoW(
+            PCWSTR(path.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
             &mut descriptor,
+        )
+    }
+    .ok()
+    .with_context(|| format!("could not read the owner of {}", dir.display()))?;
+    let _descriptor = Descriptor(descriptor);
+    let mut text = PWSTR::null();
+    // SAFETY: `owner` points into the descriptor, which is still allocated;
+    // Windows allocates `text`, which is read before it is freed, once.
+    unsafe {
+        ConvertSidToStringSidW(owner, &mut text).context("could not read the folder's owner")?;
+        let sid = text.to_string();
+        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+        sid.context("could not read the folder's owner")
+    }
+}
+
+/// Fails when something is at `dir` that SYSTEM or an Administrator did not
+/// make. Anyone may make folders in `C:\ProgramData`, and whoever made one
+/// can have files, open handles or a link to somewhere else waiting in it.
+pub fn refuse_foreign_dir(dir: &Path) -> Result<()> {
+    use std::os::windows::fs::MetadataExt as _;
+    let metadata = match std::fs::symlink_metadata(dir) {
+        Ok(metadata) => metadata,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("could not check {}", dir.display())),
+    };
+    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        bail!(
+            "{} is a link or a file, not a folder; remove it and install again",
+            dir.display()
+        );
+    }
+    let owner = owner_of(dir)?;
+    if owner != SYSTEM_SID && owner != ADMINISTRATORS_SID {
+        bail!(
+            "{path} was made by another account ({owner}), not by an Administrator. Check what \
+             is in it, then remove it, or keep it with: icacls \"{path}\" /setowner \
+             *{ADMINISTRATORS_SID}",
+            path = dir.display()
+        );
+    }
+    Ok(())
+}
+
+/// Makes `dir` with [`restricted_dir_sddl`] from its first moment, so nobody
+/// can put anything in it first. One that SYSTEM or an Administrator made
+/// earlier is kept and restricted again; anyone else's is refused.
+pub fn create_restricted_dir(dir: &Path, extra: &[Grant]) -> Result<()> {
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("could not create {}", parent.display()))?;
+    }
+    let descriptor = Descriptor::from_sddl(&restricted_dir_sddl(extra))?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor.0 .0,
+        bInheritHandle: false.into(),
+    };
+    let path = wide(dir.as_os_str());
+    // SAFETY: `path` is NUL-terminated; it, `attributes` and the descriptor
+    // they point to outlive the call.
+    match unsafe { CreateDirectoryW(PCWSTR(path.as_ptr()), Some(&attributes)) } {
+        Ok(()) => Ok(()),
+        Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => {
+            refuse_foreign_dir(dir)?;
+            restrict_dir(dir, extra)
+        }
+        Err(e) => Err(e).with_context(|| format!("could not create {}", dir.display())),
+    }
+}
+
+/// Sets `dir` to [`restricted_dir_sddl`] and resets everything already
+/// inside it to the same owner and to inherit those rules alone: any rule set
+/// on a file or folder inside (and any protection from inheritance there) is
+/// removed, so an existing settings file or database ends up exactly as
+/// private as a new one. Needs an Administrator or SYSTEM (WRITE_DAC and
+/// WRITE_OWNER on every object).
+pub fn restrict_dir(dir: &Path, extra: &[Grant]) -> Result<()> {
+    let descriptor = Descriptor::from_sddl(&restricted_dir_sddl(extra))?;
+    let path = wide(dir.as_os_str());
+    let mut present = BOOL::default();
+    let mut defaulted = BOOL::default();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut owner = PSID::default();
+    // SAFETY: `path` is NUL-terminated and the out-pointers are valid. The
+    // DACL and the owner point into `descriptor`, which is freed only after
+    // TreeResetNamedSecurityInfoW has copied them.
+    let error = unsafe {
+        GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted)
+            .context("could not read the folder's rules")?;
+        GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted)
+            .context("could not read the folder's owner")?;
+        TreeResetNamedSecurityInfoW(
+            PCWSTR(path.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION
+                | DACL_SECURITY_INFORMATION
+                | PROTECTED_DACL_SECURITY_INFORMATION,
+            Some(owner),
+            None,
+            Some(dacl.cast_const()),
+            None,
+            false,
+            None,
+            ProgressInvokeNever,
             None,
         )
-        .context("could not build the folder's rules")?;
-        let mut present = BOOL::default();
-        let mut defaulted = BOOL::default();
-        let mut dacl: *mut ACL = std::ptr::null_mut();
-        let reset = GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted)
-            .map(|()| {
-                TreeResetNamedSecurityInfoW(
-                    PCWSTR(path.as_ptr()),
-                    SE_FILE_OBJECT,
-                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                    None,
-                    None,
-                    Some(dacl.cast_const()),
-                    None,
-                    false,
-                    None,
-                    ProgressInvokeNever,
-                    None,
-                )
-            });
-        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
-        let error = reset.context("could not read the folder's rules")?;
-        if error != ERROR_SUCCESS {
-            bail!(
-                "could not restrict {}: {}",
-                dir.display(),
-                std::io::Error::from_raw_os_error(error.0 as i32)
-            );
-        }
+    };
+    if error != ERROR_SUCCESS {
+        bail!(
+            "could not restrict {}: {}",
+            dir.display(),
+            std::io::Error::from_raw_os_error(error.0 as i32)
+        );
     }
     Ok(())
 }
@@ -405,7 +526,7 @@ mod tests {
     fn restricted_folders_keep_only_system_administrators_and_the_extras() {
         assert_eq!(
             restricted_dir_sddl(&[]),
-            "D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)"
+            "O:S-1-5-32-544D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)"
         );
         assert_eq!(
             restricted_dir_sddl(&[
@@ -418,8 +539,54 @@ mod tests {
                     rights: Rights::ReadExecute
                 }
             ]),
-            "D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)\
+            "O:S-1-5-32-544D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)\
              (A;OICI;0x1301bf;;;S-1-5-19)(A;OICI;0x1200a9;;;S-1-5-32-545)"
         );
+    }
+
+    /// A folder path nothing uses yet, in this account's temporary folder.
+    fn unused_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bmuster-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn set_owner(dir: &Path, sid: &str) {
+        let done = std::process::Command::new("icacls")
+            .arg(dir)
+            .args(["/setowner", &format!("*{sid}")])
+            .status()
+            .unwrap();
+        assert!(done.success());
+    }
+
+    /// SH12, from an Administrator prompt: a new folder belongs to
+    /// Administrators, and installing over it again works, files included.
+    #[test]
+    fn sh12_the_data_folder_belongs_to_administrators() {
+        let dir = unused_dir("owner");
+        create_restricted_dir(&dir, &[]).unwrap();
+        assert_eq!(owner_of(&dir).unwrap(), ADMINISTRATORS_SID);
+        let file = dir.join("agent.json");
+        std::fs::write(&file, "{}").unwrap();
+        set_owner(&file, LOCAL_SERVICE_SID);
+        create_restricted_dir(&dir, &[]).unwrap();
+        assert_eq!(owner_of(&file).unwrap(), ADMINISTRATORS_SID);
+        set_owner(&dir, SYSTEM_SID);
+        create_restricted_dir(&dir, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// SH12, from an Administrator prompt.
+    #[test]
+    fn sh12_a_folder_someone_else_made_is_refused() {
+        let dir = unused_dir("foreign");
+        std::fs::create_dir(&dir).unwrap();
+        set_owner(&dir, LOCAL_SERVICE_SID);
+        let error = create_restricted_dir(&dir, &[]).unwrap_err().to_string();
+        assert!(error.contains(LOCAL_SERVICE_SID), "{error}");
+        assert_eq!(owner_of(&dir).unwrap(), LOCAL_SERVICE_SID, "left as it was");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

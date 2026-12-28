@@ -1,3 +1,4 @@
+import { dev } from '$app/env';
 import { AGENT_TARGETS, type AgentDownload } from '#lib/domain/machines/agent-release.ts';
 import type { LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
 import { database } from '#lib/server/database/app-database.ts';
@@ -16,7 +17,9 @@ export function installOptions(origin: string): {
 	localTls: LocalTlsStatus;
 } {
 	return {
-		downloads: AGENT_TARGETS.map((target) => agentDownload(env.releasesPath, target, origin)),
+		downloads: AGENT_TARGETS.map((target) =>
+			agentDownload(env.releasesPath, target, origin, dev ? 'any' : 'signed')
+		),
 		localTls: localTlsStatus(database, servedCertificate())
 	};
 }

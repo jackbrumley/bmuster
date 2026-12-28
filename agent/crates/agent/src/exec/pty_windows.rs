@@ -43,6 +43,8 @@ pub struct Pty {
 // SAFETY: HPCON and job handles may be used from any thread; the console is
 // behind a mutex so it is closed once.
 unsafe impl Send for Pty {}
+// SAFETY: as above: through a shared reference the console is reached only
+// inside its mutex, and Windows synchronises calls on a job handle.
 unsafe impl Sync for Pty {}
 
 pub struct Spawned {
@@ -268,6 +270,7 @@ impl Pty {
 
         // SAFETY: CreatePipe gave us these handles and nothing else owns them.
         let reader = unsafe { File::from_raw_handle(output_read.take()) };
+        // SAFETY: as above, for the other pipe.
         let writer = unsafe { File::from_raw_handle(input_write.take()) };
         Ok(Spawned {
             pty,

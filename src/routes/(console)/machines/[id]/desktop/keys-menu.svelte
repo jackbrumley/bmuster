@@ -93,7 +93,6 @@
 				}
 				// Windows: the agent's service sends it with SendSAS; Linux: the key chord.
 				sendAll([{ type: 'special', name: 'ctrl-alt-del' }]);
-				return;
 			}
 		}
 	}

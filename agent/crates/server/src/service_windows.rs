@@ -320,7 +320,7 @@ mod tests {
         // nothing inherited from C:\ProgramData.
         assert_eq!(
             service::restricted_dir_sddl(&data_grants()),
-            "D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)(A;OICI;0x1301bf;;;S-1-5-19)"
+            "O:S-1-5-32-544D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)(A;OICI;0x1301bf;;;S-1-5-19)"
         );
         assert_eq!(
             firewall_rule_arguments(8443).join(" "),

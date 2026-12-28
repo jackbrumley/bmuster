@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { dev } from '$app/env';
 import { env } from '#lib/server/env.ts';
 import { isAgentTarget } from '#lib/domain/machines/agent-release.ts';
 import { releaseFile } from '#lib/server/services/agents/releases.ts';
@@ -14,7 +15,8 @@ export const GET: RequestHandler = route.public(({ params }) => {
 		env.releasesPath,
 		env.agentTestBuildsPath,
 		params.version,
-		params.target
+		params.target,
+		dev ? 'any' : 'signed'
 	);
 	if (release === undefined) {
 		error(404, 'No such agent build');

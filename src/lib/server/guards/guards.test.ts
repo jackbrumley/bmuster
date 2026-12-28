@@ -118,8 +118,8 @@ describe('diagnostics guard (SPEC-AGENT-LOGS AL10)', () => {
 
 	it('AL10: a token reads diagnostics, but only with GET', async () => {
 		const token = await tokenFor('admin');
-		const reader = route.diagnostics((_event, { reader }) =>
-			Response.json({ kind: reader.kind, role: reader.user.role })
+		const reader = route.diagnostics((_event, context) =>
+			Response.json({ kind: context.reader.kind, role: context.reader.user.role })
 		);
 		const read = await reader(bearer('/api/diagnostics/machines', token));
 		expect(read.status).toBe(200);
@@ -299,8 +299,8 @@ describe('every route is guarded (S7, hygiene route-guard-required)', () => {
 	});
 
 	it('opens only /join and its three code endpoints to anyone (SPEC-JOIN J5)', () => {
-		const join = files.filter((path) => path.startsWith('src/routes/join/'));
-		const guarded = join.filter((path) => /\+(page\.server|server)\.ts$/.test(path)).sort();
+		const joinFiles = files.filter((path) => path.startsWith('src/routes/join/'));
+		const guarded = joinFiles.filter((path) => /\+(page\.server|server)\.ts$/.test(path)).sort();
 		expect(guarded).toEqual([
 			'src/routes/join/+page.server.ts',
 			'src/routes/join/check/+server.ts',

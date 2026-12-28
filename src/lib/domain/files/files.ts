@@ -135,20 +135,22 @@ export function arrangeEntries(
 ): FileEntry[] {
 	const byName = (a: FileEntry, b: FileEntry): number =>
 		a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+	const orByName = (difference: number, a: FileEntry, b: FileEntry): number =>
+		difference === 0 ? byName(a, b) : difference;
 	const order = (a: FileEntry, b: FileEntry): number => {
 		switch (sort) {
 			case 'name':
 				return byName(a, b);
 			case 'date':
-				return (b.modifiedMs ?? 0) - (a.modifiedMs ?? 0) || byName(a, b);
+				return orByName((b.modifiedMs ?? 0) - (a.modifiedMs ?? 0), a, b);
 			case 'size':
-				return b.size - a.size || byName(a, b);
+				return orByName(b.size - a.size, a, b);
 		}
 	};
 	const isFolder = (entry: FileEntry): number => (entry.kind === 'folder' ? 0 : 1);
 	return entries
 		.filter((entry) => showHidden || !entry.hidden)
-		.toSorted((a, b) => isFolder(a) - isFolder(b) || order(a, b));
+		.toSorted((a, b) => (isFolder(a) === isFolder(b) ? order(a, b) : isFolder(a) - isFolder(b)));
 }
 
 const RESERVED_WINDOWS = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$/i;

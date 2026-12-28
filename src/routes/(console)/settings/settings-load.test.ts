@@ -4,6 +4,7 @@ import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { registerServedCertificate } from '#lib/server/tls/served-certificate.ts';
 import { invoke, thrown } from '#tests/helpers/mcp.ts';
 import { addTestUser } from '#tests/helpers/people.ts';
+import { arriving } from '#tests/helpers/proxied-event.ts';
 import { load } from './+page.server.ts';
 
 async function signedIn(role: 'admin' | 'member') {
@@ -35,7 +36,13 @@ describe('the Settings page load and its Recovery panel (SPEC-SERVER-INSTALL I17
 	it("I17: admins get this server's recovery facts, with their own email in the commands", async () => {
 		registerServedCertificate({ kind: 'plain' });
 		const as = await signedIn('admin');
-		const shown = await thrown(() => invoke(load, '/settings', as, {}));
+		const shown = await thrown(() =>
+			arriving(
+				{ connection: as.address, forwardedFor: null },
+				{ user: as.session.user, form: {} },
+				(event) => load(event as Parameters<typeof load>[0])
+			)
+		);
 		if (shown.kind !== 'returned') throw new Error(JSON.stringify(shown));
 		expect(shown.value).toMatchObject({
 			recovery: {

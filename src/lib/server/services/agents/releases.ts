@@ -83,8 +83,15 @@ function fileFacts(path: string): { size: number; sha256: string } {
 }
 
 /**
- * The build installs hand out for `target`: the newest signed one, or, while
- * the server has no signed build at all, the newest unsigned one. Signed
+ * Which builds may leave the server (SPEC-SECURITY-HARDENING A7): only signed ones, first
+ * installs included; `any` is for the dev server alone, so a build can be tried before it is
+ * signed. The routes choose it: whether this is the dev server is theirs to know.
+ */
+export type ServedBuilds = 'signed' | 'any';
+
+/**
+ * The build installs hand out for `target`: the newest signed one, or, on the
+ * dev server while it has no signed build at all, the newest unsigned one. Signed
  * builds win because a newly installed agent can then update itself, and
  * because an older unsigned folder with a plain version (`0.1.0`) would
  * otherwise outrank every development build of that version
@@ -93,13 +100,14 @@ function fileFacts(path: string): { size: number; sha256: string } {
 export function latestRelease(
 	releasesPath: string,
 	target: AgentTarget,
-	origin: string
+	origin: string,
+	serve: ServedBuilds
 ): ReleaseManifest | undefined {
 	const versions = versionsFor(releasesPath, target);
 	const signed = versions.filter((candidate) =>
 		existsSync(`${binaryPath(releasesPath, candidate, target)}.sig`)
 	);
-	const version = (signed.length > 0 ? signed : versions).at(-1);
+	const version = (signed.length > 0 || serve === 'signed' ? signed : versions).at(-1);
 	if (version === undefined) {
 		return undefined;
 	}
@@ -165,16 +173,20 @@ export function listReleases(
 				signed: existsSync(`${binaryPath(releasesPath, version, target)}.sig`)
 			}))
 		)
-		.sort((a, b) => compareAgentVersions(b.version, a.version) || a.target.localeCompare(b.target));
+		.sort((a, b) => {
+			const byVersion = compareAgentVersions(b.version, a.version);
+			return byVersion === 0 ? a.target.localeCompare(b.target) : byVersion;
+		});
 }
 
 /** What Add machine offers for `target` (SPEC-INSTALL-OPTIONS M2). */
 export function agentDownload(
 	releasesPath: string,
 	target: AgentTarget,
-	origin: string
+	origin: string,
+	serve: ServedBuilds
 ): AgentDownload {
-	const manifest = latestRelease(releasesPath, target, origin);
+	const manifest = latestRelease(releasesPath, target, origin, serve);
 	return manifest === undefined
 		? { kind: 'none', target }
 		: {
@@ -187,7 +199,7 @@ export function agentDownload(
 }
 
 /**
- * A release binary (a few MB), or undefined if there is no such build. Test
+ * A release binary (a few MB), or undefined if there is no such build this server may hand out. Test
  * builds are served from their own folder, so a Test machine can download the
  * build it was offered.
  */
@@ -195,14 +207,17 @@ export function releaseFile(
 	releasesPath: string,
 	testBuildsPath: string,
 	version: string,
-	target: AgentTarget
+	target: AgentTarget,
+	serve: ServedBuilds
 ): { body: Uint8Array<ArrayBuffer>; size: number; fileName: string } | undefined {
 	if (!isAgentVersion(version)) {
 		return undefined;
 	}
 	const path = [releasesPath, ...(isPrereleaseVersion(version) ? [testBuildsPath] : [])]
 		.map((folder) => binaryPath(folder, version, target))
-		.find((candidate) => existsSync(candidate));
+		.find(
+			(candidate) => existsSync(candidate) && (serve === 'any' || existsSync(`${candidate}.sig`))
+		);
 	if (path === undefined) {
 		return undefined;
 	}

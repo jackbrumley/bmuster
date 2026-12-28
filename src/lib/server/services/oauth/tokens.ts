@@ -84,13 +84,13 @@ function issue(
 			expiresAt: new Date(now + LIFETIMES.accessMs)
 		})
 		.run();
-	let refresh: string | undefined;
+	let refreshToken: string | undefined;
 	if (grant.scopes.includes('offline_access')) {
-		refresh = newSecret('bmrt_');
+		refreshToken = newSecret('bmrt_');
 		database
 			.insert(oauthTokens)
 			.values({
-				hash: hashSecret(refresh),
+				hash: hashSecret(refreshToken),
 				grantId: grant.id,
 				kind: 'refresh',
 				familyId: family.id,
@@ -106,7 +106,7 @@ function issue(
 			token_type: 'Bearer',
 			expires_in: Math.floor(LIFETIMES.accessMs / 1000),
 			scope: grant.scopes.join(' '),
-			refresh_token: refresh
+			refresh_token: refreshToken
 		}
 	};
 }

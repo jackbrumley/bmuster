@@ -1,6 +1,6 @@
 import { extensionOf, runCommand } from './fs.ts';
 import type { Reporter } from './report.ts';
-import type { SourceFile } from './source-file.ts';
+import { isServerOnly, isTestFile, type SourceFile } from './source-file.ts';
 
 /** Extensions whose file and folder names must be kebab-case. */
 const namingExtensions = new Set(['.ts', '.svelte', '.js', '.css', '.sql', '.md', '.json']);
@@ -80,7 +80,7 @@ function isKebabCaseFilePath(relPath: string): boolean {
 		if (!isFile) {
 			// Endpoint folders named after the file they serve: `manifest.json/+server.ts`, `install.sh/+server.ts`.
 			const served = /^(.+)\.(json|xml|txt|webmanifest|sh|ps1)$/.exec(segment);
-			if (!kebabCaseRegex.test(served ? (served[1] ?? '') : segment)) return false;
+			if (!kebabCaseRegex.test(served === null ? segment : (served[1] ?? ''))) return false;
 			continue;
 		}
 		if (ROUTE_FILE_REGEX.test(segment)) continue;
@@ -90,7 +90,7 @@ function isKebabCaseFilePath(relPath: string): boolean {
 		// Inner suffixes: `x.test.ts`, `x.svelte.ts`, `x.svelte.test.ts`, `x.server.ts`, `x.d.ts`, `x.json.ts`.
 		for (;;) {
 			const suffix = /\.(test|svelte|server|d|json)$/.exec(stem);
-			if (!suffix) break;
+			if (suffix === null) break;
 			stem = stem.slice(0, suffix.index);
 		}
 		if (stem.includes('[') && stem.includes(']')) continue;
@@ -162,6 +162,23 @@ export function checkFileSize(
 	}
 }
 
+/** A route's server file validates, calls a service and replies: under 200 lines (AGENTS.md §6). */
+const routeServerLimit = 200;
+
+/** `route-server-file-size`: route server files that have grown logic of their own. */
+export function checkRouteServerFileSize(file: SourceFile, { violation }: Reporter): void {
+	const { relPath, content } = file;
+	if (!relPath.startsWith('src/routes/') || !isServerOnly(relPath) || isTestFile(relPath)) return;
+	// The line of the last character: a final newline does not start another line.
+	const lines = file.lineAt(content.length - 1);
+	if (lines < routeServerLimit) return;
+	violation(
+		'route-server-file-size',
+		relPath,
+		`Route server file has ${lines} lines (must stay under ${routeServerLimit})`
+	);
+}
+
 /**
  * Paths as git tracks them must be kebab-case too: a case-only rename git
  * did not pick up passes on a case-insensitive disk but breaks Linux builds.
@@ -177,7 +194,7 @@ export async function verifyGitTrackedFileCasing(
 	}
 	for (const trackedPath of result.stdout.split('\n')) {
 		const relPath = trackedPath.trim();
-		if (!relPath || /(^|\/)migrations(\/|$)/.test(relPath)) continue;
+		if (relPath === '' || /(^|\/)migrations(\/|$)/.test(relPath)) continue;
 		if (namingExtensions.has(extensionOf(relPath)) && !isKebabCaseFilePath(relPath)) {
 			violation(
 				'git-naming-case',

@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { resolve } from '$app/paths';
 import type { MachineStatusEvent } from '#lib/domain/machines/machine-events.ts';
 import type { Machine } from '#lib/domain/machines/machine.ts';
+import type { ConsoleRole } from '#lib/domain/users/user.ts';
 import { FakeEventSource, feed } from '#tests/helpers/fake-event-source.ts';
 import MachinesPage from './+page.svelte';
 import type { PageData } from './$types';
@@ -69,19 +70,22 @@ type Rollout = PageData['rollout'];
 function renderPage(
 	machines: Machine[] = MACHINES,
 	rollout: Rollout = { kind: 'none' },
-	canUpdateAgents = true
+	canUpdateAgents = true,
+	role: ConsoleRole = 'admin'
 ) {
 	return render(MachinesPage, {
 		params: {},
 		form: undefined,
 		data: {
-			user: { id: 'a', name: 'Ada', email: 'ada@example.com', role: 'admin' },
+			user: { id: 'a', name: 'Ada', email: 'ada@example.com', role },
 			localNetworkMode: false,
 			canUpdateAgents,
 			serverUpdate: null,
 			runCommands: false,
 			assistant: { kind: 'none' },
 			approvals: { kind: 'hidden' },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: NOW,
 			rollout,
@@ -415,7 +419,7 @@ describe('Machines export (SPEC-CSV-EXPORT X1, X6)', () => {
 		const header = screen.container.querySelector('header .actions');
 		expect(
 			[...(header?.querySelectorAll('button') ?? [])].map((button) => button.textContent.trim())
-		).toEqual(['Cards', 'Table', 'Export']);
+		).toEqual(['Cards', 'Table', 'Export', 'Add machine']);
 	});
 
 	it('X6: Cards view exports the search and filter, in list order', async () => {
@@ -573,5 +577,25 @@ describe('Machines list, live (SPEC-PRESENCE P5)', () => {
 				screen.getByRole('link', { name: 'command by Jack Brumley (asked via Claude Code)' })
 			)
 			.toHaveAttribute('href', `/commands/${runId}?machine=${id}`);
+	});
+});
+
+describe('Add machine in the header (SPEC-PHONE-SESSIONS PS17)', () => {
+	it('PS17: opens Add machine for an admin, with machines and without', async () => {
+		for (const machines of [MACHINES, []]) {
+			goto.mockClear();
+			const screen = await renderPage(machines);
+			await screen.getByRole('button', { name: 'Add machine' }).click();
+			expect(goto).toHaveBeenCalledWith(resolve('/(console)/add'));
+			await screen.unmount();
+		}
+	});
+
+	it('PS17: is not offered to a member', async () => {
+		const screen = await renderPage(MACHINES, { kind: 'none' }, false, 'member');
+		await expect.element(screen.getByRole('heading', { name: 'Machines' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Add machine' }))
+			.not.toBeInTheDocument();
 	});
 });

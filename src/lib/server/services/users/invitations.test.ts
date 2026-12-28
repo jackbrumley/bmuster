@@ -39,7 +39,7 @@ async function setUp(email: 'on' | 'off') {
 	return { database, admin: toConsoleUser(adminRow) };
 }
 
-const context = { secretsKey: SECRETS_KEY, adminOrigin: ADMIN_ORIGIN };
+const context = { secretsKey: SECRETS_KEY, adminOrigin: ADMIN_ORIGIN, ip: '192.0.2.7' };
 
 function tokenFrom(url: string): string {
 	const token = url.split('/invite/')[1];
@@ -93,7 +93,7 @@ describe('invitations (E5)', () => {
 		expect(accepted.kind).toBe('accepted');
 		const signIn = await signInWithPassword(
 			database,
-			{ email: 'ada@example.test', password: 'ada chooses this' },
+			{ email: 'ada@example.test', password: 'ada chooses this', remember: false },
 			CLIENT,
 			NOW + 2000
 		);

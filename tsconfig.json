@@ -8,6 +8,8 @@
 		"noImplicitReturns": true,
 		"allowUnreachableCode": false,
 		"allowUnusedLabels": false,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
 		"noFallthroughCasesInSwitch": true,
 		"noPropertyAccessFromIndexSignature": true,
 		"verbatimModuleSyntax": true,

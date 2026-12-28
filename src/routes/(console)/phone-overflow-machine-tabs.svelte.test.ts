@@ -145,7 +145,7 @@ const PAGES: PhonePage[] = [
 						localPage: {
 							kind: 'reported',
 							address: `https://${LONG_HOSTNAME}:47100/`,
-							fingerprint: 'AB:'.repeat(31) + 'AB',
+							fingerprint: `${'AB:'.repeat(31)}AB`,
 							reportedIso: '2026-11-12T00:00:00.000Z'
 						},
 						machineGroups: MACHINE_GROUPS,

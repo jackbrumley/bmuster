@@ -191,6 +191,7 @@ describe('the drop zone', () => {
 			.toBeVisible();
 		await expect.element(allowed.screen.getByRole('button', { name: 'Transfers' })).toBeVisible();
 		await allowed.screen.unmount();
+		sessionStorage.clear();
 		const refused = await open(CONTROL, 'Connect');
 		await expect.element(refused.screen.getByRole('button', { name: 'Keys' })).toBeVisible();
 		await expect

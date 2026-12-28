@@ -79,8 +79,9 @@ describe('server restart monitor (SPEC-SERVER-UPDATES SU9)', () => {
 		expect(read).toHaveBeenCalledTimes(3);
 		expect(onReturned).toHaveBeenCalledOnce();
 		expect(onReturned.mock.calls[0]?.[0].kind).toBe('ready');
-		if (onReturned.mock.calls[0]?.[0].kind === 'ready')
+		if (onReturned.mock.calls[0]?.[0].kind === 'ready') {
 			expect(onReturned.mock.calls[0][0].view.installedVersion).toBe('0.4.1');
+		}
 		handle.stop();
 	});
 
@@ -95,8 +96,9 @@ describe('server restart monitor (SPEC-SERVER-UPDATES SU9)', () => {
 				expect(onReturned).toHaveBeenCalledOnce();
 			});
 			expect(onReturned.mock.calls[0]?.[0].kind).toBe('failed');
-			if (onReturned.mock.calls[0]?.[0].kind === 'failed')
+			if (onReturned.mock.calls[0]?.[0].kind === 'failed') {
 				expect(onReturned.mock.calls[0][0].view.operation.phase).toBe(phase);
+			}
 			expect(read).toHaveBeenCalledOnce();
 		}
 	);

@@ -17,6 +17,8 @@
 	import { deletedReplySchema, providerReplySchema } from '#lib/schemas/auth/identity-providers.ts';
 	import {
 		DEFAULT_SCOPES,
+		providerMoved,
+		SECRET_NEEDED_AGAIN,
 		newPeopleLabel,
 		providerPreset,
 		type IdentityProviderView,
@@ -38,6 +40,7 @@
 	let issuer = $state('');
 	let clientId = $state('');
 	let clientSecret = $state('');
+	let secretError = $state<string | undefined>(undefined);
 	let scopes = $state('');
 	let newPeople = $state<NewPeopleMode>('invited');
 	let enabled = $state<'on' | 'off'>('on');
@@ -82,6 +85,7 @@
 		newPeople = 'invited';
 		enabled = 'on';
 		problem = undefined;
+		secretError = undefined;
 	}
 
 	function openEdit(provider: IdentityProviderView): void {
@@ -95,11 +99,13 @@
 		newPeople = provider.newPeople;
 		enabled = provider.enabled ? 'on' : 'off';
 		problem = undefined;
+		secretError = undefined;
 	}
 
 	function close(): void {
 		panel = { kind: 'closed' };
 		problem = undefined;
+		secretError = undefined;
 	}
 
 	function fields(): Record<string, unknown> {
@@ -115,6 +121,15 @@
 	}
 
 	async function save(): Promise<void> {
+		secretError =
+			editing !== undefined &&
+			clientSecret === '' &&
+			providerMoved(editing, { issuer: issuer.trim(), clientId: clientId.trim() })
+				? SECRET_NEEDED_AGAIN
+				: undefined;
+		if (secretError !== undefined) {
+			return;
+		}
 		busy = true;
 		const result =
 			panel.kind === 'edit'
@@ -284,7 +299,7 @@
 		autocomplete="off"
 		autocapitalize="off"
 		required={panel.kind === 'add'}
-		error={undefined}
+		error={secretError}
 		bind:value={clientSecret}
 	/>
 	<TextField

@@ -1,6 +1,7 @@
 import { createUserRequestSchema } from '#lib/schemas/users/users.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
+import { rechecked } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { wakeEmailWorker } from '#lib/server/services/email/email-worker.ts';
 import { addUserAndInvite } from '#lib/server/services/users/invitations.ts';
@@ -16,21 +17,23 @@ export const GET: RequestHandler = route.admin(() => Response.json({ users: list
  * in (SPEC-EMAIL E5): emailed when email is set up, otherwise a link the
  * admin passes on.
  */
-export const POST: RequestHandler = route.admin(async ({ request, url }, { user }) => {
-	const parsed = createUserRequestSchema.safeParse(await readJson(request));
-	if (!parsed.success) {
-		return invalidRequest(parsed.error);
-	}
-	const result = await addUserAndInvite(
-		database,
-		user,
-		parsed.data,
-		{ secretsKey: env.secretsKey, adminOrigin: url.origin },
-		Date.now()
-	);
-	if (result.kind === 'refused') {
-		return Response.json({ message: result.message }, { status: result.status });
-	}
-	wakeEmailWorker();
-	return Response.json({ user: result.user, invitation: result.invitation }, { status: 201 });
-});
+export const POST: RequestHandler = route.admin(
+	rechecked(async ({ request, url, getClientAddress }, { user }) => {
+		const parsed = createUserRequestSchema.safeParse(await readJson(request));
+		if (!parsed.success) {
+			return invalidRequest(parsed.error);
+		}
+		const result = await addUserAndInvite(
+			database,
+			user,
+			parsed.data,
+			{ secretsKey: env.secretsKey, adminOrigin: url.origin, ip: getClientAddress() },
+			Date.now()
+		);
+		if (result.kind === 'refused') {
+			return Response.json({ message: result.message }, { status: result.status });
+		}
+		wakeEmailWorker();
+		return Response.json({ user: result.user, invitation: result.invitation }, { status: 201 });
+	})
+);

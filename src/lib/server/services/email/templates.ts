@@ -192,3 +192,44 @@ export function notificationEmail(content: {
 		footer: `You are getting this because of the notification rule "${content.ruleDescription}". An admin can change it in Settings → Notifications.`
 	});
 }
+
+/** A security change (SPEC-SECURITY-HARDENING A9), for an admin or the address an account had. */
+export function securityAlertEmail(
+	alert: { summary: string; madeBy: string; atIso: string; consoleUrl: string },
+	reader: 'admin' | 'old-address'
+): RenderedEmail {
+	return renderEmail({
+		subject: 'BMuster security change',
+		heading: 'A security change was made',
+		blocks: [
+			{ kind: 'paragraph', text: alert.summary },
+			{
+				kind: 'facts',
+				rows: [
+					{ label: 'Made by', value: alert.madeBy },
+					{ label: 'When', value: alert.atIso }
+				]
+			},
+			{
+				kind: 'paragraph',
+				text:
+					reader === 'admin'
+						? 'If nobody you know did this, check Activity in BMuster now and sign everyone else out.'
+						: 'If you did not expect this, tell a BMuster admin now.'
+			},
+			...(reader === 'admin'
+				? [
+						{
+							kind: 'button' as const,
+							label: 'Open Activity',
+							url: `${alert.consoleUrl}/activity`
+						}
+					]
+				: [])
+		],
+		footer:
+			reader === 'admin'
+				? 'Every BMuster admin gets these alerts. They cannot be turned off.'
+				: 'You are getting this because your BMuster account used this address until now.'
+	});
+}

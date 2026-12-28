@@ -211,6 +211,20 @@
       "when": 1794702415764,
       "tag": "0029_freezing_lord_tyger",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798443291677,
+      "tag": "0030_typical_stark_industries",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798448102517,
+      "tag": "0031_cultured_shadowcat",
+      "breakpoints": true
     }
   ]
 }

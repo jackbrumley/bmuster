@@ -22,7 +22,7 @@ import { apiEvents } from '#lib/utils/api-client.ts';
 const FALLBACK_REFRESH_MS = 15_000;
 
 export class LiveStatuses {
-	#pushed = new SvelteMap<string, { status: MachineStatus; atMs: number }>();
+	readonly #pushed = new SvelteMap<string, { status: MachineStatus; atMs: number }>();
 
 	/** The server time of the newest event, for "Offline · just now" (0 before any). */
 	latestAtMs = $state(0);

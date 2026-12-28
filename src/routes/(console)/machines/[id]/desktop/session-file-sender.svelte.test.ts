@@ -60,7 +60,10 @@ function fakeApi(refuse: Record<string, string>, rows: TransferRow[]) {
 function sender(api: SessionFilesApi, notices: string[], sharing = false) {
 	return new SessionFileSender(api, 'PC-12', () => sharing, {
 		notify: (tone, text) => notices.push(`${tone}: ${text}`),
-		wait: () => new Promise((resolve) => setTimeout(resolve, 5))
+		wait: () =>
+			new Promise((resolve) => {
+				setTimeout(resolve, 5);
+			})
 	});
 }
 

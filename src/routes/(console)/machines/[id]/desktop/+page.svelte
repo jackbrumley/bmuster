@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { hasPermission, type Permission } from '#lib/domain/access/access.ts';
+	import { asksFirst, hasPermission } from '#lib/domain/access/access.ts';
 	import type { DesktopMode } from '#lib/domain/sessions/session.ts';
 	import { signedInUserOf } from '#lib/domain/machines/machine.ts';
 	import { machinePresence } from '#lib/runes/machine-presence.svelte.ts';
@@ -27,12 +27,6 @@
 	const presenceStatus = $derived(presence.status);
 	const canWatch = $derived(hasPermission(data.grants, 'desktop-view'));
 	const canControl = $derived(hasPermission(data.grants, 'desktop-control'));
-
-	/** True when the person's rules for this mode ask the person at the screen first. */
-	function asksFirst(mode: DesktopMode): boolean {
-		const needed: Permission = mode === 'control' ? 'desktop-control' : 'desktop-view';
-		return data.grants.some((grant) => grant.permission === needed && grant.consent === 'ask');
-	}
 </script>
 
 {#if !canWatch}
@@ -55,7 +49,7 @@
 				<DesktopStart
 					user={signedInUserOf(machine)}
 					{canControl}
-					asksFirst={asksFirst(canControl ? 'control' : 'watch')}
+					asksFirst={asksFirst(data.grants, canControl ? 'desktop-control' : 'desktop-view')}
 					onstart={begin}
 				/>
 			{/snippet}

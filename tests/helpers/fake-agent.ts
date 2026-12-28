@@ -20,7 +20,7 @@ export type FakeAgent = {
 	machineId: string;
 	privateKey: KeyObject;
 	publicKeyBase64: string;
-	signed(method: string, path: string, body: string, timestampMs: number): SignedRequest;
+	signed: (method: string, path: string, body: string, timestampMs: number) => SignedRequest;
 };
 
 /** Enrols a machine the way the Rust agent does, and can sign requests as it. */

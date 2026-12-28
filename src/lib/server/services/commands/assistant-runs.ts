@@ -16,7 +16,13 @@ import { assistantLabel } from '#lib/domain/mcp/mcp.ts';
 import type { ApproveRequest } from '#lib/schemas/commands/approvals.ts';
 import { commandScriptSchema } from '#lib/schemas/commands/commands.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { machineIdsWith, permissionsFor, visibleMachineIds } from '../access/access.ts';
+import {
+	askingFirst,
+	asksFirstMessage,
+	machineIdsWith,
+	permissionsFor,
+	visibleMachineIds
+} from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
 import { publishLive } from '../live/live-events.ts';
 import { activeMachineNames, machineAgentFacts } from '../machines/machine-views.ts';
@@ -80,6 +86,19 @@ export function refuse(message: string): ToolRefusal {
 	return { kind: 'refused', message };
 }
 
+function namesOf(names: ReadonlyMap<string, string>, machineIds: readonly string[]): string {
+	return machineIds.map((id) => names.get(id) ?? 'a removed machine').join(', ');
+}
+
+/** For whoever approves: it is the requester's rule that asks first, not their own. */
+function askedForRefusal(
+	requester: string,
+	names: ReadonlyMap<string, string>,
+	machineIds: readonly string[]
+): string {
+	return `${requester}'s AI commands on ${namesOf(names, machineIds)} asks the person at the screen first, and BMuster cannot ask yet.`;
+}
+
 /**
  * The machines named, each by id or by a name no other machine open to AI shares (the machines
  * list_machines shows). A machine without `ai-commands` refuses the whole call, naming it, and
@@ -116,6 +135,10 @@ export function resolveMachines(
 	}
 	if (new Set(ids).size !== ids.length) {
 		return refuse('A machine is named twice. Name each machine once.');
+	}
+	const asking = askingFirst(context.database, context.principal.user, ids, ['ai-commands']);
+	if (asking.length > 0) {
+		return refuse(`${asksFirstMessage(namesOf(names, asking))} Nothing was asked.`);
 	}
 	return { kind: 'ok', ids };
 }
@@ -375,13 +398,19 @@ function requesterRefusal(
 				(granted) => granted.permission === 'ai-commands'
 			)
 	);
-	return lacking.length === 0
+	if (lacking.length > 0) {
+		return {
+			kind: 'refused',
+			status: 403,
+			message: `${requester.name} no longer has AI commands on ${namesOf(names, lacking)}.`
+		};
+	}
+	const asking = askingFirst(context.database, toConsoleUser(requester), machineIds, [
+		'ai-commands'
+	]);
+	return asking.length === 0
 		? undefined
-		: {
-				kind: 'refused',
-				status: 403,
-				message: `${requester.name} no longer has AI commands on ${lacking.map((id) => names.get(id) ?? 'a removed machine').join(', ')}.`
-			};
+		: { kind: 'refused', status: 409, message: askedForRefusal(requester.name, names, asking) };
 }
 
 /**
@@ -419,8 +448,12 @@ export async function approveRun(
 		return {
 			kind: 'refused',
 			status: 403,
-			message: `You cannot run commands on ${forbidden.map((id) => names.get(id) ?? 'a removed machine').join(', ')}, so you cannot approve this. Someone who can must approve it.`
+			message: `You cannot run commands on ${namesOf(names, forbidden)}, so you cannot approve this. Someone who can must approve it.`
 		};
+	}
+	const asking = askingFirst(context.database, context.user, machineIds, ['run-commands']);
+	if (asking.length > 0) {
+		return { kind: 'refused', status: 409, message: asksFirstMessage(namesOf(names, asking)) };
 	}
 	if (request.confirmCount !== machineIds.length) {
 		return {

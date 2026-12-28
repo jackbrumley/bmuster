@@ -1,15 +1,18 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
-import type {
-	IdentityProviderView,
-	NewPeopleMode,
-	ProviderKind,
-	SignInProvider
+import {
+	providerMoved,
+	SECRET_NEEDED_AGAIN,
+	type IdentityProviderView,
+	type NewPeopleMode,
+	type ProviderKind,
+	type SignInProvider
 } from '#lib/domain/auth/identity-provider.ts';
-import { identityProviders } from '../../database/schema.ts';
+import { identityProviders, userIdentities } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { openSecret, sealSecret } from '../../crypto/secret-box.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { alertAdmins, type ChangedBy } from '../notifications/security-alerts.ts';
 
 /**
  * OpenID Connect providers (SPEC-SIGN-IN S9). The client secret is sealed
@@ -75,6 +78,23 @@ export function signInProviders(database: Queryable): SignInProvider[] {
 		.all();
 }
 
+/** The enabled providers someone has not linked yet: the Account page's Link buttons. */
+export function linkableProviders(
+	database: Queryable,
+	userId: string
+): { id: string; name: string }[] {
+	const linked = database
+		.select({ providerId: userIdentities.providerId })
+		.from(userIdentities)
+		.where(eq(userIdentities.userId, userId));
+	return database
+		.select({ id: identityProviders.id, name: identityProviders.name })
+		.from(identityProviders)
+		.where(and(eq(identityProviders.enabled, true), notInArray(identityProviders.id, linked)))
+		.orderBy(asc(identityProviders.name))
+		.all();
+}
+
 export function providerForSignIn(
 	database: Queryable,
 	id: string,
@@ -110,7 +130,7 @@ function auditDetail(fields: ProviderFields): Record<string, string> {
 
 export function addProvider(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	fields: ProviderFields & { clientSecret: string },
 	secretsKey: Buffer,
 	now: number
@@ -132,12 +152,18 @@ export function addProvider(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'provider-added',
 				target: row.name,
 				machineId: null,
 				detail: auditDetail(fields)
 			},
+			now
+		);
+		alertAdmins(
+			transaction,
+			{ kind: 'provider-added', provider: row.name },
+			{ kind: 'user', ...by },
 			now
 		);
 		return toView(row);
@@ -146,14 +172,20 @@ export function addProvider(
 
 export type SecretChange = { kind: 'keep' } | { kind: 'replace'; value: string };
 
+export type ProviderChange =
+	| { kind: 'done'; provider: IdentityProviderView }
+	| { kind: 'not-found' }
+	| { kind: 'refused'; message: string };
+
+/** The saved client secret stays only while the issuer and client id do (SPEC-SECURITY-HARDENING A1). */
 export function updateProvider(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	id: string,
 	fields: ProviderFields & { clientSecret: SecretChange },
 	secretsKey: Buffer,
 	now: number
-): IdentityProviderView | undefined {
+): ProviderChange {
 	return database.transaction((transaction) => {
 		const existing = transaction
 			.select()
@@ -161,7 +193,10 @@ export function updateProvider(
 			.where(eq(identityProviders.id, id))
 			.get();
 		if (existing === undefined) {
-			return undefined;
+			return { kind: 'not-found' };
+		}
+		if (fields.clientSecret.kind === 'keep' && providerMoved(existing, fields)) {
+			return { kind: 'refused', message: SECRET_NEEDED_AGAIN };
 		}
 		const secret =
 			fields.clientSecret.kind === 'replace'
@@ -184,7 +219,7 @@ export function updateProvider(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'provider-changed',
 				target: fields.name,
 				machineId: null,
@@ -200,14 +235,22 @@ export function updateProvider(
 			.from(identityProviders)
 			.where(eq(identityProviders.id, id))
 			.get();
-		return updated === undefined ? undefined : toView(updated);
+		alertAdmins(
+			transaction,
+			{ kind: 'provider-changed', provider: fields.name },
+			{ kind: 'user', ...by },
+			now
+		);
+		return updated === undefined
+			? { kind: 'not-found' }
+			: { kind: 'done', provider: toView(updated) };
 	});
 }
 
 /** Deletes a provider and the account links made through it (people keep their accounts). */
 export function deleteProvider(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	id: string,
 	now: number
 ): boolean {
@@ -224,12 +267,18 @@ export function deleteProvider(
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'provider-deleted',
 				target: existing.name,
 				machineId: null,
 				detail: { kind: existing.kind, issuer: existing.issuer }
 			},
+			now
+		);
+		alertAdmins(
+			transaction,
+			{ kind: 'provider-deleted', provider: existing.name },
+			{ kind: 'user', ...by },
 			now
 		);
 		return true;

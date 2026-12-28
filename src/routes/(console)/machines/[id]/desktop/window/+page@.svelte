@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hasPermission } from '#lib/domain/access/access.ts';
+	import { asksFirst, hasPermission } from '#lib/domain/access/access.ts';
 	import type { DesktopMode } from '#lib/domain/sessions/session.ts';
 	import { signedInUserOf } from '#lib/domain/machines/machine.ts';
 	import WindowFrame from '#lib/shell/window-frame.svelte';
@@ -20,15 +20,6 @@
 
 	const machine = $derived(data.machine);
 	const canControl = $derived(hasPermission(data.grants, 'desktop-control'));
-
-	/** The rules for this mode ask the person at the screen first (BMuster cannot ask yet). */
-	const asksFirst = $derived(
-		data.grants.some(
-			(grant) =>
-				grant.permission === (canControl ? 'desktop-control' : 'desktop-view') &&
-				grant.consent === 'ask'
-		)
-	);
 </script>
 
 <svelte:head>
@@ -44,7 +35,12 @@
 		frame={{ kind: 'window' }}
 	>
 		{#snippet start(begin: (mode: DesktopMode) => void)}
-			<DesktopStart user={signedInUserOf(machine)} {canControl} {asksFirst} onstart={begin} />
+			<DesktopStart
+				user={signedInUserOf(machine)}
+				{canControl}
+				asksFirst={asksFirst(data.grants, canControl ? 'desktop-control' : 'desktop-view')}
+				onstart={begin}
+			/>
 		{/snippet}
 	</DesktopView>
 </WindowFrame>

@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { IconDevices, IconLockAccess, IconSearch } from '@tabler/icons-svelte-runes';
+	import { IconDevices, IconLockAccess, IconPlus, IconSearch } from '@tabler/icons-svelte-runes';
 	import ChipGroup from '#lib/ui/chip-group.svelte';
 	import type { DataTableSort } from '#lib/ui/data-table/data-table-types.ts';
 	import EmptyState from '#lib/ui/empty-state.svelte';
@@ -72,6 +72,8 @@
 
 	/** Select mode (SPEC-COMMANDS C1–C5), for people who may run commands somewhere. */
 	const selection = new MachineSelection();
+	/** Admins add machines; while machines are being picked, Done is the page's one main action. */
+	const canAdd = $derived(data.user.role === 'admin' && !selection.active);
 	const groups = $derived(data.commands.kind === 'allowed' ? data.commands.groups : []);
 	const runnable = $derived(
 		new Set(data.commands.kind === 'allowed' ? data.commands.runnable : [])
@@ -171,9 +173,11 @@
 </script>
 
 {#snippet headerActions()}
-	<ChipGroup label="View" options={viewOptions} bind:value={() => view, pickView} />
-	<ExportButton href={exportHref} />
-	{#if data.commands.kind === 'allowed'}
+	{#if machines.length > 0}
+		<ChipGroup label="View" options={viewOptions} bind:value={() => view, pickView} />
+		<ExportButton href={exportHref} />
+	{/if}
+	{#if machines.length > 0 && data.commands.kind === 'allowed'}
 		{#if selection.active}
 			<Button
 				variant="primary"
@@ -194,12 +198,22 @@
 			>
 		{/if}
 	{/if}
+	{#if canAdd}
+		<Button
+			variant="primary"
+			size="compact"
+			type="button"
+			onclick={() => {
+				void goto(resolve('/(console)/add'));
+			}}><IconPlus size={18} />Add machine</Button
+		>
+	{/if}
 {/snippet}
 
 <PageHeader
 	title="Machines"
 	{summary}
-	actions={data.view.kind === 'machines' && machines.length > 0 ? headerActions : undefined}
+	actions={machines.length > 0 || canAdd ? headerActions : undefined}
 />
 
 {#if data.rollout.kind === 'rollout' && data.rollout.paused.kind === 'paused' && data.rollout.paused.by === 'system'}

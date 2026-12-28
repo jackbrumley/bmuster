@@ -17,6 +17,7 @@
 	} from './floating-memory.ts';
 	import type { FloatingPosition } from './floating-position.ts';
 	import type { ChromeExit, SessionChrome } from './session-chrome.svelte.ts';
+	import type { SheetCover } from './sheet-layout.ts';
 	import type { TouchMode } from './touch-gestures.ts';
 
 	/**
@@ -112,6 +113,9 @@
 			bind:fab
 			bind:position={memory.button}
 			onmoved={remember}
+			oncover={(cover: SheetCover) => {
+				chrome.cover = cover;
+			}}
 			expand={form === 'bar' ? expand : undefined}
 			actions={chrome.actions}
 			status={chrome.status}

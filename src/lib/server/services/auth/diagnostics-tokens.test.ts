@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { diagnosticsTokens } from '#lib/server/database/schema.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW } from '#tests/helpers/people.ts';
 import { listAudit } from '../audit/audit.ts';
 import { disableUser, setRole } from '../users/users.ts';
 import {
@@ -75,9 +75,15 @@ describe('diagnostics tokens (SPEC-AGENT-LOGS AL10)', () => {
 			{ name: 'laptop', days: 30, userId: admin.id },
 			NOW
 		);
-		expect(revokeDiagnosticsToken(database, id, other.id, NOW + 1)).toBe('revoked');
-		expect(revokeDiagnosticsToken(database, id, other.id, NOW + 2)).toBe('already-ended');
-		expect(revokeDiagnosticsToken(database, crypto.randomUUID(), other.id, NOW)).toBe('not-found');
+		expect(revokeDiagnosticsToken(database, id, { kind: 'user', userId: other.id }, NOW + 1)).toBe(
+			'revoked'
+		);
+		expect(revokeDiagnosticsToken(database, id, { kind: 'user', userId: other.id }, NOW + 2)).toBe(
+			'already-ended'
+		);
+		expect(
+			revokeDiagnosticsToken(database, crypto.randomUUID(), { kind: 'user', userId: other.id }, NOW)
+		).toBe('not-found');
 		expect(authenticateDiagnosticsToken(database, token, NOW + 3)).toEqual({ kind: 'invalid' });
 		expect(listAudit(database, 1)[0]).toMatchObject({
 			kind: 'diagnostics-token-revoked',
@@ -97,14 +103,18 @@ describe('diagnostics tokens (SPEC-AGENT-LOGS AL10)', () => {
 			{ name: 'b', days: 90, userId: other.id },
 			NOW
 		).token;
-		expect(setRole(database, other.id, admin.id, 'member', NOW)).toMatchObject({ kind: 'done' });
+		expect(setRole(database, changedBy(other.id), admin.id, 'member', NOW)).toMatchObject({
+			kind: 'done'
+		});
 		expect(authenticateDiagnosticsToken(database, first, NOW)).toEqual({ kind: 'invalid' });
 		const third = await addTestUser(database, {
 			email: 'third@example.com',
 			role: 'admin',
 			password: null
 		});
-		expect(disableUser(database, third.id, other.id, NOW)).toMatchObject({ kind: 'done' });
+		expect(disableUser(database, changedBy(third.id), other.id, NOW)).toMatchObject({
+			kind: 'done'
+		});
 		expect(authenticateDiagnosticsToken(database, second, NOW)).toEqual({ kind: 'invalid' });
 	});
 

@@ -165,6 +165,11 @@ export function hasPermission(grants: readonly Grant[], permission: Permission):
 	return grants.some((grant) => grant.permission === permission);
 }
 
+/** True when using this permission asks the person at the screen first. */
+export function asksFirst(grants: readonly Grant[], permission: Permission): boolean {
+	return grants.some((grant) => grant.permission === permission && grant.consent === 'ask');
+}
+
 /** A group of people (Groups page). */
 export type UserGroupView = {
 	id: string;

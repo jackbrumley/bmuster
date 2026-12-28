@@ -1,4 +1,4 @@
-import type { Permission } from '#lib/domain/access/access.ts';
+import type { Consent, Permission } from '#lib/domain/access/access.ts';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import { startSession } from '#lib/server/services/auth/sessions.ts';
 import type { StorageToolContext } from '#lib/server/services/mcp/storage-tools.ts';
@@ -24,7 +24,10 @@ import { addTestUser, NOW } from './people.ts';
 
 export const MINUTE = 60_000;
 
-export async function setUpStorageAssistant(patPermissions: Permission[]) {
+export async function setUpStorageAssistant(
+	patPermissions: Permission[],
+	consent: Consent = 'unattended'
+) {
 	const { database, admin, pat, machineId, relay } = await setUpFiles();
 	const kim = toConsoleUser(
 		await addTestUser(database, { email: 'kim@example.com', role: 'member', password: null })
@@ -35,7 +38,7 @@ export async function setUpStorageAssistant(patPermissions: Permission[]) {
 		memberIds: [pat.id],
 		machineIds: [machineId],
 		permissions: patPermissions,
-		consent: 'unattended'
+		consent
 	});
 	enableMcp(database, admin.id, [pat.id, kim.id]);
 	const agent = fakeAgent(relay, machineId);
@@ -51,7 +54,7 @@ export async function setUpStorageAssistant(patPermissions: Permission[]) {
 	if (check.kind !== 'valid') throw new Error('The assistant did not authenticate');
 	const principal: McpPrincipal = check.principal;
 	const sessionOf = (user: ConsoleUser): string =>
-		startSession(database, user.id, { ip: '192.0.2.2', userAgent: 'Vitest' }, NOW).token;
+		startSession(database, user.id, false, { ip: '192.0.2.2', userAgent: 'Vitest' }, NOW).token;
 	const sessions = new Map<string, string>();
 	const files = { relay, channels, secretsKey: SECRETS_KEY, ip: '192.0.2.9' };
 

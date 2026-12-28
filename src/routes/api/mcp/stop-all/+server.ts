@@ -11,9 +11,9 @@ import type { RequestHandler } from './$types';
  * ended, then every request waiting for approval cancelled and the machines not started of
  * running assistant runs.
  */
-export const POST: RequestHandler = route.admin((_event, { user }) => {
+export const POST: RequestHandler = route.admin(({ getClientAddress }, { user }) => {
 	const now = Date.now();
-	const grantsEnded = stopAllAiAccess(database, user.id, now);
+	const grantsEnded = stopAllAiAccess(database, { userId: user.id, ip: getClientAddress() }, now);
 	const runsCancelled = settleEndedGrantRuns({ database, runner: appRunner(), now });
 	settleEndedGrantCleanups(database, now);
 	return Response.json({ grantsEnded, runsCancelled });

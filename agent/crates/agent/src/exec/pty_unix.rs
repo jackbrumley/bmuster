@@ -59,6 +59,7 @@ fn winsize(size: PtySize) -> libc::winsize {
 fn set_cloexec(fd: libc::c_int) -> io::Result<()> {
     // SAFETY: fcntl on a descriptor we own.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    // SAFETY: as above; F_SETFD takes the flags as an integer.
     if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
         return Err(io::Error::last_os_error());
     }

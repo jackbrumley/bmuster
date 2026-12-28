@@ -47,6 +47,7 @@ pub(super) fn launch_of(command: &[OsString]) -> Result<Launch> {
             path: PathBuf::from(program),
             arg0: program.clone(),
             args: args.to_vec(),
+            command: None,
         },
         env: std::env::vars_os().collect(),
         cwd: std::env::current_dir().context("could not read the working folder")?,
@@ -311,6 +312,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_ne!(
+            // SAFETY: signal 0 only asks whether the process exists.
             unsafe { libc::kill(pid, 0) },
             0,
             "the background sleep was ended"

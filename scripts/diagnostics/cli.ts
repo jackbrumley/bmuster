@@ -387,13 +387,13 @@ async function watch(io: CliIo, id: string, query: URLSearchParams, output: Outp
 			else printChecks(io, checks, output);
 		}
 		// Watch starts from the newest records, whatever --since says about where they begin.
-		const logQuery = new URLSearchParams(query);
-		logQuery.delete('order');
-		if (newer !== undefined) logQuery.set('cursor', newer);
+		const pageQuery = new URLSearchParams(query);
+		pageQuery.delete('order');
+		if (newer !== undefined) pageQuery.set('cursor', newer);
 		const page = await get(
 			io,
 			`/api/diagnostics/machines/${id}/logs`,
-			logQuery,
+			pageQuery,
 			agentLogPageSchema
 		);
 		for (const record of [...page.records].reverse()) {

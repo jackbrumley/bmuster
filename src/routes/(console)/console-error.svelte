@@ -35,10 +35,6 @@
 	const serverError = $derived(isServerError(status));
 </script>
 
-<svelte:head>
-	<title>{copy.title} · BMuster</title>
-</svelte:head>
-
 {#if header === 'page'}
 	<PageHeader title={copy.title} summary={copy.explanation} actions={undefined} />
 {/if}

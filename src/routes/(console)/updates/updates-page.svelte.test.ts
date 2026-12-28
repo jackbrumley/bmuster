@@ -111,6 +111,8 @@ function renderPage(overrides: Partial<Data>) {
 			runCommands: false,
 			assistant: { kind: 'none' },
 			approvals: { kind: 'hidden' },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: NOW,
 			server: {

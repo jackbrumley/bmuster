@@ -5,6 +5,7 @@ import { getMachineOutput, listMachinesOutput } from '#lib/schemas/mcp/tools.ts'
 import type * as SafeFetch from '#lib/server/services/oauth/safe-fetch.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { machines } from '#lib/server/database/schema.ts';
+import { SESSION_COOKIE, startSession } from '#lib/server/services/auth/sessions.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import { enrolFakeAgent } from '#tests/helpers/fake-agent.ts';
@@ -22,7 +23,7 @@ import {
 	setByLastCall,
 	thrown
 } from '#tests/helpers/mcp.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { addTestUser, CLIENT, NOW } from '#tests/helpers/people.ts';
 import { FORM_ACTION_HEADER } from '#lib/server/hooks/security-headers.ts';
 import { GET as protectedResource } from '../../src/routes/.well-known/oauth-protected-resource/mcp/+server.ts';
 import { GET as authorizationServer } from '../../src/routes/.well-known/oauth-authorization-server/+server.ts';
@@ -154,6 +155,13 @@ beforeAll(async () => {
 	enableMcp(database, admin.id, [pat.id]);
 });
 
+/** Allow as Pat, who has no password and signed in a moment ago, so nothing is asked (SPEC-RECHECK A4). */
+function allowing(): EventOptions {
+	const { token: session } = startSession(database, pat.id, true, CLIENT, Date.now());
+	const options = posting({}, { kind: 'signed-in', user: pat });
+	return { ...options, headers: { ...options.headers, cookie: `${SESSION_COOKIE}=${session}` } };
+}
+
 type Authorised = { code: string; state: string; iss: string };
 
 /** The browser half: consent load, then Allow. Returns what came back on the redirect URI. */
@@ -166,13 +174,14 @@ async function authorise(query: Record<string, string>): Promise<Authorised> {
 	const allowed = await thrown(() =>
 		invoke(
 			actions.allow,
-			`/oauth/authorize?/allow`,
-			posting(query, { kind: 'signed-in', user: pat }),
+			`/oauth/authorize?/allow&${new URLSearchParams(query).toString()}`,
+			allowing(),
 			{}
 		)
 	);
-	if (allowed.kind !== 'redirect')
+	if (allowed.kind !== 'redirect') {
 		throw new Error(`Allow did not redirect: ${JSON.stringify(allowed)}`);
+	}
 	const back = new URL(allowed.location);
 	return {
 		code: back.searchParams.get('code') ?? '',

@@ -4,6 +4,7 @@ import type { Grant } from '#lib/domain/access/access.ts';
 import type { Machine } from '#lib/domain/machines/machine.ts';
 import DesktopTab from './desktop/+page.svelte';
 import FilesTab from './files/+page.svelte';
+import StorageTab from './storage/+page.svelte';
 import TerminalTab from './terminal/+page.svelte';
 import { presenceOf, underMachineLayout } from '#tests/helpers/machine-presence.ts';
 
@@ -38,6 +39,8 @@ function props(grants: Grant[]) {
 			runCommands: false,
 			assistant: { kind: 'none' as const },
 			approvals: { kind: 'hidden' as const },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: Date.parse('2026-11-07T12:00:00.000Z'),
 			machine: MACHINE,
@@ -66,7 +69,7 @@ describe('machine tabs without the permission (SPEC-ACCESS A6)', () => {
 	it('opens each tab when its permission is there', async () => {
 		const terminal = await render(
 			TerminalTab,
-			props([...VIEW_ONLY, { permission: 'terminal', consent: 'ask' }]),
+			props([...VIEW_ONLY, { permission: 'terminal', consent: 'unattended' }]),
 			layout()
 		);
 		await expect.element(terminal.getByRole('group', { name: 'Shell' })).toBeVisible();
@@ -74,7 +77,7 @@ describe('machine tabs without the permission (SPEC-ACCESS A6)', () => {
 		await terminal.unmount();
 		const desktop = await render(
 			DesktopTab,
-			props([...VIEW_ONLY, { permission: 'desktop-view', consent: 'ask' }]),
+			props([...VIEW_ONLY, { permission: 'desktop-view', consent: 'unattended' }]),
 			layout()
 		);
 		expect(desktop.container.textContent).not.toContain(NO_PERMISSION);
@@ -86,9 +89,33 @@ describe('machine tabs without the permission (SPEC-ACCESS A6)', () => {
 		);
 		const files = await render(
 			FilesTab,
-			props([...VIEW_ONLY, { permission: 'files', consent: 'ask' }]),
+			props([...VIEW_ONLY, { permission: 'files', consent: 'unattended' }]),
 			layout()
 		);
 		expect(files.container.textContent).not.toContain(NO_PERMISSION);
+	});
+
+	it('RC7: Terminal, Files and Storage say when a rule asks first, and open nothing', async () => {
+		const sent = vi.fn(() => Promise.resolve(Response.json({}, { status: 404 })));
+		vi.stubGlobal('fetch', sent);
+		const asking: Grant[] = [
+			...VIEW_ONLY,
+			{ permission: 'terminal', consent: 'ask' },
+			{ permission: 'files', consent: 'ask' }
+		];
+		const says = 'Your access asks the person at the screen first.';
+		for (const Tab of [TerminalTab, FilesTab]) {
+			const screen = await render(Tab, props(asking), layout());
+			await expect.element(screen.getByText(says)).toBeVisible();
+			await screen.unmount();
+		}
+		const base = props(asking);
+		const storage = await render(
+			StorageTab,
+			{ ...base, data: { ...base.data, reported: { kind: 'none' as const } } },
+			layout()
+		);
+		await expect.element(storage.getByText(says)).toBeVisible();
+		expect(sent).not.toHaveBeenCalled();
 	});
 });

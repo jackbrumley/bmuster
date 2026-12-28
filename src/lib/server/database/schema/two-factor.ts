@@ -45,5 +45,7 @@ export const signInChallenges = sqliteTable('sign_in_challenges', {
 	createdAt: integer({ mode: 'timestamp_ms' }).notNull(),
 	expiresAt: integer({ mode: 'timestamp_ms' }).notNull(),
 	ip: text().notNull(),
-	userAgent: text().notNull()
+	userAgent: text().notNull(),
+	/** Keep me signed in, as ticked with the password: the session the last step starts takes it. */
+	remember: integer({ mode: 'boolean' }).notNull().default(false)
 });

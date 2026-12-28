@@ -132,6 +132,7 @@ pub(super) fn launch(
                 arg0: program.clone().into_os_string(),
                 path: program,
                 args,
+                command: None,
             },
             env: vec![("PATH".into(), crate::exec::spawn::UNIX_PATH.into())],
             cwd: PathBuf::from("/"),

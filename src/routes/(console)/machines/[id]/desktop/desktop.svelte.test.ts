@@ -86,7 +86,9 @@ describe('the desktop tab', () => {
 	it('R4, R5: draws a frame from all its batches and acknowledges it only after the last', async () => {
 		const { screen, socket } = await open(CONTROL, 'Connect');
 		socket.receive(batch(1, 1, [{ x: 0, y: 0, rgb: [200, 10, 10] }]));
-		await new Promise((done) => setTimeout(done, 50));
+		await new Promise((done) => {
+			setTimeout(done, 50);
+		});
 		expect(sentTypes(socket)).not.toContain('ack');
 		socket.receive(batch(1, 1 | 4, [{ x: 64, y: 0, rgb: [10, 200, 10] }]));
 		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
@@ -195,6 +197,7 @@ describe('the desktop tab', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+		sessionStorage.clear();
 		const again = await open(CONTROL, 'Connect', NEW_AGENT);
 		expect(again.socket.messages()).toContainEqual(
 			expect.objectContaining({ type: 'settings', autoStart: 'extra-high' })
@@ -220,7 +223,9 @@ describe('the desktop tab', () => {
 		await expect.poll(() => hellos().length, { timeout: 3000 }).toBe(2);
 		expect(hellos()[1]?.viewport.width).toBeLessThan(before ?? 0);
 		// Nothing more while the size stays.
-		await new Promise((done) => setTimeout(done, 600));
+		await new Promise((done) => {
+			setTimeout(done, 600);
+		});
 		expect(hellos()).toHaveLength(2);
 	});
 
@@ -265,8 +270,9 @@ describe('the desktop tab', () => {
 		const { screen, socket } = await open(CONTROL, 'Watch only');
 		await screen.getByRole('button', { name: 'Disconnect' }).click();
 		await expect.poll(() => confirmation.current.kind).toBe('asking');
-		if (confirmation.current.kind === 'asking')
+		if (confirmation.current.kind === 'asking') {
 			confirmation.current.answer({ kind: 'yes', recheck: { kind: 'none' } });
+		}
 		await expect.poll(() => socket.messages()).toContainEqual({ type: 'end' });
 		socket.receive(
 			JSON.stringify({
@@ -555,6 +561,8 @@ describe('the desktop tab', () => {
 					runCommands: false,
 					assistant: { kind: 'none' },
 					approvals: { kind: 'hidden' },
+					securityAlerts: [],
+					unknownProxy: null,
 					signedIn: true,
 					now: Date.parse('2026-11-07T12:00:00.000Z'),
 					machine: TEST_MACHINE,

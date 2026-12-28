@@ -67,7 +67,11 @@
 	/** Machines the person may run on: the rest are shown as skipped and never sent (C12). */
 	const sendable = $derived(
 		machines.filter(
-			(machine) => !(machine.plan.kind === 'skipped' && machine.plan.reason === 'no-permission')
+			(machine) =>
+				!(
+					machine.plan.kind === 'skipped' &&
+					(machine.plan.reason === 'no-permission' || machine.plan.reason === 'asks-first')
+				)
 		)
 	);
 

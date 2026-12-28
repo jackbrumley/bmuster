@@ -42,6 +42,7 @@ fn signal_all(sid: libc::pid_t, signal: libc::c_int) {
         libc::killpg(sid, signal);
     }
     for pid in members(sid) {
+        // SAFETY: as above; `members` lists this session's own processes.
         unsafe {
             libc::kill(pid, signal);
         }
@@ -120,6 +121,8 @@ pub struct Job(HANDLE);
 // SAFETY: a job handle may be used from any thread.
 #[cfg(windows)]
 unsafe impl Send for Job {}
+// SAFETY: as above; `&Job` only assigns to and terminates the job, which
+// Windows synchronises.
 #[cfg(windows)]
 unsafe impl Sync for Job {}
 

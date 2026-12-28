@@ -41,8 +41,8 @@ async function setUp() {
 		database,
 		seen,
 		hidden,
-		adminToken: startSession(database, admin.id, CLIENT, NOW).token,
-		memberToken: startSession(database, member.id, CLIENT, NOW).token
+		adminToken: startSession(database, admin.id, false, CLIENT, NOW).token,
+		memberToken: startSession(database, member.id, false, CLIENT, NOW).token
 	};
 }
 

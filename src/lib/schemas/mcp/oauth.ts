@@ -34,7 +34,7 @@ export type ClientMetadataDocument = z.infer<typeof clientMetadataDocumentSchema
 
 export const registrationRequestSchema = z.object(clientMetadataFields);
 
-/** `/oauth/authorize`'s query (and the consent form's hidden fields): checked in order later. */
+/** `/oauth/authorize`'s query (the consent form's address carries it too): checked in order later. */
 export const authorizeParamsSchema = z.object({
 	response_type: z.string().max(100).optional(),
 	client_id: z.string().max(2000).optional(),

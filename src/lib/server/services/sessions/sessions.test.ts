@@ -2,17 +2,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerSocketMessage } from '#lib/schemas/agents/agent-protocol.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { addTestUser, CLIENT, NOW, signedIn } from '#tests/helpers/people.ts';
 import { agentConnected, agentDisconnected, type LivePeer } from '../agents/live-agents.ts';
 import { socketClosed, socketOpened } from '../agents/presence.ts';
 import { serverKey } from '../agents/server-keys.ts';
 import { verifySignature } from '../agents/signing.ts';
 import { listAudit } from '../audit/audit.ts';
 import { toConsoleUser } from '../users/users.ts';
-import { createRelay, RELAY_LIMITS, type RelayPeer } from './relay.ts';
+import { createRelay, RELAY_LIMITS } from './relay.ts';
+import type { RelayPeer } from './relay-session.ts';
 import { updateSetting } from '../settings/settings.ts';
 import { closeSessionsCutByRestart } from './session-audit.ts';
-import { browserTicketFor, openDesktopSession, openTerminalSession } from './sessions.ts';
+import { startSession as signIn } from '../auth/sessions.ts';
+import {
+	browserTicketFor,
+	MAX_SESSIONS_PER_PERSON,
+	openDesktopSession,
+	openTerminalSession
+} from './sessions.ts';
 
 const SECRETS_KEY = Buffer.alloc(32, 3);
 const TERMINAL = { kind: 'terminal', shell: 'bash', cols: 80, rows: 24 } as const;
@@ -73,7 +80,7 @@ describe('who may open a terminal (T2)', () => {
 			database,
 			relay,
 			SECRETS_KEY,
-			admin,
+			signedIn(database, admin),
 			machineId,
 			TERMINAL,
 			'192.0.2.1',
@@ -86,7 +93,16 @@ describe('who may open a terminal (T2)', () => {
 		const { database, admin, pat, machineId, relay } = await setUp();
 		connect(machineId);
 		const open = () =>
-			openTerminalSession(database, relay, SECRETS_KEY, pat, machineId, TERMINAL, '192.0.2.1', NOW);
+			openTerminalSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, pat),
+				machineId,
+				TERMINAL,
+				'192.0.2.1',
+				NOW
+			);
 		expect(open()).toMatchObject({ kind: 'refused', status: 404 });
 		grantAccess(database, {
 			adminId: admin.id,
@@ -115,7 +131,16 @@ describe('who may open a terminal (T2)', () => {
 	it('refuses an offline machine and a shell the machine does not offer', async () => {
 		const { database, admin, machineId, relay } = await setUp();
 		expect(
-			openTerminalSession(database, relay, SECRETS_KEY, admin, machineId, TERMINAL, 'ip', NOW)
+			openTerminalSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, admin),
+				machineId,
+				TERMINAL,
+				'ip',
+				NOW
+			)
 		).toMatchObject({ kind: 'refused', status: 409, message: 'This machine is offline.' });
 		connect(machineId);
 		expect(
@@ -123,7 +148,7 @@ describe('who may open a terminal (T2)', () => {
 				database,
 				relay,
 				SECRETS_KEY,
-				admin,
+				signedIn(database, admin),
 				machineId,
 				{ ...TERMINAL, shell: 'powershell' },
 				'ip',
@@ -137,7 +162,16 @@ describe('who may open a terminal (T2)', () => {
 		socketOpened(database, machineId, Date.now());
 		socketClosed(database, machineId, Date.now());
 		expect(
-			openTerminalSession(database, relay, SECRETS_KEY, admin, machineId, TERMINAL, 'ip', NOW)
+			openTerminalSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, admin),
+				machineId,
+				TERMINAL,
+				'ip',
+				NOW
+			)
 		).toMatchObject({
 			kind: 'refused',
 			status: 409,
@@ -154,7 +188,7 @@ describe('the signed ticket (T3)', () => {
 			database,
 			relay,
 			SECRETS_KEY,
-			admin,
+			signedIn(database, admin),
 			machineId,
 			TERMINAL,
 			'192.0.2.1',
@@ -199,7 +233,7 @@ describe('browser tickets for reloads (T4)', () => {
 			database,
 			relay,
 			SECRETS_KEY,
-			admin,
+			signedIn(database, admin),
 			machineId,
 			TERMINAL,
 			'ip',
@@ -207,13 +241,14 @@ describe('browser tickets for reloads (T4)', () => {
 		);
 		if (result.kind !== 'opened') throw new Error(result.message);
 		const sessionId = result.reply.sessionId;
-		expect(browserTicketFor(relay, admin, sessionId).kind).toBe('issued');
-		expect(browserTicketFor(relay, pat, sessionId)).toEqual({
+		signIn(database, admin.id, false, CLIENT, NOW);
+		expect(browserTicketFor(database, relay, admin, sessionId, NOW).kind).toBe('issued');
+		expect(browserTicketFor(database, relay, pat, sessionId, NOW)).toEqual({
 			kind: 'ended',
 			message: 'This session has ended.'
 		});
 		relay.end(sessionId, 'idle', 'The session ended after 60 minutes with no input.');
-		expect(browserTicketFor(relay, admin, sessionId)).toEqual({
+		expect(browserTicketFor(database, relay, admin, sessionId, NOW)).toEqual({
 			kind: 'ended',
 			message: 'The session ended after 60 minutes with no input.'
 		});
@@ -229,7 +264,7 @@ describe('audit (T7)', () => {
 			database,
 			relay,
 			SECRETS_KEY,
-			admin,
+			signedIn(database, admin),
 			machineId,
 			TERMINAL,
 			'192.0.2.1',
@@ -284,7 +319,7 @@ describe('sessions cut off by a server restart (T9)', () => {
 				database,
 				relay,
 				SECRETS_KEY,
-				admin,
+				signedIn(database, admin, Date.now()),
 				machineId,
 				TERMINAL,
 				'192.0.2.1',
@@ -338,7 +373,16 @@ describe('desktop tickets (SPEC-DESKTOP R2, R3)', () => {
 		const { database, admin, machineId, relay } = await setUp();
 		const sent = connect(machineId);
 		const open = (request: typeof CONTROL | typeof WATCH) =>
-			openDesktopSession(database, relay, SECRETS_KEY, admin, machineId, request, 'ip', NOW);
+			openDesktopSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, admin),
+				machineId,
+				request,
+				'ip',
+				NOW
+			);
 		expect(open(CONTROL).kind).toBe('opened');
 		expect(lastTicket(sent)).toMatchObject({
 			// SPEC-SESSION-FILES 3.4: a control ticket names files when the person has it.
@@ -351,8 +395,8 @@ describe('desktop tickets (SPEC-DESKTOP R2, R3)', () => {
 			permissions: ['desktop-view'],
 			purpose: { kind: 'desktop', consent: 'unattended', notice: false }
 		});
+		// The first had no browser, so the second took its place (SPEC-PHONE-SESSIONS A2).
 		expect(relay.inUse(machineId)).toEqual([
-			{ kind: 'desktop', mode: 'control', userName: admin.name },
 			{ kind: 'desktop', mode: 'watch', userName: admin.name }
 		]);
 	});
@@ -361,7 +405,16 @@ describe('desktop tickets (SPEC-DESKTOP R2, R3)', () => {
 		const { database, admin, pat, machineId, relay } = await setUp();
 		const sent = connect(machineId);
 		const open = (request: typeof CONTROL | typeof WATCH) =>
-			openDesktopSession(database, relay, SECRETS_KEY, pat, machineId, request, 'ip', NOW);
+			openDesktopSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, pat),
+				machineId,
+				request,
+				'ip',
+				NOW
+			);
 		expect(open(WATCH)).toMatchObject({ kind: 'refused', status: 404 });
 		grantAccess(database, {
 			adminId: admin.id,
@@ -408,7 +461,7 @@ describe('desktop tickets (SPEC-DESKTOP R2, R3)', () => {
 			database,
 			relay,
 			SECRETS_KEY,
-			pat,
+			signedIn(database, pat),
 			machineId,
 			CONTROL,
 			'ip',
@@ -427,7 +480,16 @@ describe('desktop tickets (SPEC-DESKTOP R2, R3)', () => {
 			consent: 'unattended'
 		});
 		expect(
-			openDesktopSession(database, relay, SECRETS_KEY, pat, machineId, CONTROL, 'ip', NOW).kind
+			openDesktopSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, pat),
+				machineId,
+				CONTROL,
+				'ip',
+				NOW
+			).kind
 		).toBe('opened');
 	});
 });
@@ -441,7 +503,7 @@ async function openControlDesktop() {
 		database,
 		relay,
 		SECRETS_KEY,
-		admin,
+		signedIn(database, admin),
 		machineId,
 		CONTROL,
 		'192.0.2.1',
@@ -529,5 +591,80 @@ describe('desktop audit (SPEC-DESKTOP R16)', () => {
 			target: 'Test machine',
 			detail: { viewer: admin.name, mode: 'control' }
 		});
+	});
+});
+
+describe('held desktops do not pile up (SPEC-PHONE-SESSIONS A2)', () => {
+	async function setUpDesktops() {
+		const setup = await setUp();
+		const { database, relay } = setup;
+		const other = toConsoleUser(
+			await addTestUser(database, { email: 'kim@example.com', role: 'admin', password: null })
+		);
+		const otherMachineId = enrolFakeAgent(database, NOW).machineId;
+		connect(setup.machineId);
+		connect(otherMachineId);
+		const open = (user: typeof other, machineId: string) =>
+			openDesktopSession(
+				database,
+				relay,
+				SECRETS_KEY,
+				signedIn(database, user),
+				machineId,
+				CONTROL,
+				'ip',
+				NOW
+			);
+		const opened = (user: typeof other, machineId: string) => {
+			const result = open(user, machineId);
+			if (result.kind !== 'opened') throw new Error(result.message);
+			return result.reply.sessionId;
+		};
+		return { ...setup, other, otherMachineId, open, opened };
+	}
+
+	it('PS2: a new desktop ends the person’s browserless ones there, and no others', async () => {
+		const { database, relay, admin, other, machineId, otherMachineId, opened } =
+			await setUpDesktops();
+		const inUse = opened(admin, machineId);
+		relay.attachBrowser(inUse, quietPeer());
+		const left = opened(admin, machineId);
+		const browser = quietPeer();
+		relay.attachBrowser(left, browser);
+		relay.browserClosed(left, browser);
+		const elsewhere = opened(admin, otherMachineId);
+		const someoneElses = opened(other, machineId);
+		const terminal = openTerminalSession(
+			database,
+			relay,
+			SECRETS_KEY,
+			signedIn(database, admin),
+			machineId,
+			TERMINAL,
+			'ip',
+			NOW
+		);
+		if (terminal.kind !== 'opened') throw new Error(terminal.message);
+
+		const fresh = opened(admin, machineId);
+
+		expect(relay.isRunning(left)).toBe(false);
+		expect(relay.endedSession(left)).toMatchObject({ reason: 'closed' });
+		for (const kept of [inUse, elsewhere, someoneElses, terminal.reply.sessionId, fresh]) {
+			expect(relay.isRunning(kept)).toBe(true);
+		}
+	});
+
+	it('PS2: held desktops on the machine do not count towards the person’s limit, and a refusal ends none', async () => {
+		const { relay, admin, pat, machineId, otherMachineId, open, opened } = await setUpDesktops();
+		for (let count = 1; count < MAX_SESSIONS_PER_PERSON; count += 1) {
+			relay.attachBrowser(opened(admin, otherMachineId), quietPeer());
+		}
+		const held = opened(admin, machineId);
+		expect(open(admin, otherMachineId)).toMatchObject({ kind: 'refused', status: 409 });
+		expect(open(pat, machineId)).toMatchObject({ kind: 'refused' });
+		expect(relay.isRunning(held)).toBe(true);
+		expect(open(admin, machineId).kind).toBe('opened');
+		expect(relay.isRunning(held)).toBe(false);
 	});
 });

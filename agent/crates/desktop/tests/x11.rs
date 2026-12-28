@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 use support::NestedX;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, InputFocus, KeyButMask,
-    Rectangle, Window, WindowClass,
+    AtomEnum, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, GetGeometryReply,
+    InputFocus, KeyButMask, MapState, Rectangle, Window, WindowClass,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -247,7 +247,13 @@ fn x11_cursor_position_and_shape() {
     input
         .pointer(Rect::new(0, 0, 1280, 800), 300.0, 200.0, 0)
         .unwrap();
-    let cursor = capturer.cursor().unwrap();
+    // Input goes on its own connection: the server may answer this one first.
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut cursor = capturer.cursor().unwrap();
+    while (cursor.x, cursor.y) != (300, 200) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        cursor = capturer.cursor().unwrap();
+    }
     assert_eq!((cursor.x, cursor.y), (300, 200));
     let image = capturer
         .cursor_image(cursor.id)
@@ -298,8 +304,15 @@ fn x11_input_pointer_moves_and_clicks_arrive() {
 #[test]
 fn x11_all_screens_is_the_root_box_with_the_gap_black_and_xtest_spans_it() {
     let Some(x) = NestedX::start() else { return };
+    // Xvfb versions name their one output differently.
+    let query = x.run_client("xrandr", &["--query"]);
+    let listed = String::from_utf8_lossy(&query.stdout);
+    let output = listed
+        .lines()
+        .find_map(|line| line.split_once(" connected").map(|(name, _)| name))
+        .expect("Xvfb has one connected output");
     for (name, geometry, output) in [
-        ("LEFT", "800/0x800/0+0+0", "default"),
+        ("LEFT", "800/0x800/0+0+0", output),
         ("RIGHT", "480/0x400/0+800+0", "none"),
     ] {
         let set = x.run_client("xrandr", &["--setmonitor", name, geometry, output]);
@@ -536,26 +549,41 @@ fn notice_window(client: &Client) -> Option<Window> {
     })
 }
 
+/// The bar's window once it shows. The bar has a connection of its own, so
+/// the server may answer `client` before it has handled the bar's requests.
+fn shown_notice(client: &Client) -> Window {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let shown = notice_window(client).filter(|&window| {
+            client
+                .connection
+                .get_window_attributes(window)
+                .unwrap()
+                .reply()
+                .is_ok_and(|a| a.map_state == MapState::VIEWABLE)
+        });
+        if let Some(window) = shown {
+            return window;
+        }
+        assert!(Instant::now() < until, "the bar shows");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn notice_bar_disconnect_through_xtest_ends_the_session() {
     let Some(x) = NestedX::start() else { return };
     let client = Client::new(&x);
     let (end, inbox) = std::sync::mpsc::channel();
     let shown = notice::show(Some(&x.target.clone().into()), "Kim", end);
-    client.sync();
-    let window = notice_window(&client).expect("the bar is mapped on the nested server");
+    let window = shown_notice(&client);
     let geometry = client
         .connection
         .get_geometry(window)
         .unwrap()
         .reply()
         .unwrap();
-    assert_eq!(geometry.y, 0, "at the top");
-    assert_eq!(
-        i32::from(geometry.x) * 2 + i32::from(geometry.width),
-        1280,
-        "centred"
-    );
+    assert_eq!(corner_of(&geometry), (1280 - 12, 800 - 100), "bottom right");
     let attributes = client
         .connection
         .get_window_attributes(window)
@@ -569,7 +597,7 @@ fn notice_bar_disconnect_through_xtest_ends_the_session() {
     let display = Rect::new(0, 0, 1280, 800);
     let (bx, by) = (
         f64::from(geometry.x) + f64::from(geometry.width) - 20.0,
-        f64::from(geometry.height) / 2.0,
+        f64::from(geometry.y) + f64::from(geometry.height) / 2.0,
     );
     input.pointer(display, bx, by, 1).unwrap();
     input.pointer(display, bx, by, 0).unwrap();
@@ -587,6 +615,15 @@ fn notice_bar_disconnect_through_xtest_ends_the_session() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The bar's bottom right corner. The nested server has no panel, so it is
+/// 12 px from the right and 100 px up (SPEC-PHONE-SESSIONS E2).
+fn corner_of(geometry: &GetGeometryReply) -> (i32, i32) {
+    (
+        i32::from(geometry.x) + i32::from(geometry.width),
+        i32::from(geometry.y) + i32::from(geometry.height),
+    )
 }
 
 /// The bar's width and height on the nested server.
@@ -624,12 +661,11 @@ fn notice_bar_folds_to_a_pill_and_opens_on_hover() {
     let client = Client::new(&x);
     let mut input = controller(&x);
     let display = Rect::new(0, 0, 1280, 800);
-    // The pointer starts well away from the top edge.
-    input.pointer(display, 640.0, 700.0, 0).unwrap();
+    // The pointer starts well away from the bar.
+    input.pointer(display, 640.0, 100.0, 0).unwrap();
     let (end, _inbox) = std::sync::mpsc::channel();
     let shown = notice::show(Some(&x.target.clone().into()), "Kim", end);
-    client.sync();
-    let window = notice_window(&client).expect("the bar is mapped");
+    let window = shown_notice(&client);
     let full = notice_size(&client, window);
 
     let folded = wait_for_size(&client, window, OPEN_FOR + Duration::from_secs(2), |s| {
@@ -645,23 +681,17 @@ fn notice_bar_folds_to_a_pill_and_opens_on_hover() {
         .unwrap()
         .reply()
         .unwrap();
-    assert_eq!(geometry.y, 0, "the pill stays at the top edge");
-    // An odd width leaves one pixel over.
-    let centre_offset = i32::from(geometry.x) * 2 + i32::from(geometry.width) - 1280;
-    assert!(
-        (-1..=0).contains(&centre_offset),
-        "centred: {centre_offset}"
-    );
+    assert_eq!(corner_of(&geometry), (1280 - 12, 800 - 100), "same corner");
 
     // Hovering the pill opens the full bar again, and it stays open.
     input
-        .pointer(display, 640.0, f64::from(folded.1) / 2.0, 0)
+        .pointer(display, 1260.0, 700.0 - f64::from(folded.1) / 2.0, 0)
         .unwrap();
-    let opened = wait_for_size(&client, window, Duration::from_secs(1), |s| s == full);
+    let opened = wait_for_size(&client, window, Duration::from_secs(5), |s| s == full);
     assert_eq!(opened, full, "opens on hover");
 
     // Leaving folds it again after the linger.
-    input.pointer(display, 640.0, 700.0, 0).unwrap();
+    input.pointer(display, 640.0, 100.0, 0).unwrap();
     let left = Instant::now();
     let again = wait_for_size(&client, window, LINGER + Duration::from_secs(2), |s| {
         s == folded
@@ -740,8 +770,7 @@ fn follow_switch_between_two_x_servers_keeps_the_stream_and_moves_input_and_bar(
         DesktopSession::following(Mode::Control, Box::new(TestSeat(seat.clone())), now);
     let (end, _inbox) = std::sync::mpsc::channel();
     let shown = notice::show(None, "Kim", end);
-    client_a.sync();
-    assert!(notice_window(&client_a).is_some(), "the bar is on A");
+    shown_notice(&client_a);
 
     let hello = session.handle_text(
         r#"{"type":"hello","codecs":["jpeg"],"viewport":{"width":1280,"height":800,"pixelRatio":1}}"#,
@@ -783,11 +812,15 @@ fn follow_switch_between_two_x_servers_keeps_the_stream_and_moves_input_and_bar(
         "the stream goes on with a keyframe from B"
     );
     session.handle_text(r#"{"type":"pointer","x":100,"y":200,"buttons":0}"#, now);
-    assert_eq!(pointer_at(&client_b), (100, 200), "input goes to B");
+    // Input goes on its own connection: the server may answer this one first.
+    let until = Instant::now() + Duration::from_secs(5);
+    while pointer_at(&client_b) != (100, 200) {
+        assert!(Instant::now() < until, "input goes to B");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(pointer_at(&client_a), (640, 400), "and not to A");
 
-    client_b.sync();
-    assert!(notice_window(&client_b).is_some(), "the bar moved to B");
+    shown_notice(&client_b);
     let until = Instant::now() + Duration::from_secs(5);
     while notice_window(&client_a).is_some() {
         assert!(Instant::now() < until, "the bar left A");

@@ -90,8 +90,8 @@ export class DesktopFiles {
 				showToast(text, tone);
 			},
 			wait: (ms) =>
-				new Promise((resolve) => {
-					setTimeout(resolve, ms);
+				new Promise((done) => {
+					setTimeout(done, ms);
 				})
 		});
 	}

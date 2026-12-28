@@ -7,7 +7,7 @@
 	 * The fields of the add and edit forms. `email` is read-only for someone a
 	 * provider signs in (the provider keeps it); a password is offered only
 	 * where an admin may reset one. A new user's sign-in is chosen in
-	 * sign-in-choice.svelte.
+	 * sign-in-choice.svelte, and one's own password in own-password.svelte.
 	 */
 	let {
 		name = $bindable(),

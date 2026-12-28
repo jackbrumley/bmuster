@@ -14,12 +14,18 @@ export type FakeProvider = {
 	clientId: string;
 	clientSecret: string;
 	/** What the provider would do after the person signs in there: a code for the callback. */
-	approve(
+	approve: (
 		authorizationUrl: URL,
-		person: { subject: string; email: string | undefined; emailVerified: boolean; name: string },
+		person: {
+			subject: string;
+			email: string | undefined;
+			/** `undefined`: the token says nothing about it, as Microsoft Entra's does. */
+			emailVerified: boolean | undefined;
+			name: string;
+		},
 		tamper: { kind: 'none' } | { kind: 'other-key' } | { kind: 'wrong-nonce' }
-	): string;
-	close(): Promise<void>;
+	) => string;
+	close: () => Promise<void>;
 };
 
 type Grant = {
@@ -108,10 +114,13 @@ export async function startFakeProvider(): Promise<FakeProvider> {
 		}
 		json(404, { error: 'not_found' });
 	});
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	await new Promise<void>((resolve) => {
+		server.listen(0, '127.0.0.1', resolve);
+	});
 	const address = server.address();
-	if (address === null || typeof address === 'string')
+	if (address === null || typeof address === 'string') {
 		throw new Error('fake provider did not start');
+	}
 	// The provider says it is https, as a real one must; the test's transport
 	// (`fakeProviderFetch`) carries its requests over plain http to this server.
 	issuer = `https://127.0.0.1:${(address satisfies AddressInfo).port}`;
@@ -130,10 +139,10 @@ export async function startFakeProvider(): Promise<FakeProvider> {
 				iat: nowSeconds,
 				exp: nowSeconds + 300,
 				nonce: tamper.kind === 'wrong-nonce' ? 'not-the-nonce' : params.get('nonce'),
-				name: person.name,
-				email_verified: person.emailVerified
+				name: person.name
 			};
 			if (person.email !== undefined) claims['email'] = person.email;
+			if (person.emailVerified !== undefined) claims['email_verified'] = person.emailVerified;
 			const code = crypto.randomUUID();
 			grants.set(code, {
 				challenge: params.get('code_challenge') ?? '',

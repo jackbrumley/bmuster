@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { UserView } from '#lib/domain/users/user.ts';
 import { confirmation } from '#lib/ui/confirm-action.svelte.ts';
+import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import UsersPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: vi.fn(() => Promise.resolve()) }));
@@ -49,6 +50,8 @@ function show() {
 			runCommands: false,
 			assistant: { kind: 'none' },
 			approvals: { kind: 'hidden' },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: NOW,
 			me: ME,
@@ -75,6 +78,38 @@ describe('two-factor on the Users page (SPEC-TWO-FACTOR TF14)', () => {
 		await expect
 			.poll(() => calls)
 			.toEqual([{ method: 'DELETE', url: `/api/users/${BEA}/two-factor` }]);
+	});
+
+	it('RC6: the server asks who is there first, and the reset carries on with the answer', async () => {
+		const bodies: unknown[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((_url: string, init: RequestInit) => {
+				bodies.push(typeof init.body === 'string' ? JSON.parse(init.body) : undefined);
+				return Promise.resolve(
+					bodies.length > 1
+						? Response.json({ reset: true })
+						: Response.json(
+								{ message: 'Say who you are.', recheck: { ask: 'code', answer: 'with-request' } },
+								{ status: 403 }
+							)
+				);
+			})
+		);
+		await render(ConfirmDialog);
+		const screen = await show();
+		await screen.getByRole('button', { name: /^B Bea/ }).click();
+		await screen.getByRole('button', { name: 'Reset two-factor' }).click();
+		await screen
+			.getByRole('dialog', { name: /Reset/ })
+			.getByRole('button', { name: /Reset/ })
+			.click();
+		const dialog = screen.getByRole('dialog', { name: 'Is it still you?' });
+		await dialog.getByLabelText('Code from your authenticator app').fill('123456');
+		await dialog.getByRole('button', { name: 'Continue' }).click();
+		await expect
+			.poll(() => bodies)
+			.toEqual([undefined, { recheck: { kind: 'code', code: '123456' } }]);
 	});
 
 	it('offers no reset for the admin’s own (they turn it off on Account)', async () => {

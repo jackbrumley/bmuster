@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { hasPermission } from '#lib/domain/access/access.ts';
+	import { asksFirst, hasPermission } from '#lib/domain/access/access.ts';
 	import { machinePresence } from '#lib/runes/machine-presence.svelte.ts';
 	import { formatRelative } from '#lib/utils/format.ts';
+	import AsksFirst from '../asks-first.svelte';
 	import MachineUnreachable from '../machine-unreachable.svelte';
 	import NoPermission from '../no-permission.svelte';
 	import DriveList from './drive-list.svelte';
@@ -23,6 +24,8 @@
 
 {#if !hasPermission(data.grants, 'files')}
 	<NoPermission />
+{:else if asksFirst(data.grants, 'files')}
+	<AsksFirst />
 {:else if status.kind !== 'online'}
 	<MachineUnreachable
 		{status}

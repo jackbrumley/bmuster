@@ -13,7 +13,6 @@
 </script>
 
 <svelte:head>
-	<title>{paused ? 'Too many tries' : 'This link has ended'} · BMuster</title>
 	<meta name="referrer" content="same-origin" />
 </svelte:head>
 

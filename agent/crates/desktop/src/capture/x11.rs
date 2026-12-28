@@ -179,14 +179,7 @@ impl X11Capturer {
             log::info!("MIT-SHM 1.2 is not available on this display; using plain GetImage");
         }
 
-        let randr_monitors = match connection.extension_information(randr::X11_EXTENSION_NAME) {
-            Ok(Some(_)) => connection
-                .randr_query_version(1, 5)
-                .ok()
-                .and_then(|cookie| cookie.reply().ok())
-                .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 5)),
-            _ => false,
-        };
+        let randr_monitors = has_randr_monitors(&connection);
         if randr_monitors {
             connection
                 .randr_select_input(
@@ -231,67 +224,11 @@ impl X11Capturer {
             layout_dirty: false,
             cursor_serial,
         };
-        capturer.displays = capturer.read_displays()?;
+        capturer.displays =
+            read_displays(&capturer.connection, capturer.root, capturer.randr_monitors)?;
         capturer.view = primary_view(&capturer.displays);
         capturer.resize_buffers()?;
         Ok(capturer)
-    }
-
-    fn read_displays(&self) -> CaptureResult<Vec<DisplayInfo>> {
-        if self.randr_monitors {
-            let monitors = self
-                .connection
-                .randr_get_monitors(self.root, true)
-                .map_err(failed("GetMonitors"))?
-                .reply()
-                .map_err(failed("GetMonitors"))?
-                .monitors;
-            let mut displays = Vec::with_capacity(monitors.len());
-            for (index, monitor) in monitors.iter().enumerate() {
-                let name = self
-                    .connection
-                    .get_atom_name(monitor.name)
-                    .ok()
-                    .and_then(|cookie| cookie.reply().ok())
-                    .map(|reply| String::from_utf8_lossy(&reply.name).into_owned())
-                    .unwrap_or_else(|| format!("monitor-{index}"));
-                if monitor.width == 0 || monitor.height == 0 {
-                    continue;
-                }
-                displays.push(DisplayInfo {
-                    id: name.clone(),
-                    name,
-                    x: i32::from(monitor.x),
-                    y: i32::from(monitor.y),
-                    width: u32::from(monitor.width),
-                    height: u32::from(monitor.height),
-                    scale: 1.0,
-                    primary: monitor.primary,
-                });
-            }
-            if !displays.is_empty() {
-                if !displays.iter().any(|d| d.primary) {
-                    displays[0].primary = true;
-                }
-                return Ok(displays);
-            }
-        }
-        let geometry = self
-            .connection
-            .get_geometry(self.root)
-            .map_err(failed("GetGeometry"))?
-            .reply()
-            .map_err(failed("GetGeometry"))?;
-        Ok(vec![DisplayInfo {
-            id: "screen".to_string(),
-            name: "Screen".to_string(),
-            x: 0,
-            y: 0,
-            width: u32::from(geometry.width),
-            height: u32::from(geometry.height),
-            scale: 1.0,
-            primary: true,
-        }])
     }
 
     /// What the view covers on the root window.
@@ -418,6 +355,78 @@ impl X11Capturer {
     }
 }
 
+/// Whether the server has RandR 1.5, which lists monitors.
+pub(crate) fn has_randr_monitors(connection: &RustConnection) -> bool {
+    match connection.extension_information(randr::X11_EXTENSION_NAME) {
+        Ok(Some(_)) => connection
+            .randr_query_version(1, 5)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 5)),
+        _ => false,
+    }
+}
+
+/// Every monitor in root coordinates, at least one marked primary; the whole
+/// screen when RandR has none (`randr_monitors`: [`has_randr_monitors`]).
+pub(crate) fn read_displays(
+    connection: &RustConnection,
+    root: Window,
+    randr_monitors: bool,
+) -> CaptureResult<Vec<DisplayInfo>> {
+    if randr_monitors {
+        let monitors = connection
+            .randr_get_monitors(root, true)
+            .map_err(failed("GetMonitors"))?
+            .reply()
+            .map_err(failed("GetMonitors"))?
+            .monitors;
+        let mut displays = Vec::with_capacity(monitors.len());
+        for (index, monitor) in monitors.iter().enumerate() {
+            let name = connection
+                .get_atom_name(monitor.name)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply| String::from_utf8_lossy(&reply.name).into_owned())
+                .unwrap_or_else(|| format!("monitor-{index}"));
+            if monitor.width == 0 || monitor.height == 0 {
+                continue;
+            }
+            displays.push(DisplayInfo {
+                id: name.clone(),
+                name,
+                x: i32::from(monitor.x),
+                y: i32::from(monitor.y),
+                width: u32::from(monitor.width),
+                height: u32::from(monitor.height),
+                scale: 1.0,
+                primary: monitor.primary,
+            });
+        }
+        if !displays.is_empty() {
+            if !displays.iter().any(|d| d.primary) {
+                displays[0].primary = true;
+            }
+            return Ok(displays);
+        }
+    }
+    let geometry = connection
+        .get_geometry(root)
+        .map_err(failed("GetGeometry"))?
+        .reply()
+        .map_err(failed("GetGeometry"))?;
+    Ok(vec![DisplayInfo {
+        id: "screen".to_string(),
+        name: "Screen".to_string(),
+        x: 0,
+        y: 0,
+        width: u32::from(geometry.width),
+        height: u32::from(geometry.height),
+        scale: 1.0,
+        primary: true,
+    }])
+}
+
 /// Copies a packed image of `area`'s size into the frame at `area`.
 fn copy_rows(source: &[u8], row_bytes: usize, frame: &mut Frame, area: Rect) {
     let start = area.x as usize * 4;
@@ -481,7 +490,7 @@ impl Capturer for X11Capturer {
         if !std::mem::take(&mut self.layout_dirty) {
             return Ok(false);
         }
-        let displays = self.read_displays()?;
+        let displays = read_displays(&self.connection, self.root, self.randr_monitors)?;
         if displays == self.displays {
             return Ok(false);
         }

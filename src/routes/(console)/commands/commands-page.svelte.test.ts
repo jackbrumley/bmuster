@@ -48,6 +48,8 @@ describe('the Commands tab (SPEC-COMMANDS C20)', () => {
 				runCommands: true,
 				assistant: { kind: 'none' },
 				approvals: { kind: 'hidden' },
+				securityAlerts: [],
+				unknownProxy: null,
 				signedIn: true,
 				now: NOW,
 				runs: [NEWER, OLDER]
@@ -109,6 +111,8 @@ describe('AI assistants’ runs on the Commands tab (SPEC-MCP M28)', () => {
 				runCommands: true,
 				assistant: { kind: 'none' },
 				approvals: { kind: 'shown', pending: 1 },
+				securityAlerts: [],
+				unknownProxy: null,
 				signedIn: true,
 				now: NOW,
 				runs: [
@@ -144,6 +148,8 @@ describe('saved commands on the Commands tab (SPEC-SAVED-COMMANDS SC14)', () => 
 				runCommands: true,
 				assistant: { kind: 'none' },
 				approvals: { kind: 'hidden' },
+				securityAlerts: [],
+				unknownProxy: null,
 				signedIn: true,
 				now: NOW,
 				runs: [

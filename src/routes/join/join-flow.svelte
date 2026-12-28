@@ -73,7 +73,6 @@
 				return;
 			case 'connected':
 				step = { kind: 'connected', supportPerson: result.data.supportPerson };
-				return;
 		}
 	}
 

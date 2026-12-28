@@ -26,7 +26,7 @@ function scanDestructiveConfirmation(relPath: string, text: string): string | nu
 	if (!isUiSourceFile(relPath) || isServerOnly(relPath) || isTestFile(relPath)) return null;
 	if (relPath in DESTRUCTIVE_REQUEST_EXEMPTIONS) return null;
 	const request = destructiveRequestRegex.exec(text);
-	if (!request || confirmationRegex.test(text)) return null;
+	if (request === null || confirmationRegex.test(text)) return null;
 	return `Sends a destructive request (${request[0]}) without confirmAction() or confirmByTyping(). Confirm it with the shared dialog, or, if a caller confirms it, list the file in DESTRUCTIVE_REQUEST_EXEMPTIONS (scripts/hygiene/destructive-confirmation.ts) with the reason.`;
 }
 

@@ -25,7 +25,7 @@ export function startUpdateChecks(log: (line: string) => void): void {
 	if (Reflect.get(globalThis, timerKey) === true) return;
 	Reflect.set(globalThis, timerKey, true);
 	const check = (): void => {
-		if (serverUpdates().due(Date.now()))
+		if (serverUpdates().due(Date.now())) {
 			void serverUpdates()
 				.check(null, Date.now())
 				.catch((error: unknown) => {
@@ -33,6 +33,7 @@ export function startUpdateChecks(log: (line: string) => void): void {
 						`Server update check failed: ${error instanceof Error ? error.message : String(error)}`
 					);
 				});
+		}
 	};
 	check();
 	const timer = setInterval(check, 60_000);

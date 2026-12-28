@@ -90,85 +90,87 @@
 	}}
 >
 	{#if asking !== undefined}
-		<h2 id="confirm-title">{asking.options.title}</h2>
-		<p>{asking.options.message}</p>
-		{#if asking.typed.kind === 'text'}
-			<div class="typed">
-				<CopyField value={asking.typed.text} label="name" />
-				<TextField
-					label="Type the name above to confirm"
-					name="confirm-name"
-					type="text"
-					autocomplete="off"
-					autocapitalize="off"
-					required={true}
-					error={typedError}
-					bind:value={typedText}
-				/>
+		<!-- A form, so Enter in a box confirms. Its own words say what is missing, not the browser's. -->
+		<form
+			novalidate
+			onsubmit={(event) => {
+				event.preventDefault();
+				answer(true);
+			}}
+		>
+			<h2 id="confirm-title">{asking.options.title}</h2>
+			<p>{asking.options.message}</p>
+			{#if asking.typed.kind === 'text'}
+				<div class="typed">
+					<CopyField value={asking.typed.text} label="name" />
+					<TextField
+						label="Type the name above to confirm"
+						name="confirm-name"
+						type="text"
+						autocomplete="off"
+						autocapitalize="off"
+						required={true}
+						error={typedError}
+						bind:value={typedText}
+					/>
+				</div>
+			{:else if asking.typed.kind === 'count'}
+				<div class="typed">
+					<TextField
+						label="Type {asking.typed.count}, the number of machines, to confirm"
+						name="confirm-count"
+						type="text"
+						autocomplete="off"
+						autocapitalize="off"
+						required={true}
+						error={typedError}
+						bind:value={typedText}
+					/>
+				</div>
+			{/if}
+			{#if asking.recheck === 'password'}
+				<div class="typed">
+					<TextField
+						label="Your password{asking.words.note}"
+						name="confirm-password"
+						type="password"
+						autocomplete="current-password"
+						autocapitalize="off"
+						required={true}
+						error={secretError ?? asking.words.error}
+						bind:value={secret}
+					/>
+				</div>
+			{:else if asking.recheck === 'code'}
+				<div class="typed">
+					<TextField
+						label="Code from your authenticator app{asking.words.note}"
+						name="confirm-code"
+						type="one-time-code"
+						autocomplete="one-time-code"
+						autocapitalize="off"
+						required={true}
+						error={secretError ?? asking.words.error}
+						bind:value={secret}
+					/>
+				</div>
+			{/if}
+			<div class="actions">
+				<Button
+					variant="secondary"
+					size="compact"
+					type="button"
+					onclick={() => {
+						answer(false);
+					}}
+				>
+					Cancel
+				</Button>
+				<Button variant={asking.tone} size="compact" type="submit" onclick={undefined}>
+					{asking.options.confirmLabel}
+				</Button>
 			</div>
-		{:else if asking.typed.kind === 'count'}
-			<div class="typed">
-				<TextField
-					label="Type {asking.typed.count}, the number of machines, to confirm"
-					name="confirm-count"
-					type="text"
-					autocomplete="off"
-					autocapitalize="off"
-					required={true}
-					error={typedError}
-					bind:value={typedText}
-				/>
-			</div>
-		{/if}
-		{#if asking.recheck === 'password'}
-			<div class="typed">
-				<TextField
-					label="Your password (you signed in more than 10 minutes ago)"
-					name="confirm-password"
-					type="password"
-					autocomplete="current-password"
-					autocapitalize="off"
-					required={true}
-					error={secretError}
-					bind:value={secret}
-				/>
-			</div>
-		{:else if asking.recheck === 'code'}
-			<div class="typed">
-				<TextField
-					label="Code from your authenticator app (you signed in more than 10 minutes ago)"
-					name="confirm-code"
-					type="one-time-code"
-					autocomplete="one-time-code"
-					autocapitalize="off"
-					required={true}
-					error={secretError}
-					bind:value={secret}
-				/>
-			</div>
-		{/if}
-		<div class="actions">
-			<Button
-				variant="secondary"
-				size="compact"
-				type="button"
-				onclick={() => {
-					answer(false);
-				}}
-			>
-				Cancel
-			</Button>
-			<Button
-				variant="danger"
-				size="compact"
-				type="button"
-				onclick={() => {
-					answer(true);
-				}}
-			>
-				{asking.options.confirmLabel}
-			</Button>
-		</div>
+		</form>
 	{/if}
 </dialog>
 

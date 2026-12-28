@@ -1,5 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
+import { refusalReply } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { downloadFile } from '#lib/server/services/sessions/files-download.ts';
 import { filePathSchema } from '#lib/schemas/files/files.ts';
@@ -26,9 +27,7 @@ async function download(
 		range: event.request.headers.get('range'),
 		ifRange: event.request.headers.get('if-range')
 	});
-	return outcome.kind === 'ok'
-		? outcome.value
-		: Response.json({ message: outcome.message }, { status: outcome.status });
+	return outcome.kind === 'ok' ? outcome.value : refusalReply(outcome);
 }
 
 export const GET: RequestHandler = route.user((event, { user }) => download(event, user, 'GET'));

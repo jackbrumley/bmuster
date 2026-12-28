@@ -6,7 +6,7 @@ import type { LauncherConfig } from '../../env.ts';
 /**
  * The Recovery panel's facts for this server (SPEC-SERVER-INSTALL I17), from how it was started:
  * the installed launcher, the container image, or a source checkout. The commands are those of
- * docs/hosting.md section 7, filled in for this server's folders and the admin reading them.
+ * docs/hosting.md section 8, filled in for this server's folders and the admin reading them.
  */
 export type RecoveryInput = {
 	launcher: LauncherConfig;

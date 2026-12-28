@@ -1,8 +1,12 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, fail, redirect, type ActionFailure } from '@sveltejs/kit';
+import { recheckSchema, type RecheckRequest } from '#lib/schemas/auth/recheck.ts';
 import { authorizeParamsSchema, type AuthorizeParams } from '#lib/schemas/mcp/oauth.ts';
 import { database } from '#lib/server/database/app-database.ts';
+import { env } from '#lib/server/env.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { FORM_ACTION_HEADER } from '#lib/server/hooks/security-headers.ts';
+import { changeProof, recheckRefusal } from '#lib/server/services/auth/recheck.ts';
+import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import { consentView, decideConsent } from '#lib/server/services/oauth/authorize.ts';
 import { oauthLog } from '#lib/server/services/oauth/oauth-log.ts';
 import { safeFetchJson } from '#lib/server/services/oauth/safe-fetch.ts';
@@ -10,8 +14,9 @@ import type { Actions, PageServerLoad } from './$types';
 
 /**
  * The consent screen (SPEC-MCP M7): GET shows who is asking and what it may do; Allow and Cancel
- * post the same request back, which is checked again from scratch. Behind a console session,
- * with the origin check every console form gets.
+ * post to an address that carries the same request, which is checked again from scratch. Allow
+ * also takes the person's password or authenticator code (SPEC-RECHECK A3). Behind a console
+ * session, with the origin check every console form gets.
  */
 
 const FIELDS = [
@@ -58,17 +63,24 @@ function backToAssistant(location: string): never {
 	redirect(303, location, { external: [new URL(location).origin] });
 }
 
-/** The request's fields, for the form to post back. */
-function hiddenFields(params: AuthorizeParams): { name: string; value: string }[] {
-	return FIELDS.flatMap((name) => {
+/** The request again, for the forms' address: `load` reads it there after a refused attempt too. */
+function requestQuery(params: AuthorizeParams): string {
+	const query = new URLSearchParams();
+	for (const name of FIELDS) {
 		const value = params[name];
-		return value === undefined ? [] : [{ name, value }];
-	});
+		if (value !== undefined) {
+			query.set(name, value);
+		}
+	}
+	return query.toString();
 }
 
-export const load: PageServerLoad = page.oauth(async ({ url, setHeaders }, { user }) => {
-	const params = paramsFrom((name) => url.searchParams.get(name));
-	const view = await consentView(database, user.id, params, url.origin, safeFetchJson, Date.now());
+const paramsOf = (url: URL): AuthorizeParams => paramsFrom((name) => url.searchParams.get(name));
+
+export const load: PageServerLoad = page.oauth(async ({ url, setHeaders, cookies }, { user }) => {
+	const params = paramsOf(url);
+	const now = Date.now();
+	const view = await consentView(database, user.id, params, url.origin, safeFetchJson, now);
 	if (view.kind === 'redirect') {
 		backToAssistant(view.location);
 	}
@@ -76,39 +88,68 @@ export const load: PageServerLoad = page.oauth(async ({ url, setHeaders }, { use
 		// Allow and Cancel redirect to the assistant, which form-action must permit (S20).
 		setHeaders({ [FORM_ACTION_HEADER]: view.formTarget });
 	}
-	return { view, fields: hiddenFields(params), userName: user.name };
+	const sessionToken = cookies.get(SESSION_COOKIE) ?? '';
+	return {
+		view,
+		request: requestQuery(params),
+		userName: user.name,
+		proof: changeProof(database, { user, sessionToken }, now)
+	};
 });
 
-async function decide(
-	request: Request,
-	origin: string,
-	userId: string,
-	allow: boolean
-): Promise<{ kind: 'not-allowed'; assistantName: string } | { kind: 'invalid'; message: string }> {
-	const form = await request.formData();
-	const params = paramsFrom((name) => {
-		const value = form.get(name);
-		return typeof value === 'string' ? value : null;
-	});
+type Refused =
+	| { kind: 'not-allowed'; assistantName: string }
+	| { kind: 'invalid' | 'recheck' | 'paused'; message: string };
+
+async function decide(url: URL, userId: string, allow: boolean): Promise<ActionFailure<Refused>> {
 	const decision = await decideConsent(
 		database,
-		{ userId, allow, params },
-		origin,
+		{ userId, allow, params: paramsOf(url) },
+		url.origin,
 		safeFetchJson,
 		Date.now()
 	);
-	if (decision.kind === 'redirect') {
-		backToAssistant(decision.location);
-	}
 	switch (decision.kind) {
+		case 'redirect':
+			return backToAssistant(decision.location);
 		case 'invalid':
-			return { kind: 'invalid', message: decision.message };
+			return fail(400, { kind: 'invalid', message: decision.message });
 		case 'not-allowed':
-			return { kind: 'not-allowed', assistantName: decision.assistant.name };
+			return fail(403, { kind: 'not-allowed', assistantName: decision.assistant.name });
 	}
 }
 
+/** What was typed beside Allow. Only ever checked: it is never logged or sent back. */
+function answerIn(form: FormData): RecheckRequest {
+	const password = form.get('password');
+	const code = form.get('code');
+	const given = recheckSchema.safeParse(
+		typeof code === 'string' ? { kind: 'code', code: code.trim() } : { kind: 'password', password }
+	);
+	return given.success ? given.data : { kind: 'none' };
+}
+
 export const actions = {
-	allow: page.oauth(({ request, url }, { user }) => decide(request, url.origin, user.id, true)),
-	cancel: page.oauth(({ request, url }, { user }) => decide(request, url.origin, user.id, false))
+	/** A security change: it lets the assistant act as this person from now on (SPEC-RECHECK A3). */
+	allow: page.oauth(async (event, { user }): Promise<ActionFailure<Refused>> => {
+		const refusal = await recheckRefusal(
+			{
+				database,
+				secretsKey: env.secretsKey,
+				user,
+				sessionToken: event.cookies.get(SESSION_COOKIE) ?? '',
+				ip: event.getClientAddress(),
+				now: Date.now()
+			},
+			'change',
+			answerIn(await event.request.formData())
+		);
+		if (refusal !== undefined) {
+			const kind = refusal.kind === 'recheck' ? 'recheck' : 'paused';
+			return fail(refusal.status, { kind, message: refusal.message });
+		}
+		return decide(event.url, user.id, true);
+	}),
+	/** Never asks: it gives nothing away. */
+	cancel: page.oauth(({ url }, { user }) => decide(url, user.id, false))
 } satisfies Actions;

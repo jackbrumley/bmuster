@@ -268,6 +268,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_ne!(
+            // SAFETY: signal 0 only asks whether the process exists.
             unsafe { libc::kill(pid, 0) },
             0,
             "the background sleep was ended"

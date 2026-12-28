@@ -85,7 +85,7 @@ function collectDeclarations(
 						? own.replaceAll('&', selector)
 						: `${selector} ${own}`;
 			collectDeclarations(file, child.block.children, text, offset, combined, atRules, out);
-		} else if (child.block) {
+		} else if (child.block !== null) {
 			collectDeclarations(
 				file,
 				child.block.children,
@@ -113,7 +113,9 @@ export function stylesheetDeclarations(file: SourceFile): CssDeclaration[] {
 		collectDeclarations(file, sheet.children, file.content, 0, null, [], out);
 	} else {
 		const css = file.svelte()?.root.css;
-		if (css) collectDeclarations(file, css.children, file.content, 0, null, [], out);
+		if (css !== null && css !== undefined) {
+			collectDeclarations(file, css.children, file.content, 0, null, [], out);
+		}
 	}
 	return out;
 }
@@ -143,7 +145,7 @@ function styleValueText(value: true | AST.ExpressionTag | (AST.Text | AST.Expres
 /** Declarations in `style="…"` attributes and `style:property` directives. */
 function styleAttributeDeclarations(file: SourceFile): CssDeclaration[] {
 	const document = file.svelte();
-	if (!document) return [];
+	if (document === null) return [];
 	const out: CssDeclaration[] = [];
 	for (const element of document.elements) {
 		for (const attribute of element.attributes) {

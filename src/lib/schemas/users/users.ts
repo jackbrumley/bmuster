@@ -25,7 +25,17 @@ export const updateUserRequestSchema = z.discriminatedUnion('action', [
 	z.object({ action: z.literal('set-role'), role: roleSchema }),
 	z.object({ action: z.literal('disable') }),
 	z.object({ action: z.literal('enable') }),
-	z.object({ action: z.literal('set-password'), password: passwordSchema })
+	/** A member's, by an admin. */
+	z.object({ action: z.literal('set-password'), password: passwordSchema }),
+	/** Your own, with the current one (SPEC-PHONE-SESSIONS part G). */
+	z.object({
+		action: z.literal('set-own-password'),
+		current: z.discriminatedUnion('kind', [
+			z.object({ kind: z.literal('password'), password: z.string().min(1).max(256) }),
+			z.object({ kind: z.literal('none-set') })
+		]),
+		password: passwordSchema
+	})
 ]);
 
 const userViewSchema = z.object({

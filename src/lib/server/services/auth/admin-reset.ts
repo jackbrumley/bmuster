@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { AppDatabase } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { alertAdmins } from '../notifications/security-alerts.ts';
 import { findUserByEmail, setPasswordHash } from '../users/users.ts';
+import { endOtherAccess } from './end-access.ts';
 import { hashPassword } from './passwords.ts';
 import { endSessionsForUser } from './sessions.ts';
 import { clearSignInFailures } from './sign-in-limits.ts';
@@ -10,7 +12,7 @@ import { clearSignInFailures } from './sign-in-limits.ts';
  * `npm run admin:reset -- --email <email>` (SPEC-SIGN-IN S19): the way back in
  * for someone with a shell on the server. Only an enabled admin; admins can
  * always use a password (break-glass), so one is set even if they had none.
- * Their sessions end and the email's failed-attempt pause is cleared.
+ * Their sessions and everything else they have open end, and the email's failed-attempt pause is cleared.
  */
 export type AdminReset =
 	{ kind: 'reset'; email: string; password: string } | { kind: 'refused'; message: string };
@@ -42,7 +44,8 @@ export async function resetAdminPassword(
 	database.transaction((transaction) => {
 		setPasswordHash(transaction, user.id, passwordHash);
 		endSessionsForUser(transaction, user.id);
-		clearSignInFailures(transaction, user.email);
+		endOtherAccess(transaction, user.id, now);
+		clearSignInFailures(transaction, user.email, ['sign-in', 'signed-in']);
 		recordAudit(
 			transaction,
 			{
@@ -52,6 +55,12 @@ export async function resetAdminPassword(
 				machineId: null,
 				detail: { how: 'reset from the server command line' }
 			},
+			now
+		);
+		alertAdmins(
+			transaction,
+			{ kind: 'password-reset', person: user.name },
+			{ kind: 'command-line' },
 			now
 		);
 	});

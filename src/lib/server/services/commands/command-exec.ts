@@ -69,7 +69,7 @@ export type ExecResult = {
 
 /** One stream's bytes, kept up to the cap. */
 class Kept {
-	#chunks: Uint8Array[] = [];
+	readonly #chunks: Uint8Array[] = [];
 	bytes = 0;
 	truncated = false;
 

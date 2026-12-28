@@ -70,7 +70,7 @@ describe('Manage tab: Checks card (SPEC-DIAGNOSTICS D10)', () => {
 
 	it('D10: Run checks asks the server, then shows its refusal as a toast', async () => {
 		let posts = 0;
-		const fetch = serve((url, init) => {
+		const fetch = serve((_url, init) => {
 			if (init?.method === 'POST') {
 				posts += 1;
 				return posts === 1

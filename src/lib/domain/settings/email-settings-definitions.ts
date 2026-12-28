@@ -108,3 +108,22 @@ export type EmailSettingsView = EmailSettingsFields & {
 /** What the console needs to know elsewhere: can it send email at all? */
 export type EmailReadiness =
 	{ kind: 'off' } | { kind: 'incomplete'; missing: string[] } | { kind: 'ready' };
+
+type EmailServer = Pick<
+	EmailSettingsFields,
+	'smtpHost' | 'smtpPort' | 'smtpSecurity' | 'smtpUsername'
+>;
+
+/** Said under the password when `emailServerMoved` and none was typed. */
+export const PASSWORD_NEEDED_AGAIN =
+	'The email server, port, security or user name changed, so type the password again, or clear it.';
+
+/** Whether the saved password belongs to another server now (SPEC-SECURITY-HARDENING A1). */
+export function emailServerMoved(saved: EmailServer, next: EmailServer): boolean {
+	return (
+		saved.smtpHost !== next.smtpHost ||
+		saved.smtpPort !== next.smtpPort ||
+		saved.smtpSecurity !== next.smtpSecurity ||
+		saved.smtpUsername !== next.smtpUsername
+	);
+}

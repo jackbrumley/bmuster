@@ -14,7 +14,22 @@ pub struct Program {
     /// login shell. Windows ignores it.
     pub arg0: OsString,
     pub args: Vec<OsString>,
+    /// A command for the shell, on Unix: never an argument, because every
+    /// user of the machine can read those (SPEC-SECURITY-HARDENING B1).
+    /// Whatever starts the program passes it in [`COMMAND_VARIABLE`].
+    pub command: Option<OsString>,
 }
+
+/// Holds the command's text in the shell's environment, which only the same
+/// account and root can read.
+pub const COMMAND_VARIABLE: &str = "BMUSTER_COMMAND";
+
+/// What the shell is given with `-c`: takes the text out of the environment,
+/// so nothing the command starts inherits it, and runs it as written. The
+/// space keeps a text that starts with `-` from being an option of `eval`.
+#[cfg(unix)]
+const RUN_COMMAND: &str =
+    "bmuster_command=$BMUSTER_COMMAND; unset BMUSTER_COMMAND; eval \" $bmuster_command\"";
 
 /// Where and with what environment a session's processes run.
 #[derive(Debug, Clone)]
@@ -83,6 +98,7 @@ pub fn interactive(shell: Shell) -> Result<Program> {
             path,
             arg0: OsString::from(format!("-{name}")),
             args: Vec::new(),
+            command: None,
         })
     }
     #[cfg(windows)]
@@ -96,6 +112,7 @@ pub fn interactive(shell: Shell) -> Result<Program> {
             arg0: path.clone().into_os_string(),
             path,
             args,
+            command: None,
         })
     }
 }
@@ -109,7 +126,8 @@ pub fn command_line(shell: Shell, command: &str) -> Result<Program> {
         Ok(Program {
             arg0: path.clone().into_os_string(),
             path,
-            args: vec![OsString::from(flag), OsString::from(command)],
+            args: vec![OsString::from(flag), OsString::from(RUN_COMMAND)],
+            command: Some(OsString::from(command)),
         })
     }
     #[cfg(windows)]
@@ -133,6 +151,7 @@ pub fn command_line(shell: Shell, command: &str) -> Result<Program> {
             arg0: path.clone().into_os_string(),
             path,
             args,
+            command: None,
         })
     }
 }
@@ -148,7 +167,10 @@ pub struct Account {
 #[cfg(unix)]
 pub fn agent_account() -> Account {
     use std::ffi::CStr;
+    // SAFETY: geteuid has no arguments and cannot fail.
     let uid = unsafe { libc::geteuid() };
+    // SAFETY: passwd is plain integers and pointers, for which all zeroes is a
+    // value; nothing reads it before getpwuid_r fills it in.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut found: *mut libc::passwd = std::ptr::null_mut();
     let mut buffer = vec![0 as libc::c_char; 16 * 1024];
@@ -261,7 +283,11 @@ mod tests {
         assert!(sh.arg0.to_string_lossy().starts_with('-'));
         assert!(interactive(Shell::Powershell).is_err());
         let one = command_line(Shell::Sh, "echo hi").unwrap();
-        assert_eq!(one.args, [OsString::from("-c"), OsString::from("echo hi")]);
+        assert_eq!(
+            one.args,
+            [OsString::from("-c"), OsString::from(RUN_COMMAND)]
+        );
+        assert_eq!(one.command, Some(OsString::from("echo hi")));
     }
 
     #[test]
@@ -283,6 +309,99 @@ mod tests {
             None,
             "nothing leaks from the agent's environment"
         );
+    }
+}
+
+/// SPEC-SECURITY-HARDENING B1.
+#[cfg(all(test, target_os = "linux"))]
+mod private_command_tests {
+    use super::*;
+    use crate::exec::pipe::{run, Limits, Stream};
+    use crate::exec::placement::Placement;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    /// The exit code, output and error output of `command` in `shell`.
+    fn ran(shell: Shell, command: &str) -> (i32, String, String) {
+        let program = command_line(shell, command).unwrap();
+        let account = agent_account();
+        let env = environment(&account, &program, "tester", false);
+        let launch = Launch {
+            program,
+            env,
+            cwd: std::env::temp_dir(),
+        };
+        let limits = Limits {
+            timeout: Duration::from_secs(20),
+            max_output_bytes: 1024 * 1024,
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run(
+            &launch,
+            &Placement::InProcess,
+            limits,
+            &AtomicBool::new(false),
+            |stream, bytes| match stream {
+                Stream::Stdout => out.extend_from_slice(bytes),
+                Stream::Stderr => err.extend_from_slice(bytes),
+            },
+        )
+        .unwrap();
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        (outcome.exit_code, text(out), text(err))
+    }
+
+    fn installed() -> Vec<Shell> {
+        [Shell::Sh, Shell::Bash, Shell::Zsh]
+            .into_iter()
+            .filter(|shell| unix_shell(*shell).is_ok())
+            .collect()
+    }
+
+    #[test]
+    fn sh10_the_command_text_is_not_in_the_process_list() {
+        for shell in installed() {
+            let (code, out, err) = ran(
+                shell,
+                ": hunter2; tr '\\0' ' ' </proc/$$/cmdline; tr '\\0' ' ' </proc/self/cmdline; exit 6",
+            );
+            assert_eq!(code, 6, "{err}");
+            assert!(out.contains(shell.as_str()), "{out}");
+            assert!(!out.contains("hunter2"), "{shell:?}: {out}");
+        }
+    }
+
+    #[test]
+    fn sh10_commands_run_as_written() {
+        for shell in installed() {
+            for (command, code, output) in [
+                ("printf '%s|' \"$0\" $#; exit 3", 3, None),
+                ("cat; echo \"a  'b' \\$HOME\"", 0, Some("a  'b' $HOME\n")),
+                ("cat <<END\nx $((1+1))\nEND\n", 0, Some("x 2\n")),
+                ("# note\necho two", 0, Some("two\n")),
+                ("set -e; false; echo no", 1, Some("")),
+                ("trap 'echo bye' EXIT; exit 2", 2, Some("bye\n")),
+                ("kill -9 $$", 137, Some("")),
+                ("", 0, Some("")),
+            ] {
+                let (got, out, err) = ran(shell, command);
+                assert_eq!(got, code, "{shell:?} {command:?}: {err}");
+                match output {
+                    Some(output) => assert_eq!(out, output, "{shell:?} {command:?}"),
+                    None => assert!(out.ends_with("|0|"), "{shell:?} {command:?}: {out}"),
+                }
+            }
+        }
+    }
+
+    /// What the command starts does not inherit its text.
+    #[test]
+    fn sh10_the_command_text_is_not_passed_on() {
+        for shell in installed() {
+            let (_, out, _) = ran(shell, ": hunter2; env");
+            assert!(out.contains("BMUSTER_USER=tester"), "{out}");
+            assert!(!out.contains("hunter2"), "{shell:?}: {out}");
+        }
     }
 }
 

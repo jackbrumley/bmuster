@@ -7,6 +7,7 @@ import { startTestChannelChecks } from '#lib/server/services/agents/test-builds-
 import { database } from '#lib/server/database/app-database.ts';
 import { scheduleSnapshots } from '#lib/server/database/snapshots.ts';
 import { env } from '#lib/server/env.ts';
+import { clientAddress } from '#lib/server/hooks/client-address.ts';
 import { errorReference, serverErrorHandler } from '#lib/server/hooks/handle-error.ts';
 import { originCheck } from '#lib/server/hooks/origin-check.ts';
 import { securityHeaders } from '#lib/server/hooks/security-headers.ts';
@@ -35,6 +36,7 @@ import { schedulePendingSweeps } from '#lib/server/services/commands/assistant-p
 import { scheduleCleanupRequestSweeps } from '#lib/server/services/sessions/cleanup-requests.ts';
 import { closeSessionsCutByRestart } from '#lib/server/services/sessions/session-audit.ts';
 import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
+import { scheduleSessionReviews } from '#lib/server/services/sessions/session-access.ts';
 import { scheduleShareLinkSweeps } from '#lib/server/services/share-links/share-links.ts';
 import { registerSocketRoutes } from '#lib/server/sockets/socket-registry.ts';
 import { SOCKET_ROUTES } from '#lib/server/sockets/socket-route-table.ts';
@@ -51,7 +53,8 @@ import { registerServedCertificate } from '#lib/server/tls/served-certificate.ts
  * stopped get a grace period to reconnect (SPEC-PRESENCE P4), and sessions the
  * stop cut off are recorded as ended (SPEC-SESSIONS T9), as are command runs, whose output
  * is deleted after 30 days (SPEC-COMMANDS C16); share links that
- * run out end every 10 seconds (SPEC-SHARE-LINKS D7). The server's
+ * run out end every 10 seconds (SPEC-SHARE-LINKS D7), as do running sessions
+ * whose person lost access or signed out (SPEC-PHONE-SESSIONS part C). The server's
  * own log records are kept from the start, and old agent and server log
  * records are pruned now and hourly (SPEC-AGENT-LOGS 2). The dev
  * server registers Vite's own certificate. A built server also schedules the nightly database snapshot (SPEC-HOSTING
@@ -94,6 +97,8 @@ export const init: ServerInit = async () => {
 	scheduleShareLinkSweeps(database, relay, (caught) => {
 		serverLog('error', 'sessions', `Share link sweep failed: ${String(caught)}`);
 	});
+	// Sessions whose person may no longer have them end (SPEC-PHONE-SESSIONS part C).
+	scheduleSessionReviews(database, relay);
 	const closed = closeSessionsCutByRestart(
 		database,
 		(sessionId) => relay.isRunning(sessionId),
@@ -122,11 +127,12 @@ export const init: ServerInit = async () => {
 };
 
 /**
- * Every request: browser security headers on whatever comes back (SPEC-SIGN-IN S20) → who
+ * Every request: whose address it comes from, before anything can ask (SPEC-PROXY) → browser
+ * security headers on whatever comes back (SPEC-SIGN-IN S20) → who
  * is signed in → first-run setup → cross-site writes refused. Access itself is checked by
  * the guard on each route.
  */
-export const handle = sequence(securityHeaders, session, setupRedirect, originCheck);
+export const handle = sequence(clientAddress, securityHeaders, session, setupRedirect, originCheck);
 
 /**
  * Unexpected errors go to the server log under a reference the error page

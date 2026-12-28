@@ -100,6 +100,10 @@
 			case 'provider-changed':
 			case 'provider-deleted':
 				return IconShieldLock;
+			case 'provider-linked':
+				return IconLink;
+			case 'provider-link-refused':
+				return IconShieldX;
 			case 'server-update-checked':
 			case 'server-update-requested':
 			case 'setting-changed':

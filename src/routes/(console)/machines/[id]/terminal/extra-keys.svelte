@@ -38,7 +38,6 @@
 			case 'slash':
 			case 'dash':
 				onkey(id);
-				return;
 		}
 	}
 

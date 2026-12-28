@@ -28,7 +28,6 @@
 					if (shown !== null && approvalId(shown) === event.id) {
 						shown = null;
 					}
-					return;
 			}
 		})
 	);

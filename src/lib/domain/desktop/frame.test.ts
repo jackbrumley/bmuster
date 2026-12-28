@@ -116,7 +116,6 @@ describe('desktop frames (R4)', () => {
 						y: payload.y,
 						visible: payload.visible
 					});
-					return;
 			}
 		});
 	}

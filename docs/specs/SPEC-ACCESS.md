@@ -38,6 +38,8 @@ Provider group sync; share links; notifications naming user groups arrive with S
 
 ## 5. As built (2026-11-07)
 
+- _Since 0.6.1:_ changing groups or rules asks for the password or a code every time, and Ask first holds back terminals, files, commands and AI reads as well as desktops (SPEC-RECHECK).
+
 Built as specified unless listed here. Tested end to end against a scratch dev server with two debug agents (see the end of this section).
 
 | #      | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Tests                                                                                |

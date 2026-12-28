@@ -9,28 +9,28 @@ import { attachTouchScroll } from './terminal-touch.ts';
  */
 
 export type Screen = {
-	write(bytes: Uint8Array): void;
-	reset(): void;
-	focus(): void;
+	write: (bytes: Uint8Array) => void;
+	reset: () => void;
+	focus: () => void;
 	/** As if typed (the extra keys): goes through `onData`. */
-	input(data: string): void;
+	input: (data: string) => void;
 	/** Pastes text, bracketed when the program asked for it. */
-	paste(text: string): void;
-	selection(): string;
-	applicationCursor(): boolean;
+	paste: (text: string) => void;
+	selection: () => string;
+	applicationCursor: () => boolean;
 	/** Makes the text bigger or smaller; returns the new size. */
-	zoom(step: 1 | -1): number;
+	zoom: (step: 1 | -1) => number;
 	/** Fits the grid to the box; true when its size changed. */
-	fit(): boolean;
-	size(): { cols: number; rows: number };
-	dispose(): void;
+	fit: () => boolean;
+	size: () => { cols: number; rows: number };
+	dispose: () => void;
 };
 
 export type ScreenEvents = {
-	onData(data: string): void;
-	onResize(cols: number, rows: number): void;
+	onData: (data: string) => void;
+	onResize: (cols: number, rows: number) => void;
 	/** Ctrl+C or Ctrl+Shift+C with a selection (desktop copy). */
-	onCopy(text: string): void;
+	onCopy: (text: string) => void;
 };
 
 const FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22] as const;
@@ -136,7 +136,9 @@ export async function createScreen(
 	let fitTimer: ReturnType<typeof setTimeout> | undefined;
 	const observer = new ResizeObserver(() => {
 		clearTimeout(fitTimer);
-		fitTimer = setTimeout(fit, 100);
+		fitTimer = setTimeout(() => {
+			fit();
+		}, 100);
 	});
 	observer.observe(host);
 

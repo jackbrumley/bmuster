@@ -4,6 +4,8 @@ import { database } from '#lib/server/database/app-database.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { updateMachineDetails } from '#lib/server/services/machines/machine-details.ts';
 import { removeMachine } from '#lib/server/services/machines/machine-views.ts';
+import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
+import { reviewAllSessions } from '#lib/server/services/sessions/session-access.ts';
 import { invalidRequest, readJson } from '../../replies.server.ts';
 import type { RequestHandler } from './$types';
 
@@ -25,5 +27,6 @@ export const DELETE: RequestHandler = route.admin(({ params }, { user }) => {
 	if (!removeMachine(database, params.id, user.id, Date.now())) {
 		error(404, 'No machine with this id');
 	}
+	reviewAllSessions(database, sessionRelay(), Date.now());
 	return Response.json({ removed: true });
 });

@@ -15,9 +15,10 @@ import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { RecheckRequest } from '#lib/schemas/auth/recheck.ts';
 import type { StartRunRequest } from '#lib/schemas/commands/commands.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { permissionsFor } from '../access/access.ts';
+import { asksFirstMessage, permissionsFor, useOf } from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
-import { reconfirmSignIn, signInCheck, SIGN_IN_AGAIN } from '../auth/recent-sign-in.ts';
+import { signInCheck } from '../auth/recent-sign-in.ts';
+import { recheckRefusal } from '../auth/recheck.ts';
 import { machineAgentFacts } from '../machines/machine-views.ts';
 import { cancelPendingRun, cancelStartedRun } from './assistant-pending.ts';
 import { auditRunStarted } from './command-audit.ts';
@@ -76,11 +77,13 @@ export function skipReasonOf(
 	context: Pick<CommandContext, 'database' | 'user'>,
 	machine: MachineFacts
 ): SkipReason | undefined {
-	const allowed = permissionsFor(context.database, context.user, machine.id).some(
-		(grant) => grant.permission === 'run-commands'
-	);
-	if (!allowed) {
-		return 'no-permission';
+	switch (useOf(permissionsFor(context.database, context.user, machine.id), ['run-commands'])) {
+		case 'missing':
+			return 'no-permission';
+		case 'asks-first':
+			return 'asks-first';
+		case 'allowed':
+			break;
 	}
 	if (machine.osFamily === 'macos') {
 		return 'unsupported-system';
@@ -134,36 +137,10 @@ export async function checkRecentSignIn(
 	context: Pick<CommandContext, 'database' | 'user' | 'sessionToken' | 'secretsKey' | 'ip' | 'now'>,
 	recheck: RecheckRequest
 ): Promise<Refused | undefined> {
-	const check = signInCheck(
-		context.database,
-		context.sessionToken,
-		context.user.id,
-		COMMAND_LIMITS.recentSignInMs,
-		context.now
-	);
-	if (check.kind === 'recent') {
-		return undefined;
-	}
-	if (check.kind === 'sign-in-again') {
-		return { kind: 'refused', status: 403, message: SIGN_IN_AGAIN };
-	}
-	if (recheck.kind === 'none') {
-		return {
-			kind: 'refused',
-			status: 403,
-			message:
-				check.kind === 'code'
-					? 'You signed in more than 10 minutes ago. Type a code from your authenticator app to run it.'
-					: 'You signed in more than 10 minutes ago. Type your password to run it.'
-		};
-	}
-	const confirmed = await reconfirmSignIn(
-		context.database,
-		context.secretsKey,
-		{ token: context.sessionToken, userId: context.user.id, recheck, ip: context.ip },
-		context.now
-	);
-	return confirmed.kind === 'confirmed' ? undefined : confirmed;
+	const refusal = await recheckRefusal(context, 'command', recheck);
+	return refusal === undefined
+		? undefined
+		: { kind: 'refused', status: refusal.status, message: refusal.message };
 }
 
 /** Starts a run (C8–C15). Machines skipped at the start are recorded with their reason. */
@@ -232,18 +209,30 @@ export async function startRun(
 	});
 }
 
-/** C12: a selection with a machine the person may not run on is refused whole, naming them. */
+/**
+ * C12: a selection with a machine the person may not run on, or whose rule asks first
+ * (SPEC-RECHECK part B), is refused whole, naming them.
+ */
 export function forbiddenRefusal(
 	machines: readonly { machine: MachineFacts; reason: SkipReason | undefined }[]
 ): Refused | undefined {
-	const forbidden = machines.filter((entry) => entry.reason === 'no-permission');
-	return forbidden.length === 0
+	const named = (reason: SkipReason): string =>
+		machines
+			.filter((entry) => entry.reason === reason)
+			.map((entry) => entry.machine.name)
+			.join(', ');
+	const forbidden = named('no-permission');
+	if (forbidden !== '') {
+		return {
+			kind: 'refused',
+			status: 403,
+			message: `You cannot run commands on ${forbidden}. Take them out of the selection and try again.`
+		};
+	}
+	const asking = named('asks-first');
+	return asking === ''
 		? undefined
-		: {
-				kind: 'refused',
-				status: 403,
-				message: `You cannot run commands on ${forbidden.map((entry) => entry.machine.name).join(', ')}. Take them out of the selection and try again.`
-			};
+		: { kind: 'refused', status: 409, message: asksFirstMessage(asking) };
 }
 
 /**

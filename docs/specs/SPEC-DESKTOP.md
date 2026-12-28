@@ -197,7 +197,7 @@ Text frames, JSON, one object with a `type` per frame. Each side ignores unknown
 
 - **Notice bar.** While a desktop session is open and the ticket's `notice` is true, the machine shows a small topmost bar: "<name> is connected (BMuster) · Disconnect". With several viewers it lists every name. Drawn by the desktop code:
   - Windows: a layered topmost window, excluded from the capture with `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` (Windows 10 2004 and later). On older builds it shows in the stream.
-  - X11: an override-redirect window at the top centre. X11 has no capture-exclusion API (open question 3).
+  - X11: an override-redirect window at the top centre (from v0.6.1 both bars sit at the bottom right of the primary display, SPEC-PHONE-SESSIONS part E). X11 has no capture-exclusion API (open question 3).
   - Wayland: a desktop notification with a Disconnect action.
   - Since notice version 2 (section 18) the bar folds to a small pill a few seconds after it opens, and the tray helper shows the same viewers on every desktop, including Wayland desktops where the agent cannot draw a bar.
 - **Disconnect** ends every desktop session on the machine at once with reason `disconnected-at-machine`, audited with the local user's name.
@@ -290,6 +290,8 @@ The capture target is always a nested X server, never the real desktop.
 5. **Session limit.** Is 4 desktop sessions per machine right, or should it be a server setting?
 
 ## 15. As built: phase 1 wiring, Linux X11 (2026-11-07)
+
+- _Since 0.6.1:_ opening a desktop needs a sign-in check within 12 hours; coming back to a running one does not (SPEC-RECHECK).
 
 | #   | Where                                                                                                                                                                                                                                                                                            | Tests                                                                                           |
 | :-- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- |

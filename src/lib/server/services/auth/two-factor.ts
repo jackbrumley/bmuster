@@ -14,10 +14,11 @@ import { groupCode, normaliseCode, randomCode } from '../../crypto/random-code.t
 import { openSecret, sealSecret } from '../../crypto/secret-box.ts';
 import { TOTP_STEP_SECONDS, totpCode } from '../../crypto/totp.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { alertAdmins } from '../notifications/security-alerts.ts';
 import { getSetting } from '../settings/settings.ts';
 import { providerNamesOf, type UserRow } from '../users/users.ts';
 import { verifyPassword } from './passwords.ts';
-import { PAUSED, recordSignInFailure, signInPause } from './sign-in-limits.ts';
+import { countAttempt, forgetAttempt, PAUSED, type Attempt } from './sign-in-limits.ts';
 import { qrPicture } from './two-factor-qr.ts';
 
 /**
@@ -29,8 +30,6 @@ import { qrPicture } from './two-factor-qr.ts';
 
 /** 160 bits, RFC 4226's recommended key length. */
 const KEY_BYTES = 20;
-/** A pending (not yet confirmed) key is shown again for this long, so a scanned QR keeps working. */
-const PENDING_KEY_MS = 60 * 60_000;
 /** 16 characters of the 32-letter code alphabet: 80 bits. */
 const RECOVERY_CODE_LENGTH = 16;
 const ISSUER = 'BMuster';
@@ -111,8 +110,8 @@ function keyFor(email: string, secret: Buffer): TwoFactorKey {
 }
 
 /**
- * Starts set-up (TF2, TF9): a new key, sealed and pending, or the pending one made within the
- * last hour. Refused once two-factor is on (the key is never shown again) and for people with
+ * Starts set-up (TF2, TF9): a new key each time, sealed and pending, replacing an unfinished
+ * one, which is never shown again (SPEC-SECURITY-HARDENING A6). Refused once two-factor is on (the key is never shown again) and for people with
  * no password (two-factor protects the password).
  */
 export function startTotpSetUp(
@@ -131,12 +130,6 @@ export function startTotpSetUp(
 	const existing = authenticatorOf(database, user.id);
 	if (existing !== undefined && existing.enabledAt !== null) {
 		return { kind: 'refused', status: 409, message: 'Two-factor sign-in is already on.' };
-	}
-	if (existing !== undefined && now - existing.createdAt.getTime() < PENDING_KEY_MS) {
-		return {
-			kind: 'started',
-			key: keyFor(user.email, openSecret(existing.secretSealed, secretsKey))
-		};
 	}
 	const secret = randomBytes(KEY_BYTES);
 	const row = {
@@ -302,44 +295,44 @@ export function removeTwoFactor(database: Queryable, userId: string): void {
 	database.delete(totpAuthenticators).where(eq(totpAuthenticators.userId, userId)).run();
 }
 
+/** What is being tried: which pauses it counts toward, and how Activity names it. */
+export type AttemptContext = {
+	ip: string;
+	counter: Attempt['counter'];
+	method: string;
+};
+
 /**
- * Refuses a paused email or address before anything is checked (SPEC-SIGN-IN S4), and audits
- * the refusal like the sign-in page does.
+ * Counts an attempt before its password or code is checked, or refuses it while the email or
+ * address is paused (SPEC-SIGN-IN S4), auditing the refusal like the sign-in page does. A right
+ * answer forgets the attempt.
  */
-export function pausedRefusal(
+export function beginAttempt(
 	database: Queryable,
 	user: Pick<UserRow, 'id' | 'email'>,
-	ip: string,
-	method: string,
+	context: AttemptContext,
 	now: number
-): Refused | undefined {
-	const pause = signInPause(database, { email: user.email, address: ip }, now);
-	if (pause.kind === 'none') {
-		return undefined;
-	}
-	recordAudit(
+): { kind: 'counted'; id: string } | Refused {
+	const attempted = countAttempt(
 		database,
-		{
-			actor: { kind: 'user', userId: user.id },
-			kind: 'sign-in-failed',
-			target: user.email,
-			machineId: null,
-			detail: { method, reason: `paused-${pause.by}`, ip }
-		},
+		{ email: user.email, address: context.ip, counter: context.counter },
 		now
 	);
+	if (attempted.kind === 'counted') {
+		return attempted;
+	}
+	recordRefusedAttempt(database, user, context, `paused-${attempted.by}`, now);
 	return { kind: 'refused', status: 429, message: PAUSED };
 }
 
-/** A wrong code or password counts toward the pauses (TF6) and goes to Activity. */
-export function recordWrongAnswer(
+/** A wrong or paused answer goes to Activity; `beginAttempt` has already counted it (TF6). */
+export function recordRefusedAttempt(
 	database: Queryable,
 	user: Pick<UserRow, 'id' | 'email'>,
-	ip: string,
-	detail: { method: string; reason: 'wrong-code' | 'wrong-password' },
+	context: AttemptContext,
+	reason: 'wrong-code' | 'wrong-password' | 'paused-email' | 'paused-address',
 	now: number
 ): void {
-	recordSignInFailure(database, { email: user.email, address: ip }, now);
 	recordAudit(
 		database,
 		{
@@ -347,7 +340,7 @@ export function recordWrongAnswer(
 			kind: 'sign-in-failed',
 			target: user.email,
 			machineId: null,
-			detail: { ...detail, ip }
+			detail: { method: context.method, reason, ip: context.ip }
 		},
 		now
 	);
@@ -376,36 +369,30 @@ export async function confirmTotpSetUp(
 			message: 'Start set-up again: this key is no longer waiting for a code.'
 		};
 	}
-	const paused = pausedRefusal(database, user, context.ip, 'two-factor set-up', now);
-	if (paused !== undefined) {
-		return paused;
+	const trying: AttemptContext = {
+		ip: context.ip,
+		counter: context.where === 'account' ? 'signed-in' : 'sign-in',
+		method: 'two-factor set-up'
+	};
+	const attempted = beginAttempt(database, user, trying, now);
+	if (attempted.kind === 'refused') {
+		return attempted;
 	}
 	if (input.password.kind === 'given') {
 		const right =
 			user.passwordHash !== null &&
 			(await verifyPassword(user.passwordHash, input.password.password));
 		if (!right) {
-			recordWrongAnswer(
-				database,
-				user,
-				context.ip,
-				{ method: 'two-factor set-up', reason: 'wrong-password' },
-				now
-			);
+			recordRefusedAttempt(database, user, trying, 'wrong-password', now);
 			return { kind: 'refused', status: 403, message: WRONG_PASSWORD };
 		}
 	}
 	return database.transaction((transaction) => {
 		if (!useAuthenticatorCode(transaction, secretsKey, user.id, input.code, now)) {
-			recordWrongAnswer(
-				transaction,
-				user,
-				context.ip,
-				{ method: 'two-factor set-up', reason: 'wrong-code' },
-				now
-			);
+			recordRefusedAttempt(transaction, user, trying, 'wrong-code', now);
 			return { kind: 'refused', status: 403, message: WRONG_CODE };
 		}
+		forgetAttempt(transaction, attempted.id);
 		transaction
 			.update(totpAuthenticators)
 			.set({ enabledAt: new Date(now) })
@@ -450,18 +437,13 @@ export async function turnOffTwoFactor(
 				'This server requires two-factor sign-in for you, so it cannot be turned off. An admin can change that in Settings.'
 		};
 	}
-	const paused = pausedRefusal(database, user, ip, 'turning two-factor off', now);
-	if (paused !== undefined) {
-		return paused;
+	const trying: AttemptContext = { ip, counter: 'signed-in', method: 'turning two-factor off' };
+	const attempted = beginAttempt(database, user, trying, now);
+	if (attempted.kind === 'refused') {
+		return attempted;
 	}
 	if (user.passwordHash === null || !(await verifyPassword(user.passwordHash, input.password))) {
-		recordWrongAnswer(
-			database,
-			user,
-			ip,
-			{ method: 'turning two-factor off', reason: 'wrong-password' },
-			now
-		);
+		recordRefusedAttempt(database, user, trying, 'wrong-password', now);
 		return { kind: 'refused', status: 403, message: WRONG_PASSWORD };
 	}
 	return database.transaction((transaction) => {
@@ -474,15 +456,10 @@ export async function turnOffTwoFactor(
 			now
 		);
 		if (answer.kind === 'wrong') {
-			recordWrongAnswer(
-				transaction,
-				user,
-				ip,
-				{ method: 'turning two-factor off', reason: 'wrong-code' },
-				now
-			);
+			recordRefusedAttempt(transaction, user, trying, 'wrong-code', now);
 			return { kind: 'refused', status: 403, message: WRONG_CODE };
 		}
+		forgetAttempt(transaction, attempted.id);
 		if (answer.kind === 'recovery') {
 			recordRecoveryCodeUse(transaction, user, 'turning two-factor off', answer.remaining, now);
 		}
@@ -496,6 +473,12 @@ export async function turnOffTwoFactor(
 				machineId: null,
 				detail: { with: answer.kind === 'code' ? 'authenticator code' : 'recovery code' }
 			},
+			now
+		);
+		alertAdmins(
+			transaction,
+			{ kind: 'two-factor-turned-off', person: user.name },
+			{ kind: 'user', userId: user.id, ip },
 			now
 		);
 		return { kind: 'off' };
@@ -514,9 +497,10 @@ export function replaceRecoveryCodes(
 	if (!isTwoFactorOn(database, user.id)) {
 		return { kind: 'refused', status: 409, message: 'Two-factor sign-in is off.' };
 	}
-	const paused = pausedRefusal(database, user, ip, 'new recovery codes', now);
-	if (paused !== undefined) {
-		return paused;
+	const trying: AttemptContext = { ip, counter: 'signed-in', method: 'new recovery codes' };
+	const attempted = beginAttempt(database, user, trying, now);
+	if (attempted.kind === 'refused') {
+		return attempted;
 	}
 	return database.transaction((transaction) => {
 		const answer = verifySecondFactor(
@@ -528,19 +512,14 @@ export function replaceRecoveryCodes(
 			now
 		);
 		if (answer.kind !== 'code') {
-			recordWrongAnswer(
-				transaction,
-				user,
-				ip,
-				{ method: 'new recovery codes', reason: 'wrong-code' },
-				now
-			);
+			recordRefusedAttempt(transaction, user, trying, 'wrong-code', now);
 			return {
 				kind: 'refused',
 				status: 403,
 				message: 'Type the 6-digit code your authenticator app shows now.'
 			};
 		}
+		forgetAttempt(transaction, attempted.id);
 		const codes = makeRecoveryCodes(transaction, user.id, now);
 		recordAudit(
 			transaction,

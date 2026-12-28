@@ -3,7 +3,7 @@ export type SignInClient = { ip: string; userAgent: string };
 
 /** The client of a SvelteKit request (structural, so this module needs no SvelteKit import). */
 export function signInClient(event: {
-	getClientAddress(): string;
+	getClientAddress: () => string;
 	request: Request;
 }): SignInClient {
 	return {

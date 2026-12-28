@@ -8,6 +8,7 @@ import type {
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
+import { asksFirstMessage } from '../access/access.ts';
 import { signInCheck } from '../auth/recent-sign-in.ts';
 import { cleanupSummaries, pendingCleanupsFor } from '../commands/approvers.ts';
 import type { CleanupRequestRow } from '../machines/cleanup-requests.ts';
@@ -17,6 +18,7 @@ import {
 	decidable,
 	expireCleanupRequests,
 	expireRequest,
+	asksFirst,
 	holds,
 	type CleanupDeciderContext
 } from './cleanup-requests.ts';
@@ -33,30 +35,28 @@ export function listCleanupApprovals(database: AppDatabase, user: ConsoleUser, n
 	return cleanupSummaries(database, pendingCleanupsFor(database, user));
 }
 
+/** Whether this person can approve it, and how they prove it is them; else why not. */
+function decideOf(context: CleanupDeciderContext, request: CleanupRequestRow): CleanupDecide {
+	const { database, user, sessionToken, now } = context;
+	if (!holds(database, user, request.machineId, 'files')) {
+		return {
+			kind: 'no',
+			why: `You cannot use files on ${request.machineName}, so someone else must approve it. You can still deny it.`
+		};
+	}
+	if (asksFirst(database, user, request.machineId, ['files'])) {
+		return { kind: 'no', why: asksFirstMessage(request.machineName) };
+	}
+	return {
+		kind: 'yes',
+		signIn: signInCheck(database, sessionToken, user.id, COMMAND_LIMITS.recentSignInMs, now)
+	};
+}
+
 function stateOf(context: CleanupDeciderContext, request: CleanupRequestRow): CleanupRequestState {
 	switch (request.status) {
 		case 'pending': {
-			const decide: CleanupDecide = holds(
-				context.database,
-				context.user,
-				request.machineId,
-				'files'
-			)
-				? {
-						kind: 'yes',
-						signIn: signInCheck(
-							context.database,
-							context.sessionToken,
-							context.user.id,
-							COMMAND_LIMITS.recentSignInMs,
-							context.now
-						)
-					}
-				: {
-						kind: 'no',
-						why: `You cannot use files on ${request.machineName}, so someone else must approve it. You can still deny it.`
-					};
-			return { kind: 'pending', decide };
+			return { kind: 'pending', decide: decideOf(context, request) };
 		}
 		case 'approved':
 			return { kind: 'approved', by: request.decidedByName ?? 'someone' };

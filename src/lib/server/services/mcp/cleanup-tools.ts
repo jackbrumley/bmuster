@@ -131,7 +131,9 @@ async function waitAndRead(
 			return read;
 		}
 		const pause = read.request.status === 'approved' ? POLL_MS.running : POLL_MS.pending;
-		await new Promise((resolve) => setTimeout(resolve, Math.min(pause, left)));
+		await new Promise((resolve) => {
+			setTimeout(resolve, Math.min(pause, left));
+		});
 	}
 }
 

@@ -10,6 +10,7 @@ pub fn space(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::ffi::OsStrExt as _;
     let mut bytes = path.as_os_str().as_bytes().to_vec();
     bytes.push(0);
+    // SAFETY: statvfs is plain integers, for which all zeroes is a value.
     let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: `bytes` is NUL-terminated and `stats` is a valid out-pointer.
     let status = unsafe { libc::statvfs(bytes.as_ptr().cast(), &mut stats) };

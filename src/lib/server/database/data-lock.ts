@@ -13,7 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
  * by the kernel when the process ends, however it ends, and is seen across
  * containers that share the volume. No lock file is ever "stale".
  */
-export type DataLock = { path: string; release(): void };
+export type DataLock = { path: string; release: () => void };
 
 export type LockWaitOptions = {
 	/** Give up after this long, with a message that says why. */

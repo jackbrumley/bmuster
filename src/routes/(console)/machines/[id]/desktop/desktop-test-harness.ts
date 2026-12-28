@@ -30,6 +30,7 @@ export async function stubDesktopServer(): Promise<void> {
 	await page.viewport(1280, 900);
 	sessionStorage.clear();
 	localStorage.removeItem('bmuster.desktop.touchInput');
+	localStorage.removeItem(`bmuster.desktop.display.${TEST_MACHINE.id}`);
 	posted.length = 0;
 	FakeSocket.last = undefined;
 	vi.stubGlobal('WebSocket', FakeSocket);
@@ -102,6 +103,8 @@ export function renderTab(grants: Grant[], machine = TEST_MACHINE) {
 				runCommands: false,
 				assistant: { kind: 'none' },
 				approvals: { kind: 'hidden' },
+				securityAlerts: [],
+				unknownProxy: null,
 				signedIn: true,
 				now,
 				machine,

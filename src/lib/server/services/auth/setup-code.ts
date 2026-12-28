@@ -16,10 +16,10 @@ type SetupCodeCheck = { kind: 'right' } | { kind: 'wrong'; message: string };
 
 export type SetupCodeKeeper = {
 	/** Prints a code unless one is already waiting. */
-	ensureIssued(): void;
-	check(typed: string): SetupCodeCheck;
+	ensureIssued: () => void;
+	check: (typed: string) => SetupCodeCheck;
 	/** Setup is done: the code is no longer accepted. */
-	clear(): void;
+	clear: () => void;
 };
 
 type Held = { kind: 'none' } | { kind: 'held'; hash: Buffer; wrongTries: number };

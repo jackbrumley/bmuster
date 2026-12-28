@@ -49,7 +49,7 @@ The agent already runs as root and updates its worker under `<data>/versions` wi
 This is security work: the updater runs as root and installs code that controls every enrolled machine.
 
 - The web app never gains root, Administrator or a way to choose what is installed. A compromised app can at most trigger an update to the genuine latest signed release.
-- The release key stays offline; its public half is compiled into the updater and the agent. Fail closed on any signature, version, target, size or hash problem. No unsigned fallback.
+- The release key stays off every server (a GitHub Actions secret behind the `release-signing` approval, SPEC-PHONE-SESSIONS G7); its public half is compiled into the updater and the agent. Fail closed on any signature, version, target, size or hash problem. No unsigned fallback.
 - `update-requested` lives in the service-owned data folder; everything the updater writes outside it is root-owned. The updater refuses to follow symlinks in the data folder.
 - The release workflow refuses to publish without signatures (version 1 rule, kept).
 

@@ -83,6 +83,8 @@ async function connect(button: 'Connect' | 'Watch only') {
 				runCommands: false,
 				assistant: { kind: 'none' },
 				approvals: { kind: 'hidden' },
+				securityAlerts: [],
+				unknownProxy: null,
 				signedIn: true,
 				now: loadedAt,
 				machine: TEST_MACHINE,

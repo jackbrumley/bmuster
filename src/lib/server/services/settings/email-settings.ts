@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
 	EMAIL_SETTING_DEFINITIONS,
 	EMAIL_SETTINGS_DEFAULTS,
+	emailServerMoved,
+	PASSWORD_NEEDED_AGAIN,
 	SMTP_SECURITY,
 	type EmailReadiness,
 	type EmailSettingKey,
@@ -13,7 +15,7 @@ import {
 import type { UpdateEmailSettingsRequest } from '#lib/schemas/email/email.ts';
 import { openSecret, sealSecret } from '../../crypto/secret-box.ts';
 import { settings } from '../../database/schema.ts';
-import type { AppDatabase, Queryable } from '../../database/connection.ts';
+import type { Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
 
 /**
@@ -219,19 +221,34 @@ function auditChange(
 	);
 }
 
-/** Saves the email settings an admin sent; one audit entry per changed setting. */
+export type EmailSettingsChange =
+	| { kind: 'changed'; settings: EmailSettingsView; changed: readonly EmailSettingKey[] }
+	| { kind: 'refused'; message: string };
+
+/**
+ * Saves the email settings an admin sent; one audit entry per changed setting. The saved
+ * password stays only while the server it is for does (SPEC-SECURITY-HARDENING A1): otherwise an
+ * admin session could have it sent to any server. Routes save through `changeEmailSettings`
+ * (notifications area), which adds the alert.
+ */
 export function updateEmailSettings(
-	database: AppDatabase,
+	database: Queryable,
 	actorUserId: string,
 	input: UpdateEmailSettingsRequest,
 	secretsKey: Buffer,
 	now: number
-): EmailSettingsView {
+): EmailSettingsChange {
 	return database.transaction((transaction) => {
 		const rows = storedRows(transaction);
 		const before = fields(rows);
+		const hadPassword = sealedPassword(rows) !== undefined;
+		if (hadPassword && input.smtpPassword.kind === 'keep' && emailServerMoved(before, input)) {
+			return { kind: 'refused', message: PASSWORD_NEEDED_AGAIN };
+		}
+		const changed: EmailSettingKey[] = [];
 		for (const key of FIELD_KEYS) {
 			if (before[key] !== input[key]) {
+				changed.push(key);
 				writeRow(transaction, key, input[key], actorUserId, now);
 				auditChange(
 					transaction,
@@ -243,11 +260,11 @@ export function updateEmailSettings(
 			}
 		}
 		const password = input.smtpPassword;
-		const hadPassword = sealedPassword(rows) !== undefined;
 		switch (password.kind) {
 			case 'keep':
 				break;
 			case 'replace':
+				changed.push('smtpPassword');
 				writeRow(
 					transaction,
 					'smtpPassword',
@@ -259,6 +276,7 @@ export function updateEmailSettings(
 				break;
 			case 'clear':
 				if (hadPassword) {
+					changed.push('smtpPassword');
 					transaction
 						.delete(settings)
 						.where(eq(settings.key, EMAIL_SETTING_DEFINITIONS.smtpPassword.storedAs))
@@ -267,6 +285,6 @@ export function updateEmailSettings(
 				}
 				break;
 		}
-		return readEmailSettings(transaction);
+		return { kind: 'changed', settings: readEmailSettings(transaction), changed };
 	});
 }

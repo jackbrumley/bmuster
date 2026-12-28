@@ -23,8 +23,9 @@ function maskRow(size: number): number {
 
 /** A 32-bit DIB of straight (not premultiplied) RGBA pixels, top-down, `size` square. */
 export function dib(rgba: Buffer, size: number): Buffer {
-	if (rgba.length !== size * size * 4)
+	if (rgba.length !== size * size * 4) {
 		throw new Error(`${String(size)}px pixels are the wrong length`);
+	}
 	const pixels = size * size * 4;
 	const out = Buffer.alloc(BITMAP_HEADER + pixels + maskRow(size) * size);
 	out.writeUInt32LE(BITMAP_HEADER, 0);
@@ -51,8 +52,9 @@ export function dib(rgba: Buffer, size: number): Buffer {
 
 /** A DIB's pixels back as top-down RGBA. */
 export function dibRgba(data: Buffer): { size: number; rgba: Buffer } {
-	if (data.readUInt32LE(0) !== BITMAP_HEADER || data.readUInt16LE(14) !== 32)
+	if (data.readUInt32LE(0) !== BITMAP_HEADER || data.readUInt16LE(14) !== 32) {
 		throw new Error('not a 32-bit DIB');
+	}
 	const size = data.readInt32LE(4);
 	const rgba = Buffer.alloc(size * size * 4);
 	for (let y = 0; y < size; y++) {
@@ -77,8 +79,9 @@ export function icoFile(images: readonly IcoImage[]): Buffer {
 	header.writeUInt16LE(images.length, 4);
 	let offset = header.length;
 	images.forEach((image, index) => {
-		if (image.size < 1 || image.size > 256)
+		if (image.size < 1 || image.size > 256) {
 			throw new Error(`${String(image.size)}px is no icon size`);
+		}
 		const entry = DIRECTORY + ENTRY * index;
 		// 256 is written as 0.
 		header.writeUInt8(image.size % 256, entry);
@@ -94,16 +97,18 @@ export function icoFile(images: readonly IcoImage[]): Buffer {
 
 /** The images in an icon file. */
 export function readIco(bytes: Buffer): IcoImage[] {
-	if (bytes.readUInt16LE(0) !== 0 || bytes.readUInt16LE(2) !== 1)
+	if (bytes.readUInt16LE(0) !== 0 || bytes.readUInt16LE(2) !== 1) {
 		throw new Error('not an icon file');
+	}
 	const count = bytes.readUInt16LE(4);
 	return Array.from({ length: count }, (_, index) => {
 		const entry = DIRECTORY + ENTRY * index;
 		const size = bytes.readUInt8(entry) === 0 ? 256 : bytes.readUInt8(entry);
 		const length = bytes.readUInt32LE(entry + 8);
 		const offset = bytes.readUInt32LE(entry + 12);
-		if (offset + length > bytes.length)
+		if (offset + length > bytes.length) {
 			throw new Error(`image ${String(index)} lies outside the file`);
+		}
 		return { size, data: bytes.subarray(offset, offset + length) };
 	});
 }

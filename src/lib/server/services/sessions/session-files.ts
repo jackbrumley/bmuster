@@ -20,7 +20,7 @@ import {
 	agentOfferSchema
 } from '#lib/schemas/session-files/session-files.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { permissionsFor } from '../access/access.ts';
+import { asksFirstMessage, permissionsFor, useOf } from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
 import { unreachableMessage } from '../agents/presence.ts';
 import { recordAudit } from '../audit/audit.ts';
@@ -122,11 +122,16 @@ function allowed(context: SessionFilesContext, desktopSessionId: string): Outcom
 	if (basics === undefined || !hasPermission(grants, 'view')) {
 		return refused(404, 'No machine with this id.');
 	}
-	if (!hasPermission(grants, 'files') || !hasPermission(grants, 'desktop-control')) {
-		return refused(
-			403,
-			"You don't have permission to send files to this machine. That needs Files and Control desktop."
-		);
+	switch (useOf(grants, ['files', 'desktop-control'])) {
+		case 'missing':
+			return refused(
+				403,
+				"You don't have permission to send files to this machine. That needs Files and Control desktop."
+			);
+		case 'asks-first':
+			return refused(409, asksFirstMessage('this machine'));
+		case 'allowed':
+			break;
 	}
 	const desktop = relay.runningRecord(desktopSessionId);
 	if (

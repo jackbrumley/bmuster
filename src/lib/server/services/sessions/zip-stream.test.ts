@@ -12,7 +12,7 @@ function entry(name: string, data: Uint8Array, pieces = 3): ZipEntry {
 		name,
 		size: data.byteLength,
 		modifiedMs: Date.UTC(2026, 10, 15, 10, 30, 0),
-		bytes: async function* () {
+		async *bytes() {
 			const step = Math.max(1, Math.ceil(data.byteLength / pieces));
 			for (let at = 0; at < data.byteLength; at += step) {
 				await Promise.resolve();

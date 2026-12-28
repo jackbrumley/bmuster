@@ -63,8 +63,9 @@ async function inlineInErrorPage(uri: string): Promise<void> {
 	const file = 'src/error.html';
 	const html = await readFile(file, 'utf8');
 	const pattern = /src="data:image\/svg\+xml;base64,[^"]*"/g;
-	if ((html.match(pattern) ?? []).length !== 1)
+	if ((html.match(pattern) ?? []).length !== 1) {
 		throw new Error(`${file}: expected one logo data URI`);
+	}
 	await write(file, html.replace(pattern, `src="${uri}"`));
 }
 

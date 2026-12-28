@@ -6,7 +6,7 @@
 
 BMuster installs as a service (SPEC-SERVER-INSTALL), but an operator's instance may run on Coolify behind Nginx Proxy Manager. That needs a container image, a safe way to deploy a new version over the old one, and a database copy that a VM backup cannot catch half-written.
 
-**Security note.** The image sits behind two proxies, so the client address the sign-in limit and the audit log use comes from `X-Forwarded-For`. The proxy depth is set so a client cannot choose its own address (section 5). Nothing here changes sign-in, access or the agent channel.
+**Security note.** The image sits behind two proxies, so the client address the sign-in limit and the audit log use comes from `X-Forwarded-For`. The header counts only from proxies an admin has trusted, so a client cannot choose its own address (section 5, SPEC-PROXY). Nothing here changes sign-in, access or the agent channel.
 
 ## 2. Decisions (approved 2026-11-07)
 
@@ -32,8 +32,8 @@ With Coolify's health check **on**, Coolify would wait for the new container to 
 
 ## 5. Proxy headers
 
-- `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=2`: NPM appends the client's address and Traefik (once it trusts NPM) appends NPM's, so the client is second from the right. Anything a client sends itself sits further left and is ignored.
-- If Traefik does not trust NPM, it replaces the header with NPM's address alone and adapter-node refuses to guess: sign-in fails with `XFF_DEPTH is 2, but only found 1 addresses` in the log. That is deliberate: every client sharing NPM's address would share one sign-in limit.
+- **Whose address (since 0.6.1, SPEC-PROXY).** An admin trusts the proxies in Settings → Security: Traefik's Docker network, then NPM. NPM appends the client's address and Traefik (once it trusts NPM) appends NPM's, so BMuster walks back through both to the client. Anything a client sends itself sits further left and is ignored. This replaced `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=2`, which the image no longer sets and the server ignores.
+- Until both are trusted, everyone is recorded with the nearest untrusted proxy's address and shares its sign-in limit, and the console tells admins. Sign-in no longer fails for it. If Traefik does not trust NPM, it replaces the header with NPM's address alone, and NPM's is the furthest BMuster can see.
 - `PROTOCOL_HEADER=x-forwarded-proto`, `HOST_HEADER=x-forwarded-host`: the request's origin, which SvelteKit's and BMuster's cross-site checks compare with the browser's `Origin`. adapter-node 6 has no `ORIGIN` variable (the origin is the build-time `kit.paths.origin`, which a shared image cannot know), so these headers must arrive, which also needs Traefik to trust NPM.
 - `BODY_SIZE_LIMIT=16M`: file transfers send 8 MB chunks.
 
@@ -50,6 +50,8 @@ With Coolify's health check **on**, Coolify would wait for the new container to 
 - Not testable here: the workflow (runs only on GitHub), the arm64 image, Coolify, NPM and Traefik themselves.
 
 ## 8. As built
+
+The `XFF_DEPTH` results below are from before SPEC-PROXY (0.6.1).
 
 - **Lock (H2).** `database/data-lock.ts`: `acquireDataLock` opens `<database>.lock` with better-sqlite3, sets `locking_mode = EXCLUSIVE` and leaves `BEGIN EXCLUSIVE` open (fcntl on Linux, LockFileEx on Windows); `SQLITE_BUSY` means another process holds it, retried every second. The module keeps every held connection in a set, because a connection nothing refers to is closed by the garbage collector, which releases the lock (found while testing: a holder in a `node -e` script lost its lock this way). `server.ts` takes it before importing `build/handler.js` (which opens and migrates the database) and skips it for `:memory:`; the "listening" line names the lock. SQLite leaves a 512-byte `bmuster.db.lock-journal` beside it; it is harmless. The dev server takes no lock.
 - **Snapshots (H3).** `database/snapshots.ts`, scheduled from the `init` hook when not in dev and the database is a file, using `database.$client.backup()` (`AppDatabase` now includes `$client`). The temporary name is `.bmuster-YYYY-MM-DD.db.partial`. Results and failures are logged, not audited: a daily entry would crowd Activity. `env.ts` reads `BMUSTER_BACKUP_TIME` and `BMUSTER_BACKUP_KEEP` as `backupSchedule`; both are in `.env.example`, so installed servers get snapshots in their data folder too.

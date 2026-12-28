@@ -16,7 +16,8 @@ import { createCommandRunner } from '#lib/server/services/commands/command-runne
 import type { CommandContext } from '#lib/server/services/commands/commands.ts';
 import type { CommandToolContext } from '#lib/server/services/mcp/command-tools.ts';
 import { authenticateAccessToken, type McpPrincipal } from '#lib/server/services/oauth/tokens.ts';
-import { createRelay, RELAY_LIMITS, type RelayPeer } from '#lib/server/services/sessions/relay.ts';
+import { createRelay, RELAY_LIMITS } from '#lib/server/services/sessions/relay.ts';
+import type { RelayPeer } from '#lib/server/services/sessions/relay-session.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { grantAccess } from './access.ts';
 import { enrolFakeAgent, testDatabase } from './fake-agent.ts';
@@ -238,10 +239,17 @@ export async function setUpAssistantRuns() {
 		clock: () => clock.now
 	});
 	const sessions = {
-		admin: startSession(database, admin.id, { ip: '192.0.2.1', userAgent: 'Vitest' }, clock.now)
+		admin: startSession(
+			database,
+			admin.id,
+			false,
+			{ ip: '192.0.2.1', userAgent: 'Vitest' },
+			clock.now
+		).token,
+		pat: startSession(database, pat.id, false, { ip: '192.0.2.2', userAgent: 'Vitest' }, clock.now)
 			.token,
-		pat: startSession(database, pat.id, { ip: '192.0.2.2', userAgent: 'Vitest' }, clock.now).token,
-		kim: startSession(database, kim.id, { ip: '192.0.2.3', userAgent: 'Vitest' }, clock.now).token
+		kim: startSession(database, kim.id, false, { ip: '192.0.2.3', userAgent: 'Vitest' }, clock.now)
+			.token
 	};
 	const people = { admin, pat, kim };
 	type Who = keyof typeof people;

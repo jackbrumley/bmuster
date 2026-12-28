@@ -1,8 +1,9 @@
 import { createRawSnippet } from 'svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import ShellFrame from './shell-frame.svelte';
 
 const children = createRawSnippet(() => ({ render: () => '<p>Page</p>' }));
@@ -110,5 +111,25 @@ describe('console frame (S14)', () => {
 		const banner = connected.getByRole('link', { name: 'Claude Code is connected as you' });
 		await expect.element(banner).toBeVisible();
 		expect(banner.element().getAttribute('href')).toBe('/account');
+	});
+});
+
+describe('phone tab bar (SPEC-PHONE-SESSIONS PS17)', () => {
+	it('PS17: says Add, centred, where the sidebar says Add machine', async () => {
+		// The approvals count listens for changes.
+		vi.stubGlobal('EventSource', FakeEventSource);
+		await page.viewport(360, 780);
+		const screen = await render(ShellFrame, {
+			user: ADMIN,
+			localNetworkMode: false,
+			runCommands: true,
+			assistant: { kind: 'none' },
+			approvals: { kind: 'shown', pending: 0 },
+			children
+		});
+		const add = screen.getByRole('link', { name: 'Add', exact: true });
+		await expect.element(add).toBeVisible();
+		expect(getComputedStyle(add.element()).textAlign).toBe('center');
+		expect(screen.container.querySelector('.sidebar')?.textContent).toContain('Add machine');
 	});
 });

@@ -4,6 +4,9 @@ import { render } from 'vitest-browser-svelte';
 import type { SettingKey } from '#lib/domain/settings/settings-definitions.ts';
 import {
 	ADMIN,
+	COMMAND_RUN,
+	COMMAND_RUN_SUMMARY,
+	LONG_COMMAND,
 	LONG_DESCRIPTION,
 	LONG_EMAIL,
 	LONG_GROUP,
@@ -26,7 +29,6 @@ import {
 	USER_GROUPS
 } from '#tests/helpers/long-data.ts';
 import type { CommandSelection } from '#lib/domain/commands/commands.ts';
-import { COMMAND_RUN, COMMAND_RUN_SUMMARY, LONG_COMMAND } from '#tests/helpers/long-data.ts';
 import CommandRunPage from './commands/[id=uuid]/+page.svelte';
 import CommandsPage from './commands/+page.svelte';
 import RunCommand from './commands/new/run-command.svelte';
@@ -394,6 +396,17 @@ const PAGES: PhonePage[] = [
 							setting('localNetworkMode', true)
 						],
 						localTls: LOCAL_TLS,
+						proxies: {
+							trusted: ['2001:db8:ffff:ffff:ffff:ffff:ffff:fff0/124'],
+							you: {
+								address: '2001:db8:ffff:ffff:ffff:ffff:ffff:fffe',
+								claim: {
+									kind: 'claimed',
+									address: '2001:db8:ffff:ffff:ffff:ffff:ffff:ffff',
+									by: 'trusted-proxy'
+								}
+							}
+						},
 						// SPEC-SERVER-INSTALL I17: long paths and commands at phone width.
 						recovery: {
 							deployment: 'windows',

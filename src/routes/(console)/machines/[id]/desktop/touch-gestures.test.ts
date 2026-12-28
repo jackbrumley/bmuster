@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { toPage } from './input.ts';
+import { toPage, type Geometry } from './input.ts';
 import {
 	HOLD_AFTER_TAP_MS,
 	TAP_CLICK_DELAY_MS,
 	TouchGestures,
 	twoFingerIntent,
-	type Geometry,
 	type TouchMode
 } from './touch-gestures.ts';
 import { zoomedBox, type Zoom } from './zoom.ts';
@@ -16,14 +15,16 @@ import { zoomedBox, type Zoom } from './zoom.ts';
 const LANDSCAPE: Geometry = {
 	box: { left: 0, top: 0, width: 400, height: 300 },
 	picture: { width: 800, height: 600 },
-	display: { width: 1600, height: 1200 }
+	display: { width: 1600, height: 1200 },
+	centre: { x: 200, y: 150 }
 };
 
 /** A portrait 300x400 box showing a landscape 1600x900 display: 168.75px of picture between bars. */
 const PORTRAIT: Geometry = {
 	box: { left: 0, top: 0, width: 300, height: 400 },
 	picture: { width: 800, height: 450 },
-	display: { width: 1600, height: 900 }
+	display: { width: 1600, height: 900 },
+	centre: { x: 150, y: 200 }
 };
 
 function touches(mode: TouchMode, geometry: Geometry = LANDSCAPE) {
@@ -445,6 +446,52 @@ describe('fixed cursor (FA22–FA24)', () => {
 		gestures.up(1, 50);
 		elapse();
 		expect(sent).toEqual(['pointer 400,300 1', 'pointer 400,300 0']);
+	});
+});
+
+describe('the fixed cursor beside an open sheet (PS13)', () => {
+	it('PS13: a new centre moves the picture, not the pointer, and says nothing to the machine', () => {
+		const geometry = { ...LANDSCAPE };
+		const { sent, zooms, gestures } = touches('fixed', geometry);
+		gestures.position = { x: 400, y: 300 };
+		gestures.recentre();
+		expect(zooms.at(-1)).toEqual({ scale: 1, x: 100, y: 75 });
+		// The sheet opens over the bottom 100px.
+		geometry.centre = { x: 200, y: 100 };
+		gestures.recentre();
+		expect(zooms.at(-1)).toEqual({ scale: 1, x: 100, y: 25 });
+		geometry.centre = { x: 200, y: 150 };
+		gestures.recentre();
+		expect(zooms.at(-1)).toEqual({ scale: 1, x: 100, y: 75 });
+		expect(gestures.position).toEqual({ x: 400, y: 300 });
+		expect(sent).toEqual([]);
+	});
+
+	it('PS13: with the sheet open a finger, a pinch and a tap work about the centre of what shows', () => {
+		const { sent, gestures, elapse } = touches('fixed', {
+			...LANDSCAPE,
+			centre: { x: 200, y: 100 }
+		});
+		gestures.recentre();
+		gestures.down(1, 100, 100, 0);
+		gestures.move(1, 120, 100);
+		gestures.up(1, 500);
+		expect(sent).toEqual(['pointer 720,600 0']);
+		zoomToTwo(gestures, 1000);
+		expect(gestures.position).toEqual({ x: 720, y: 600 });
+		expect(gestures.zoom).toEqual({ scale: 2, x: 200 - 360, y: 100 - 300 });
+		gestures.down(1, 10, 10, 2000);
+		gestures.up(1, 2060);
+		elapse();
+		expect(sent.slice(1)).toEqual(['pointer 720,600 1', 'pointer 720,600 0']);
+	});
+
+	it('PS13: the trackpad and tap to click keep their view whatever the sheet covers', () => {
+		for (const mode of ['trackpad', 'touch'] as const) {
+			const { zooms, gestures } = touches(mode, { ...LANDSCAPE, centre: { x: 200, y: 100 } });
+			gestures.recentre();
+			expect(zooms).toEqual([]);
+		}
 	});
 });
 

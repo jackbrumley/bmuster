@@ -138,6 +138,14 @@
 	</Panel>
 {/if}
 
+<Panel heading={undefined} actions={undefined} tone="normal" padding="normal">
+	<p class="note">
+		Every admin is always told about security changes: a new admin, a reset password or two-factor
+		sign-in, and changes to sign-in providers, email or security settings. These need no rule and
+		cannot be turned off.
+	</p>
+</Panel>
+
 {#snippet ruleRow(rule: NotificationRuleView)}
 	<ListRow
 		action={{

@@ -7,16 +7,16 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-	<title>Sign-in did not work · BMuster</title>
-</svelte:head>
-
 <PublicPage width="compact">
 	<div class="problem">
 		<IconAlertTriangle size={32} />
-		<h1>Sign-in did not work</h1>
+		<h1>{data.purpose === 'link' ? 'The provider was not linked' : 'Sign-in did not work'}</h1>
 		<p>{data.message}</p>
-		<a href={resolve('/login')}>Back to sign in</a>
+		{#if data.purpose === 'link'}
+			<a href={resolve('/(console)/account')}>Back to Account</a>
+		{:else}
+			<a href={resolve('/login')}>Back to sign in</a>
+		{/if}
 	</div>
 </PublicPage>
 

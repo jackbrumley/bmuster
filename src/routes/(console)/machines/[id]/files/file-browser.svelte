@@ -234,9 +234,23 @@
 		link.remove();
 	}
 
-	function download(entry: FileEntry): void {
+	/**
+	 * A download is a plain link, which cannot ask who is there (SPEC-RECHECK A2): this opens the
+	 * files session it runs on first, asking if it must.
+	 */
+	async function readyToDownload(): Promise<boolean> {
+		const opened = await api.roots();
+		if (!opened.ok) {
+			showToast(opened.message, 'error');
+		}
+		return opened.ok;
+	}
+
+	async function download(entry: FileEntry): Promise<void> {
 		sheet = undefined;
-		startDownload(entry);
+		if (await readyToDownload()) {
+			startDownload(entry);
+		}
 	}
 
 	async function downloadSelected(): Promise<void> {
@@ -245,10 +259,15 @@
 		if (files.length < chosen.length) {
 			showToast('Folders cannot be downloaded yet; their files can.', 'error');
 		}
+		if (files.length === 0 || !(await readyToDownload())) {
+			return;
+		}
 		for (const [index, entry] of files.entries()) {
 			if (index > 0) {
 				// One at a time, so the browser does not take a burst for a pop-up.
-				await new Promise((resolve) => setTimeout(resolve, 400));
+				await new Promise((resolve) => {
+					setTimeout(resolve, 400);
+				});
 			}
 			startDownload(entry);
 		}

@@ -44,3 +44,13 @@ export function signInSummary(user: Pick<UserView, 'hasPassword' | 'providerName
 	const methods = [...(user.hasPassword ? ['Password'] : []), ...user.providerNames];
 	return methods.length === 0 ? 'Not signed in yet' : methods.join(', ');
 }
+
+/** Never signed in, no password and no provider: an invitation can be (re)sent. */
+export function canInvite(user: UserView): boolean {
+	return (
+		user.status.kind === 'active' &&
+		!user.hasPassword &&
+		user.providerNames.length === 0 &&
+		user.lastSignIn.kind === 'never'
+	);
+}

@@ -106,10 +106,10 @@ describe('the approval card (SPEC-MCP M25)', () => {
 		await expect.element(approve, { timeout: 3_000 }).toBeEnabled();
 		await approve.click();
 		// A short, plain confirmation: the machines, who it runs as and the limit, not the command.
-		const confirmation = await answerYes();
-		expect(confirmation).toContain('The command shown runs on mint');
-		expect(confirmation).toContain('as root, with a time limit of');
-		expect(confirmation).not.toContain('systemctl');
+		const question = await answerYes();
+		expect(question).toContain('The command shown runs on mint');
+		expect(question).toContain('as root, with a time limit of');
+		expect(question).not.toContain('systemctl');
 		await expect.poll(() => sent.length).toBe(1);
 		expect(sent[0]).toEqual({
 			url: `/api/commands/runs/${RUN}/approve`,

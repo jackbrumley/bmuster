@@ -98,18 +98,18 @@ function rig(options: { signer: KeyObject; trusted: KeyObject; tamper: boolean }
 	return { dir, archive, record, script };
 }
 
-function install(rig: Rig, archive: string = rig.archive) {
+function install(setup: Rig, archive: string = setup.archive) {
 	return spawnSync(
 		'sh',
 		[
-			rig.script,
+			setup.script,
 			'--archive',
 			archive,
 			'--no-service',
 			'--prefix',
-			join(rig.dir, 'opt'),
+			join(setup.dir, 'opt'),
 			'--data-dir',
-			join(rig.dir, 'data')
+			join(setup.dir, 'data')
 		],
 		{ encoding: 'utf8' }
 	);

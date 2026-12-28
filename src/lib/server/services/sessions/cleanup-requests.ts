@@ -11,7 +11,12 @@ import {
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { RecheckRequest } from '#lib/schemas/auth/recheck.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
-import { permissionsFor, visibleMachineIds } from '../access/access.ts';
+import {
+	askingFirst,
+	asksFirstMessage,
+	permissionsFor,
+	visibleMachineIds
+} from '../access/access.ts';
 import { recordAudit } from '../audit/audit.ts';
 import {
 	approverByMode,
@@ -88,6 +93,8 @@ function filesAs(
 		ip: context.ip,
 		now: context.now,
 		user,
+		// Asked for by an AI assistant; the person approving it was checked on its own (A7).
+		caller: { kind: 'assistant' },
 		machineId
 	};
 }
@@ -99,6 +106,16 @@ export function holds(
 	permission: Permission
 ): boolean {
 	return permissionsFor(database, user, machineId).some((grant) => grant.permission === permission);
+}
+
+/** The person holds these, but a rule asks the person at the screen first (SPEC-RECHECK part B). */
+export function asksFirst(
+	database: Queryable,
+	user: ConsoleUser,
+	machineId: string,
+	needed: readonly Permission[]
+): boolean {
+	return askingFirst(database, user, [machineId], needed).length > 0;
 }
 
 function assistantOf(database: Queryable, request: CleanupRequestRow): string {
@@ -152,6 +169,9 @@ function askRefusal(
 	if (!holds(database, principal.user, machine.id, 'files')) {
 		return `A clean-up needs the Files permission on ${machine.name}, which you do not hold. Ask an admin for it. Nothing was asked.`;
 	}
+	if (asksFirst(database, principal.user, machine.id, ['ai-commands', 'files'])) {
+		return `${asksFirstMessage(machine.name)} Nothing was asked.`;
+	}
 	return undefined;
 }
 
@@ -189,8 +209,8 @@ export async function requestCleanup(
 		);
 	}
 	const sizes = await cleanupSizesSoon(filesAs(context, principal.user, machine.id));
-	if (sizes.kind === 'refused') {
-		return sizes;
+	if (sizes.kind !== 'ok') {
+		return refused(sizes.status, sizes.message);
 	}
 	const offered = new Set(sizes.value.items.map((item) => item.id));
 	const missing = items.filter((id) => !offered.has(id));
@@ -382,13 +402,21 @@ function requesterRefusal(
 		return refused(409, 'The person the assistant acts as was disabled.');
 	}
 	const person = toConsoleUser(requester);
-	return holds(context.database, person, request.machineId, 'ai-commands') &&
-		holds(context.database, person, request.machineId, 'files')
-		? undefined
-		: refused(
-				403,
-				`${requester.name} no longer has AI commands and Files on ${request.machineName}.`
-			);
+	if (
+		!holds(context.database, person, request.machineId, 'ai-commands') ||
+		!holds(context.database, person, request.machineId, 'files')
+	) {
+		return refused(
+			403,
+			`${requester.name} no longer has AI commands and Files on ${request.machineName}.`
+		);
+	}
+	return asksFirst(context.database, person, request.machineId, ['ai-commands', 'files'])
+		? refused(
+				409,
+				`${requester.name}'s access to ${request.machineName} asks the person at the screen first, and BMuster cannot ask yet.`
+			)
+		: undefined;
 }
 
 /**
@@ -420,6 +448,9 @@ export async function approveCleanupRequest(
 			`You cannot use files on ${request.machineName}, so you cannot approve this. Someone who can must approve it.`
 		);
 	}
+	if (asksFirst(context.database, context.user, request.machineId, ['files'])) {
+		return refused(409, asksFirstMessage(request.machineName));
+	}
 	const signIn = await checkRecentSignIn(context, recheck);
 	if (signIn !== undefined) {
 		return signIn;
@@ -443,9 +474,9 @@ export async function approveCleanupRequest(
 			reason: request.reason
 		}
 	);
-	if (started.kind === 'refused') {
+	if (started.kind !== 'ok') {
 		reopenCleanupRequest(context.database, requestId);
-		return started;
+		return refused(started.status, started.message);
 	}
 	linkCleanup(context.database, requestId, started.value.runId);
 	publishLive(decidedAudience(context.database, { id: requestId, startedBy: request.userId }));

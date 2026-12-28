@@ -50,7 +50,9 @@ describe('data lock (SPEC-HOSTING H2)', () => {
 		});
 		const lines: string[] = [];
 		const second = acquireDataLock(database, { timeoutMs: 5_000, retryMs: 10, log: quiet(lines) });
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
 		expect(lines).toHaveLength(1);
 		expect(lines[0]).toContain(`another server is using ${database}`);
 		first.release();

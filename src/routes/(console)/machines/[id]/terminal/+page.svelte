@@ -2,7 +2,7 @@
 	import '@xterm/xterm/css/xterm.css';
 	import { onMount, tick } from 'svelte';
 	import { IconMinus, IconPlus } from '@tabler/icons-svelte-runes';
-	import { hasPermission } from '#lib/domain/access/access.ts';
+	import { asksFirst, hasPermission } from '#lib/domain/access/access.ts';
 	import { shellsFor } from '#lib/domain/machines/machine.ts';
 	import type { TerminalShell } from '#lib/domain/sessions/session.ts';
 	import Button from '#lib/ui/button.svelte';
@@ -10,6 +10,7 @@
 	import { confirmAction } from '#lib/ui/confirm-action.svelte.ts';
 	import { showToast } from '#lib/ui/toast.svelte.ts';
 	import { machinePresence } from '#lib/runes/machine-presence.svelte.ts';
+	import AsksFirst from '../asks-first.svelte';
 	import MachineUnreachable from '../machine-unreachable.svelte';
 	import NoPermission from '../no-permission.svelte';
 	import { copyText } from '#lib/utils/clipboard.ts';
@@ -31,7 +32,9 @@
 	// The machine page's one live status (SPEC-PRESENCE P10); ./+layout.svelte remounts the tab when it changes.
 	const presence = machinePresence();
 	const presenceStatus = $derived(presence.status);
-	const allowed = $derived(hasPermission(data.grants, 'terminal'));
+	const allowed = $derived(
+		hasPermission(data.grants, 'terminal') && !asksFirst(data.grants, 'terminal')
+	);
 	const shells = $derived(shellsFor(machine.osFamily));
 
 	let host = $state<HTMLElement>();
@@ -236,8 +239,10 @@
 	});
 </script>
 
-{#if !allowed}
+{#if !hasPermission(data.grants, 'terminal')}
 	<NoPermission />
+{:else if asksFirst(data.grants, 'terminal')}
+	<AsksFirst />
 {:else if presenceStatus.kind !== 'online'}
 	<MachineUnreachable status={presenceStatus} detail="A terminal opens when it is back." />
 {:else}

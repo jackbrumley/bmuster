@@ -14,6 +14,8 @@
 	} from '#lib/schemas/email/email.ts';
 	import {
 		EMAIL_SETTING_DEFINITIONS as DEFINITIONS,
+		emailServerMoved,
+		PASSWORD_NEEDED_AGAIN,
 		SMTP_SECURITY_OPTIONS,
 		type EmailReadiness,
 		type EmailSettingsView,
@@ -88,6 +90,14 @@
 			errors = Object.fromEntries(
 				parsed.error.issues.map((issue) => [String(issue.path[0]), issue.message])
 			);
+			return;
+		}
+		if (
+			settings.password.kind === 'set' &&
+			parsed.data.smtpPassword.kind === 'keep' &&
+			emailServerMoved(settings, parsed.data)
+		) {
+			errors = { smtpPassword: PASSWORD_NEEDED_AGAIN };
 			return;
 		}
 		errors = {};

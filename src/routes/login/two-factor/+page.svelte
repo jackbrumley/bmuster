@@ -16,10 +16,6 @@
 	let code = $state('');
 </script>
 
-<svelte:head>
-	<title>Two-factor sign-in · BMuster</title>
-</svelte:head>
-
 <PublicPage width="compact">
 	<h1>Two-factor sign-in</h1>
 	<p class="intro">

@@ -66,7 +66,7 @@ export function startCleanup(
 			await channel.ask({ op: 'storage-cleanup-start', runId, items }, ANSWER_MS.quick),
 			emptyReplySchema
 		);
-		if (started.kind === 'refused') {
+		if (started.kind !== 'ok') {
 			return started;
 		}
 		context.database.transaction((transaction) => {

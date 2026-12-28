@@ -45,11 +45,13 @@ export function verifyManifest(bytes: Uint8Array, publicKey: string): ServerMani
 	const signature = Buffer.from(envelope.signature, 'base64');
 	if (signature.length !== 64) throw new Error('Invalid release key or signature.');
 	const key = releaseKey(publicKey);
-	if (!verify(null, Buffer.concat([Buffer.from(SERVER_SIGNING_DOMAIN), payload]), key, signature))
+	if (!verify(null, Buffer.concat([Buffer.from(SERVER_SIGNING_DOMAIN), payload]), key, signature)) {
 		throw new Error('The server update signature is not trusted.');
+	}
 	const manifest = serverManifestSchema.parse(JSON.parse(payload.toString('utf8')));
-	if (manifest.archive !== `bmuster-app-${manifest.target}.tar.gz`)
+	if (manifest.archive !== `bmuster-app-${manifest.target}.tar.gz`) {
 		throw new Error('Unexpected update archive name.');
+	}
 	return manifest;
 }
 
@@ -71,10 +73,11 @@ export async function download(url: string, limit: number): Promise<Uint8Array> 
 		await waitBeforeRetry(attempt);
 	}
 	if (response === undefined) throw new Error('Update check did not receive a response.');
-	if (!response.ok)
+	if (!response.ok) {
 		throw new Error(
 			`Update check returned HTTP ${String(response.status)}${response.status === 403 || response.status === 429 ? ' (GitHub rate limit)' : ''}.`
 		);
+	}
 	const final = new URL(response.url);
 	if (
 		final.protocol !== 'https:' ||
@@ -84,8 +87,9 @@ export async function download(url: string, limit: number): Promise<Uint8Array> 
 			'release-assets.githubusercontent.com',
 			'objects.githubusercontent.com'
 		].includes(final.hostname)
-	)
+	) {
 		throw new Error('Update metadata redirected outside its trusted HTTPS hosts.');
+	}
 	const reader = response.body?.getReader();
 	if (reader === undefined) throw new Error('Update metadata had no body.');
 	const parts: Buffer[] = [];
@@ -112,7 +116,9 @@ function isRetryableNetworkError(error: unknown): boolean {
 }
 
 function waitBeforeRetry(attempt: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, attempt * 250));
+	return new Promise((resolve) => {
+		setTimeout(resolve, attempt * 250);
+	});
 }
 
 export async function newestRelease(
@@ -136,22 +142,25 @@ export async function newestRelease(
 		!release.assets.some(
 			(asset) => asset.name === name && asset.size > 0 && asset.size <= 32 * 1024
 		)
-	)
+	) {
 		throw new Error(
 			'This release has no signed server update manifest for this platform; use the administrator installer.'
 		);
+	}
 	const manifest = verifyManifest(
 		await get(`https://github.com/${REPOSITORY}/releases/download/v${version}/${name}`, 32 * 1024),
 		publicKey
 	);
-	if (manifest.version !== version || manifest.target !== target)
+	if (manifest.version !== version || manifest.target !== target) {
 		throw new Error('The signed update manifest names a different release or platform.');
+	}
 	if (
 		!release.assets.some(
 			(asset) => asset.name === manifest.archive && asset.size === manifest.bytes
 		)
-	)
+	) {
 		throw new Error('The signed update archive is absent or has a different size.');
+	}
 	return {
 		version,
 		notes: (release.body ?? '').slice(0, 20_000),

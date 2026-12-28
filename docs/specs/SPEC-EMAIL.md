@@ -44,6 +44,8 @@ BMuster cannot send email, so a person with a password account who forgets it ne
 
 ## 7. As built
 
+- _Since 0.6.1:_ changing the SMTP server, port, security or username needs the password typed again or cleared, and security alerts go to every admin without a rule (SPEC-SECURITY-HARDENING A1, A9).
+
 - **Settings** live in the settings table under `email.*` keys, declared in `src/lib/domain/settings/email-settings-definitions.ts` (the portal's shape, SMTP only) rather than in `settings-definitions.ts`: they save together from one form, and the generic list stays as it was. Security is `starttls` (refuses to send without TLS), `tls` (implicit) or `none`.
 - **Console address** (`email.consoleUrl`) was added. Every link in an email starts with it, never with the request's Host header, which a stranger controls (reset-link poisoning). Email cannot be turned on without it, a from address and a server.
 - **Pages:** Settings has Email and Notifications tabs (`/settings/email`, `/settings/notifications`), so the console menu is unchanged. Forgot password is `/login/forgot`, a reset link `/login/reset/<token>`, an invitation `/invite/<token>`.

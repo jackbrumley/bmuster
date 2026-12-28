@@ -15,7 +15,7 @@ import {
 	MINUTE,
 	setUpAssistantRuns
 } from '#tests/helpers/assistant-runs.ts';
-import { PASSWORD } from '#tests/helpers/people.ts';
+import { changedBy, PASSWORD } from '#tests/helpers/people.ts';
 import { createGroup, setGroupMembers } from '../access/groups.ts';
 import { cancelCommandTool, getCommandResultTool, runCommandTool } from '../mcp/command-tools.ts';
 import { disconnectGrant } from '../oauth/grants.ts';
@@ -48,7 +48,7 @@ function adaApproves(
 	done(setGroupMembers(database, 'user', people.admin.id, groupId, [people.admin.id], clock.now));
 	writeApproverSettings(
 		database,
-		people.admin.id,
+		changedBy(people.admin.id),
 		{ mode: 'requester-or-group', groupId },
 		clock.now
 	);
@@ -89,7 +89,12 @@ describe('who may approve (SPEC-MCP M19)', () => {
 				approval.kind === 'command' ? approval.runId : approval.requestId
 			)
 		).toEqual([runId]);
-		writeApproverSettings(database, people.admin.id, { mode: 'group-only', groupId }, clock.now);
+		writeApproverSettings(
+			database,
+			changedBy(people.admin.id),
+			{ mode: 'group-only', groupId },
+			clock.now
+		);
 		expect(listApprovals(consoleAs('pat'))).toEqual([]);
 		expect(await approveRun(consoleAs('pat'), runId, asAsked('uptime', 60_000, 1))).toMatchObject({
 			kind: 'refused',
@@ -192,8 +197,9 @@ describe('approve, deny, edit (SPEC-MCP M20)', () => {
 			requestedTimeoutMs: 60_000
 		});
 		const [ticket] = tickets;
-		if (ticket !== undefined)
+		if (ticket !== undefined) {
 			agentAnswers(relay, ticket, { stdout: 'two', stderr: '', exitCode: 0 });
+		}
 		expect(
 			await getCommandResultTool(tools(pat), getCommandResultInput.parse({ runId, waitSeconds: 0 }))
 		).toMatchObject({

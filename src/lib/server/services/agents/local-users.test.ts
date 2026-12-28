@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_INVENTORY, enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW } from '#tests/helpers/people.ts';
 import type { LocalUsersHeld } from '#lib/schemas/agents/agent-protocol.ts';
 import { checkInRequestSchema } from '#lib/schemas/agents/agent-protocol.ts';
 import { machines } from '../../database/schema.ts';
@@ -69,7 +69,7 @@ describe('the list of people for the local page (SPEC-AGENT-LOCAL 7)', () => {
 		expect(after.hash).not.toBe(before.hash);
 		expect(after.users.map((user) => user.userId)).toEqual([ada.id, bo.id].toSorted());
 
-		disableUser(database, ada.id, bo.id, NOW + 2);
+		disableUser(database, changedBy(ada.id), bo.id, NOW + 2);
 		expect(localUsersList(database)).toEqual(before);
 	});
 

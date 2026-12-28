@@ -12,6 +12,7 @@
 	import { showToast } from '#lib/ui/toast.svelte.ts';
 	import { formatRelative } from '#lib/utils/format.ts';
 	import {
+		canInvite,
 		roleLabel,
 		signInSummary,
 		type ConsoleRole,
@@ -21,8 +22,15 @@
 	import Checkbox from '#lib/ui/checkbox.svelte';
 	import { resetReplySchema } from '#lib/schemas/auth/two-factor.ts';
 	import { apiRequest } from '#lib/utils/api-client.ts';
-	import { addUser, sendInvitation, setUserGroups, updateUser } from './user-requests.ts';
+	import {
+		addUser,
+		sendInvitation,
+		setPassword,
+		setUserGroups,
+		updateUser
+	} from './user-requests.ts';
 	import InvitationLink from './invitation-link.svelte';
+	import OwnPassword from './own-password.svelte';
 	import SignInChoice from './sign-in-choice.svelte';
 	import type { Invitation } from '#lib/domain/users/invitation.ts';
 	import type { PageProps } from './$types';
@@ -44,6 +52,8 @@
 	let email = $state('');
 	let role = $state<ConsoleRole>('member');
 	let password = $state('');
+	/** The password to be replaced, for one's own. */
+	let currentPassword = $state('');
 	let signIn = $state<'invite' | 'password' | 'provider'>('invite');
 	let link = $state<
 		{ kind: 'closed' } | { kind: 'open'; name: string; url: string; expiresIso: string }
@@ -59,6 +69,7 @@
 		panel = { kind: 'closed' };
 		problem = undefined;
 		password = '';
+		currentPassword = '';
 	}
 
 	function openAdd(): void {
@@ -87,13 +98,8 @@
 		name = user.name;
 		email = user.email;
 		role = user.role;
-		password = '';
-		problem = undefined;
+		close();
 		panel = { kind: 'edit', id: user.id };
-	}
-
-	function canSetPassword(user: UserView): boolean {
-		return user.role === 'member' || user.id === data.me;
 	}
 
 	async function saveAdd(): Promise<void> {
@@ -125,7 +131,6 @@
 				return;
 			case 'link':
 				link = { kind: 'open', name: who, url: invitation.url, expiresIso: invitation.expiresIso };
-				return;
 		}
 	}
 
@@ -139,16 +144,6 @@
 		told(user.name, result.data);
 	}
 
-	/** Never signed in, no password and no provider: an invitation can be (re)sent. */
-	function canInvite(user: UserView): boolean {
-		return (
-			user.status.kind === 'active' &&
-			!user.hasPassword &&
-			user.providerNames.length === 0 &&
-			user.lastSignIn.kind === 'never'
-		);
-	}
-
 	/** Sends only what changed, one step at a time; stops at the first refusal. */
 	async function saveEdit(user: UserView): Promise<void> {
 		busy = true;
@@ -160,7 +155,7 @@
 			steps.push(() => updateUser(user.id, { action: 'set-role', role }));
 		}
 		if (password !== '') {
-			steps.push(() => updateUser(user.id, { action: 'set-password', password }));
+			steps.push(() => setPassword(user, data.me, password, currentPassword));
 		}
 		const before = groupsOf(user.id).map((group) => group.id);
 		if (before.length !== groupIds.length || before.some((id) => !groupIds.includes(id))) {
@@ -177,8 +172,8 @@
 		}
 		busy = false;
 		showToast('Saved.', 'success');
+		close();
 		panel = { kind: 'view', id: user.id };
-		password = '';
 		await refreshAll();
 	}
 
@@ -414,13 +409,22 @@
 			emailEditable={selected.providerNames.length > 0
 				? { kind: 'no', providerNames: selected.providerNames }
 				: { kind: 'yes' }}
-			passwordMode={canSetPassword(selected)
-				? { kind: 'optional-reset' }
-				: {
-						kind: 'not-here',
-						reason: "Only a member's password can be reset. Admins change their own."
-					}}
+			passwordMode={selected.id === data.me
+				? { kind: 'chosen-separately' }
+				: selected.role === 'member'
+					? { kind: 'optional-reset' }
+					: {
+							kind: 'not-here',
+							reason: "Only a member's password can be reset. Admins change their own."
+						}}
 		/>
+		{#if selected.id === data.me}
+			<OwnPassword
+				bind:current={currentPassword}
+				bind:password
+				hasPassword={selected.hasPassword}
+			/>
+		{/if}
 		<fieldset class="group-picker">
 			<legend>Groups</legend>
 			{#if data.userGroups.length === 0}

@@ -5,6 +5,7 @@ import type * as SafeFetch from '#lib/server/services/oauth/safe-fetch.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { serverLogRecords } from '#lib/server/database/schema.ts';
 import { stopStoringServerLogs, storeServerLogs } from '#lib/server/services/logs/server-log.ts';
+import { SESSION_COOKIE, startSession } from '#lib/server/services/auth/sessions.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import {
 	CHATGPT_DOCUMENT,
@@ -18,7 +19,7 @@ import {
 	RESOURCE,
 	thrown
 } from '#tests/helpers/mcp.ts';
-import { addTestUser } from '#tests/helpers/people.ts';
+import { addTestUser, CLIENT } from '#tests/helpers/people.ts';
 import { POST as token } from '../../src/routes/oauth/token/+server.ts';
 import { POST as revoke } from '../../src/routes/oauth/revoke/+server.ts';
 import { POST as register } from '../../src/routes/oauth/register/+server.ts';
@@ -114,13 +115,15 @@ async function allow(clientId: string, redirect: string) {
 		scope: 'machines:read offline_access'
 	};
 	const session = { kind: 'signed-in' as const, user: pat };
+	// Pat has no password and signed in a moment ago, so nothing is asked (SPEC-RECHECK A4).
+	const cookie = `${SESSION_COOKIE}=${startSession(database, pat.id, true, CLIENT, Date.now()).token}`;
 	const path = `/oauth/authorize?${new URLSearchParams(query).toString()}`;
 	const shown = await thrown(() => invoke(load, path, { ...GET, session, address: ADDRESS }, {}));
 	const allowed = await thrown(() =>
 		invoke(
 			actions.allow,
-			'/oauth/authorize?/allow',
-			{ ...form(query, { origin: ORIGIN }), session, address: ADDRESS },
+			`/oauth/authorize?/allow&${new URLSearchParams(query).toString()}`,
+			{ ...form({}, { origin: ORIGIN, cookie }), session, address: ADDRESS },
 			{}
 		)
 	);

@@ -5,6 +5,7 @@ import type { ApproverSettingsView, McpSettingsView } from '#lib/domain/mcp/mcp.
 import { settings, userGroupMembers, userGroups, users } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { alertAdmins, type ChangedBy } from '../notifications/security-alerts.ts';
 
 /**
  * Settings → AI assistants (SPEC-MCP M1, M2), kept in the settings table under `mcp.*` keys.
@@ -95,6 +96,18 @@ export function connectEligibility(database: Queryable, userId: string): Eligibi
 	return member === undefined ? { kind: 'ineligible', why: 'not-in-group' } : { kind: 'eligible' };
 }
 
+/** Who may use AI, and what it may do unasked, is a security setting (SPEC-SECURITY-HARDENING A9). */
+function alertChanged(database: Queryable, changed: string[], by: ChangedBy, now: number): void {
+	if (changed.length > 0) {
+		alertAdmins(
+			database,
+			{ kind: 'settings-changed', settings: changed },
+			{ kind: 'user', ...by },
+			now
+		);
+	}
+}
+
 export type McpSettingsChange =
 	{ kind: 'changed'; settings: McpSettings } | { kind: 'refused'; message: string };
 
@@ -104,7 +117,7 @@ export type McpSettingsChange =
  */
 export function writeMcpSettings(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	next: McpSettings,
 	now: number
 ): McpSettingsChange {
@@ -129,23 +142,25 @@ export function writeMcpSettings(
 	}
 	database.transaction((transaction) => {
 		const before = readMcpSettings(transaction);
+		const changed: string[] = [];
 		for (const key of ['enabled', 'userGroupId'] as const) {
 			if (before[key] === next[key]) {
 				continue;
 			}
+			changed.push(LABELS[key]);
 			const value = JSON.stringify(next[key]);
 			transaction
 				.insert(settings)
-				.values({ key: KEYS[key], value, updatedAt: new Date(now), updatedBy: actorUserId })
+				.values({ key: KEYS[key], value, updatedAt: new Date(now), updatedBy: by.userId })
 				.onConflictDoUpdate({
 					target: settings.key,
-					set: { value, updatedAt: new Date(now), updatedBy: actorUserId }
+					set: { value, updatedAt: new Date(now), updatedBy: by.userId }
 				})
 				.run();
 			recordAudit(
 				transaction,
 				{
-					actor: { kind: 'user', userId: actorUserId },
+					actor: { kind: 'user', userId: by.userId },
 					kind: 'setting-changed',
 					target: LABELS[key],
 					machineId: null,
@@ -154,19 +169,15 @@ export function writeMcpSettings(
 				now
 			);
 		}
+		alertChanged(transaction, changed, by, now);
 	});
 	return { kind: 'changed', settings: readMcpSettings(database) };
 }
 
 /** Turns MCP off, audited, without touching the group (the kill switch, M14). */
-export function turnMcpOff(database: AppDatabase, actorUserId: string, now: number): void {
+export function turnMcpOff(database: AppDatabase, by: ChangedBy, now: number): void {
 	const current = readMcpSettings(database);
-	writeMcpSettings(
-		database,
-		actorUserId,
-		{ enabled: false, userGroupId: current.userGroupId },
-		now
-	);
+	writeMcpSettings(database, by, { enabled: false, userGroupId: current.userGroupId }, now);
 }
 
 /**
@@ -236,7 +247,7 @@ export function inApproverGroup(
 /** Saves who may approve, for an admin, and audits each real change. The group must exist. */
 export function writeApproverSettings(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	next: ApproverSettings,
 	now: number
 ): { kind: 'changed' } | { kind: 'refused'; message: string } {
@@ -257,6 +268,7 @@ export function writeApproverSettings(
 	const labels = { mode: 'Who may approve AI commands', groupId: 'Approvers group' } as const;
 	database.transaction((transaction) => {
 		const current = readApproverSettings(transaction);
+		const changed: string[] = [];
 		const before = {
 			mode: current.mode,
 			groupId: current.mode === 'requester' ? null : current.groupId
@@ -265,6 +277,7 @@ export function writeApproverSettings(
 			if (before[key] === values[key]) {
 				continue;
 			}
+			changed.push(labels[key]);
 			const value = JSON.stringify(values[key]);
 			transaction
 				.insert(settings)
@@ -272,17 +285,17 @@ export function writeApproverSettings(
 					key: APPROVER_KEYS[key],
 					value,
 					updatedAt: new Date(now),
-					updatedBy: actorUserId
+					updatedBy: by.userId
 				})
 				.onConflictDoUpdate({
 					target: settings.key,
-					set: { value, updatedAt: new Date(now), updatedBy: actorUserId }
+					set: { value, updatedAt: new Date(now), updatedBy: by.userId }
 				})
 				.run();
 			recordAudit(
 				transaction,
 				{
-					actor: { kind: 'user', userId: actorUserId },
+					actor: { kind: 'user', userId: by.userId },
 					kind: 'setting-changed',
 					target: labels[key],
 					machineId: null,
@@ -291,48 +304,54 @@ export function writeApproverSettings(
 				now
 			);
 		}
+		alertChanged(transaction, changed, by, now);
 	});
 	return { kind: 'changed' };
 }
 
 /**
  * Allow AI to run saved commands without approval (SPEC-SAVED-COMMANDS SC21), stored as
- * `mcp.savedCommandsUnattended`. On by default, so each saved command's own switch decides; off,
- * every saved command an assistant asks for waits for approval.
+ * `mcp.savedCommandsUnattended`. Off until an admin turns it on (SPEC-SECURITY-HARDENING A8):
+ * every saved command an assistant asks for waits for approval. On, each saved command's own
+ * switch decides. A server where an admin saved it keeps what they chose.
  */
 const UNATTENDED_KEY = 'mcp.savedCommandsUnattended';
 const UNATTENDED_LABEL = 'Allow AI to run saved commands without approval';
 
 export function unattendedAllowed(database: Queryable): boolean {
 	const value = stored(database, UNATTENDED_KEY);
-	return value === undefined ? true : enabledSchema.parse(value);
+	return value === undefined ? false : enabledSchema.parse(value);
 }
 
 /** Saves the switch for an admin, audited when it changes. */
 export function writeUnattendedAllowed(
 	database: AppDatabase,
-	actorUserId: string,
+	by: ChangedBy,
 	allowed: boolean,
 	now: number
 ): void {
 	database.transaction((transaction) => {
 		const before = unattendedAllowed(transaction);
-		if (before === allowed) {
+		// Choosing the default is a choice too: kept, so a later default never overrides it.
+		if (before === allowed && stored(transaction, UNATTENDED_KEY) !== undefined) {
 			return;
 		}
 		const value = JSON.stringify(allowed);
 		transaction
 			.insert(settings)
-			.values({ key: UNATTENDED_KEY, value, updatedAt: new Date(now), updatedBy: actorUserId })
+			.values({ key: UNATTENDED_KEY, value, updatedAt: new Date(now), updatedBy: by.userId })
 			.onConflictDoUpdate({
 				target: settings.key,
-				set: { value, updatedAt: new Date(now), updatedBy: actorUserId }
+				set: { value, updatedAt: new Date(now), updatedBy: by.userId }
 			})
 			.run();
+		if (before === allowed) {
+			return;
+		}
 		recordAudit(
 			transaction,
 			{
-				actor: { kind: 'user', userId: actorUserId },
+				actor: { kind: 'user', userId: by.userId },
 				kind: 'setting-changed',
 				target: UNATTENDED_LABEL,
 				machineId: null,
@@ -340,5 +359,6 @@ export function writeUnattendedAllowed(
 			},
 			now
 		);
+		alertChanged(transaction, [UNATTENDED_LABEL], by, now);
 	});
 }

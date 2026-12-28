@@ -240,7 +240,6 @@ function recordEvent(
 				machine,
 				now
 			);
-			return;
 	}
 }
 

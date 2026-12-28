@@ -24,7 +24,7 @@ Every signing request is approved by hand. All accounts with access to the repos
 
 ## Separate update signing
 
-Independently of Windows code signing, every BMuster release manifest is signed with the project's own Ed25519 release key, kept offline. The server and agents refuse any update that does not carry a valid signature from that key.
+Independently of Windows code signing, every BMuster release manifest is signed with the project's own Ed25519 release key. The key is kept as a GitHub Actions secret, away from every BMuster server, and each release waits for the approver above before it is signed. The server and agents refuse any update that does not carry a valid signature from that key.
 
 ## Privacy policy
 

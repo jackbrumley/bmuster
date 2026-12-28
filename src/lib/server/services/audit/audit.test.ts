@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { addProvider, deleteProvider, updateProvider } from '../auth/identity-providers.ts';
 import { signInWithPassword } from '../auth/password-sign-in.ts';
 import { signOut } from '../auth/sessions.ts';
@@ -34,30 +34,30 @@ describe('audit log (S13)', () => {
 		});
 		const failed = await signInWithPassword(
 			database,
-			{ email: 'jack@example.com', password: 'wrong wrong wrong' },
+			{ email: 'jack@example.com', password: 'wrong wrong wrong', remember: false },
 			CLIENT,
 			NOW
 		);
 		expect(failed.kind).toBe('refused');
 		const signedIn = await signInWithPassword(
 			database,
-			{ email: 'jack@example.com', password: PASSWORD },
+			{ email: 'jack@example.com', password: PASSWORD, remember: false },
 			CLIENT,
 			NOW + 1
 		);
 		if (signedIn.kind !== 'signed-in') throw new Error('sign-in refused');
 		const added = await addUser(
 			database,
-			admin.id,
+			changedBy(admin.id),
 			{ name: 'Priya', email: 'priya@example.com', role: 'member', password: null },
 			NOW + 2
 		);
 		if (added.kind !== 'done') throw new Error(added.message);
-		setRole(database, admin.id, added.user.id, 'admin', NOW + 3);
-		disableUser(database, admin.id, added.user.id, NOW + 4);
+		setRole(database, changedBy(admin.id), added.user.id, 'admin', NOW + 3);
+		disableUser(database, changedBy(admin.id), added.user.id, NOW + 4);
 		const provider = addProvider(
 			database,
-			admin.id,
+			changedBy(admin.id),
 			{
 				name: 'Authentik',
 				kind: 'authentik',
@@ -73,7 +73,7 @@ describe('audit log (S13)', () => {
 		);
 		updateProvider(
 			database,
-			admin.id,
+			changedBy(admin.id),
 			provider.id,
 			{
 				name: 'Authentik',
@@ -88,7 +88,7 @@ describe('audit log (S13)', () => {
 			KEY,
 			NOW + 6
 		);
-		deleteProvider(database, admin.id, provider.id, NOW + 7);
+		deleteProvider(database, changedBy(admin.id), provider.id, NOW + 7);
 		signOut(database, signedIn.session.token, admin.id, admin.email, NOW + 8);
 
 		expect(listAudit(database, 50).map((entry) => entry.kind)).toEqual([
@@ -113,13 +113,13 @@ describe('audit log (S13)', () => {
 		await addTestUser(database, { email: 'jack@example.com', role: 'admin', password: PASSWORD });
 		await signInWithPassword(
 			database,
-			{ email: 'nobody@example.com', password: 'wrong wrong wrong' },
+			{ email: 'nobody@example.com', password: 'wrong wrong wrong', remember: false },
 			CLIENT,
 			NOW
 		);
 		await signInWithPassword(
 			database,
-			{ email: 'jack@example.com', password: PASSWORD },
+			{ email: 'jack@example.com', password: PASSWORD, remember: false },
 			CLIENT,
 			NOW + 1
 		);
@@ -234,20 +234,29 @@ describe('groups and rules in the audit log (SPEC-ACCESS A9)', () => {
 			password: null
 		});
 		const { machineId } = enrolFakeAgent(database, NOW);
-		const it = done(createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW));
+		const itGroup = done(
+			createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW)
+		);
 		const office = done(
 			createGroup(database, 'machine', admin.id, { name: 'Office', description: 'Front' }, NOW)
 		);
 		done(
-			updateGroupDetails(database, 'user', admin.id, it, { name: 'IT', description: 'Fixers' }, NOW)
+			updateGroupDetails(
+				database,
+				'user',
+				admin.id,
+				itGroup,
+				{ name: 'IT', description: 'Fixers' },
+				NOW
+			)
 		);
-		done(setGroupMembers(database, 'user', admin.id, it, [pat.id], NOW));
+		done(setGroupMembers(database, 'user', admin.id, itGroup, [pat.id], NOW));
 		done(setGroupsOfMember(database, 'machine', admin.id, machineId, [office], NOW));
 		const rule = done(
 			createRule(
 				database,
 				admin.id,
-				{ userGroupId: it, machineGroupId: office, permissions: ['view'], consent: 'ask' },
+				{ userGroupId: itGroup, machineGroupId: office, permissions: ['view'], consent: 'ask' },
 				NOW
 			)
 		);
@@ -257,7 +266,7 @@ describe('groups and rules in the audit log (SPEC-ACCESS A9)', () => {
 				admin.id,
 				rule,
 				{
-					userGroupId: it,
+					userGroupId: itGroup,
 					machineGroupId: office,
 					permissions: ['view', 'terminal'],
 					consent: 'unattended'
@@ -273,7 +282,7 @@ describe('groups and rules in the audit log (SPEC-ACCESS A9)', () => {
 				database,
 				admin.id,
 				{
-					userGroupId: it,
+					userGroupId: itGroup,
 					machineGroupId: listMachineGroups(database)[0]?.id ?? '',
 					permissions: ['view'],
 					consent: 'ask'
@@ -282,7 +291,7 @@ describe('groups and rules in the audit log (SPEC-ACCESS A9)', () => {
 			)
 		);
 		done(deleteRule(database, admin.id, later, NOW));
-		done(deleteGroup(database, 'user', admin.id, it, NOW));
+		done(deleteGroup(database, 'user', admin.id, itGroup, NOW));
 
 		const entries = listAudit(database, 50)
 			.filter((entry) => entry.kind !== 'machine-enrolled')

@@ -9,7 +9,7 @@ import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { Queryable } from '../../database/connection.ts';
 import { diagnosticsTokens, users } from '../../database/schema.ts';
 import { canReadDiagnostics } from '../access/access.ts';
-import { recordAudit } from '../audit/audit.ts';
+import { recordAudit, type AuditActor } from '../audit/audit.ts';
 import { findUserById, toConsoleUser } from '../users/users.ts';
 
 /**
@@ -88,12 +88,24 @@ export function listDiagnosticsTokens(database: Queryable, now: number): Diagnos
 		}));
 }
 
+/** Revokes every live token this admin made: their password was reset or changed. */
+export function revokeDiagnosticsTokensOf(database: Queryable, userId: string, now: number): void {
+	const made = database
+		.select({ id: diagnosticsTokens.id })
+		.from(diagnosticsTokens)
+		.where(eq(diagnosticsTokens.userId, userId))
+		.all();
+	for (const { id } of made) {
+		revokeDiagnosticsToken(database, id, { kind: 'system' }, now);
+	}
+}
+
 export type RevokeResult = 'revoked' | 'not-found' | 'already-ended';
 
 export function revokeDiagnosticsToken(
 	database: Queryable,
 	id: string,
-	actorUserId: string,
+	actor: AuditActor,
 	now: number
 ): RevokeResult {
 	const row = database.select().from(diagnosticsTokens).where(eq(diagnosticsTokens.id, id)).get();
@@ -111,7 +123,7 @@ export function revokeDiagnosticsToken(
 	recordAudit(
 		database,
 		{
-			actor: { kind: 'user', userId: actorUserId },
+			actor,
 			kind: 'diagnostics-token-revoked',
 			target: row.name,
 			machineId: null,

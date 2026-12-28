@@ -50,12 +50,13 @@ pub fn log_path() -> Result<PathBuf> {
 
 pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) -> Result<()> {
     service::require_admin()?;
+    let data_dir = paths::default_data_dir()?;
+    // Before anything is removed, so whoever installs can look at it first.
+    service::refuse_foreign_dir(&data_dir)?;
+    service::refuse_foreign_dir(&crate::tray::status::directory()?)?;
     // A fresh install replaces any earlier agent completely (service, program,
     // identity), so a half-finished or old install never gets in the way.
-    if service::exists(SERVICE_NAME)
-        || install_dir()?.exists()
-        || paths::default_data_dir()?.exists()
-    {
+    if service::exists(SERVICE_NAME) || install_dir()?.exists() || data_dir.exists() {
         log::info!(
             "Found an earlier BMuster Agent on this machine; removing it before installing."
         );
@@ -72,10 +73,8 @@ pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) ->
     }
     log::info!("Copied the agent to {}", binary.display());
 
-    let data_dir = paths::default_data_dir()?;
-    identity::prepare_data_dir(&data_dir)?;
     // Only SYSTEM and Administrators may read the data folder (it holds the key).
-    service::restrict_dir(&data_dir, &[])?;
+    service::create_restricted_dir(&data_dir, &[])?;
     identity::enrol(
         &data_dir,
         &EnrolOptions {

@@ -31,5 +31,7 @@ export const setupRequestSchema = firstAdminSchema.extend({
 /** POST /login. Only presence is checked: the reply never says which part was wrong. */
 export const signInRequestSchema = z.object({
 	email: z.string().trim().toLowerCase().min(1).max(254),
-	password: z.string().min(1).max(256)
+	password: z.string().min(1).max(256),
+	/** Keep me signed in on this device. */
+	remember: z.boolean()
 });

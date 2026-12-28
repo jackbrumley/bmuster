@@ -2,10 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { GrantView } from '#lib/domain/mcp/mcp.ts';
 import { confirmation } from '#lib/ui/confirm-action.svelte.ts';
+import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import AccountPage from './+page.svelte';
+import { leaveFor } from './leave-for.ts';
+import LinkProviders from './link-providers.svelte';
 import OtherSessionsPanel from './other-sessions-panel.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: () => Promise.resolve() }));
+// Leaving for the provider would take the test page away.
+vi.mock('./leave-for.ts', () => ({ leaveFor: vi.fn() }));
 
 const GRANT_ID = '44444444-4444-4444-8444-444444444444';
 const NOW = Date.parse('2026-11-14T10:00:00.000Z');
@@ -46,6 +51,8 @@ function renderAccount(grants: GrantView[]) {
 			runCommands: false,
 			assistant: { kind: 'connected', name: 'Claude Code' },
 			approvals: { kind: 'hidden' },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: NOW,
 			signIn: ['Password'],
@@ -54,7 +61,8 @@ function renderAccount(grants: GrantView[]) {
 			grants,
 			origin: 'https://bmuster.example.com',
 			twoFactor: { kind: 'off', required: false },
-			otherSessions: 0
+			otherSessions: 0,
+			linkable: []
 		}
 	});
 }
@@ -114,5 +122,80 @@ describe('signing out everywhere else on the Account page (SPEC-SIGN-IN S21)', (
 		await expect
 			.element(screen.getByRole('button', { name: 'Sign out everywhere else' }))
 			.toBeDisabled();
+	});
+});
+
+describe('linking a provider on the Account page (SPEC-PHONE-SESSIONS part G)', () => {
+	const PROVIDER = { id: '55555555-5555-4555-8555-555555555555', name: 'Microsoft 365' };
+	const AT_PROVIDER = 'https://login.example.com/authorize?state=abc';
+
+	function stubLink(reply: () => Response) {
+		const sent: { url: string; method: string | undefined; body: unknown }[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((url: string, init: RequestInit) => {
+				sent.push({
+					url,
+					method: init.method,
+					body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined
+				});
+				return Promise.resolve(reply());
+			})
+		);
+		return sent;
+	}
+
+	it('PS21: one Link button per provider not linked yet, and no panel without one', async () => {
+		const screen = await render(LinkProviders, {
+			providers: [PROVIDER, { id: GRANT_ID, name: 'Authentik' }]
+		});
+		await expect.element(screen.getByRole('button', { name: 'Link Microsoft 365' })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Link Authentik' })).toBeVisible();
+		await screen.unmount();
+		const account = await renderAccount([]);
+		expect(account.getByRole('button', { name: /^Link / }).elements()).toEqual([]);
+	});
+
+	it('PS21: after a recent sign-in, posts and leaves for the provider', async () => {
+		const sent = stubLink(() => Response.json({ authorizationUrl: AT_PROVIDER }));
+		const screen = await render(LinkProviders, {
+			providers: [PROVIDER]
+		});
+		await screen.getByRole('button', { name: 'Link Microsoft 365' }).click();
+		await expect.poll(() => vi.mocked(leaveFor).mock.calls).toEqual([[AT_PROVIDER]]);
+		expect(sent).toEqual([
+			{
+				url: `/api/account/providers/${PROVIDER.id}/link`,
+				method: 'POST',
+				body: { recheck: { kind: 'none' } }
+			}
+		]);
+	});
+
+	it('PS21, RC6: asks for the password when the server wants it, then carries on', async () => {
+		let right = false;
+		const sent = stubLink(() =>
+			right
+				? Response.json({ authorizationUrl: AT_PROVIDER })
+				: Response.json(
+						{
+							message: 'You signed in more than 10 minutes ago. Type your password to link it.',
+							recheck: { ask: 'password', answer: 'with-request' }
+						},
+						{ status: 403 }
+					)
+		);
+		await render(ConfirmDialog);
+		const screen = await render(LinkProviders, { providers: [PROVIDER] });
+		await screen.getByRole('button', { name: 'Link Microsoft 365' }).click();
+		const dialog = screen.getByRole('dialog', { name: 'Is it still you?' });
+		await dialog.getByLabelText('Your password').fill('typed');
+		right = true;
+		await dialog.getByRole('button', { name: 'Continue' }).click();
+		await expect.poll(() => vi.mocked(leaveFor).mock.calls).toEqual([[AT_PROVIDER]]);
+		expect(sent.map((call) => call.body)).toEqual([
+			{ recheck: { kind: 'none' } },
+			{ recheck: { kind: 'password', password: 'typed' } }
+		]);
 	});
 });

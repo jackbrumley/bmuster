@@ -593,6 +593,7 @@ mod tests {
 
     #[test]
     fn s15_denied_files_are_skipped_and_counted() {
+        // SAFETY: geteuid has no arguments and cannot fail.
         if unsafe { libc::geteuid() } == 0 {
             return; // root may delete anything; the check needs an ordinary account
         }

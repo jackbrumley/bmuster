@@ -132,6 +132,7 @@ fn harmless(program: &str) -> Launch {
                 .map(OsString::from)
                 .unwrap_or_default(),
             args: Vec::new(),
+            command: None,
         },
         env: Vec::new(),
         cwd: PathBuf::from("/"),

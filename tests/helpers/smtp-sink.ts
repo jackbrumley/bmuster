@@ -20,7 +20,7 @@ export type SmtpSink = {
 	messages: SunkMessage[];
 	/** While true, every recipient is refused with 550. */
 	refuseRecipients: boolean;
-	close(): Promise<void>;
+	close: () => Promise<void>;
 };
 
 type Session = {

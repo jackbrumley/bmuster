@@ -112,14 +112,17 @@ describe('the Keys menu', () => {
 			expect(confirmation.current.options.message).toContain('restart');
 			confirmation.current.answer({ kind: 'no' });
 		}
-		await new Promise((done) => setTimeout(done, 20));
+		await new Promise((done) => {
+			setTimeout(done, 20);
+		});
 		expect(sent).toEqual([]);
 		expect(afterSend).not.toHaveBeenCalled();
 
 		await button.click();
 		await expect.poll(() => confirmation.current.kind).toBe('asking');
-		if (confirmation.current.kind === 'asking')
+		if (confirmation.current.kind === 'asking') {
 			confirmation.current.answer({ kind: 'yes', recheck: { kind: 'none' } });
+		}
 		await expect.poll(() => sent).toEqual([{ type: 'special', name: 'ctrl-alt-del' }]);
 	});
 

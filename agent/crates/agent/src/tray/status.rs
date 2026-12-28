@@ -132,6 +132,8 @@ fn open_public(dir: &Path, file: &str) -> Result<std::fs::File> {
         bail!("Tray status directory is not protected by root");
     }
     // The open directory anchors lookup: replacing a pathname cannot redirect this read.
+    // SAFETY: `directory` is open and `name` NUL-terminated, both until after
+    // the call; without O_CREAT there is no mode argument.
     let fd = unsafe {
         libc::openat(
             directory.as_raw_fd(),
@@ -142,6 +144,7 @@ fn open_public(dir: &Path, file: &str) -> Result<std::fs::File> {
     if fd < 0 {
         return Err(std::io::Error::last_os_error().into());
     }
+    // SAFETY: openat just returned this descriptor and nothing else owns it.
     let file = unsafe { std::fs::File::from_raw_fd(fd) };
     let metadata = file.metadata()?;
     if !metadata.is_file()

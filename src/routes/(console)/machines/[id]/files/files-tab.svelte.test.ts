@@ -41,12 +41,16 @@ const FOLDERS: Record<string, { entries: FileEntry[]; more: boolean }> = {
 	'/srv': { entries: [entry('backup.zip', 'file', 1024 ** 3)], more: true }
 };
 
+/** Set, the server wants to know who is there before a files session opens (SPEC-RECHECK). */
+let wantsProof = false;
+
 const requests: { method: string; url: URL; body: unknown }[] = [];
 
 beforeEach(async () => {
 	await page.viewport(390, 844);
 	sessionStorage.clear();
 	requests.length = 0;
+	wantsProof = false;
 	vi.stubGlobal(
 		'fetch',
 		vi.fn((input: string, init: RequestInit) => {
@@ -55,6 +59,16 @@ beforeEach(async () => {
 			requests.push({ method: init.method ?? 'GET', url, body });
 			const reply = (json: unknown, status = 200) =>
 				Promise.resolve(Response.json(json, { status }));
+			if (url.pathname === '/api/account/recheck') {
+				wantsProof = false;
+				return reply({ confirmed: true });
+			}
+			if (wantsProof) {
+				return reply(
+					{ message: 'Say who you are.', recheck: { ask: 'password', answer: 'first' } },
+					403
+				);
+			}
 			if (url.pathname.endsWith('/files/roots')) {
 				return reply({
 					roots: [
@@ -114,6 +128,8 @@ async function openTab(machine: Machine, grants: Grant[] = GRANTS) {
 			runCommands: false,
 			assistant: { kind: 'none' as const },
 			approvals: { kind: 'hidden' as const },
+			securityAlerts: [],
+			unknownProxy: null,
 			signedIn: true,
 			now: Date.parse('2026-11-07T12:00:00.000Z'),
 			machine,
@@ -231,6 +247,41 @@ describe('the Files tab (SPEC-FILES F3, F9)', () => {
 		await expect
 			.poll(() => requests.find((request) => request.url.pathname.endsWith('/folder'))?.body)
 			.toEqual({ dir: '/', name: 'Reports' });
+	});
+});
+
+describe('the server asks who is there (SPEC-RECHECK A6)', () => {
+	async function prove(): Promise<void> {
+		const dialog = page.getByRole('dialog', { name: 'Is it still you?' });
+		await dialog.getByLabelText('Your password').fill('right');
+		await dialog.getByRole('button', { name: 'Continue' }).click();
+	}
+
+	it('RC6: the folder opens after the answer', async () => {
+		wantsProof = true;
+		const screen = await openTab(LINUX);
+		await prove();
+		await expect.element(screen.getByRole('list', { name: 'Files in /' })).toBeVisible();
+	});
+
+	it('RC6: a download asks before the browser follows its link', async () => {
+		const followed: string[] = [];
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+			this: HTMLAnchorElement
+		) {
+			followed.push(new URL(this.href).pathname);
+		});
+		const screen = await openTab(LINUX);
+		await screen.getByRole('button', { name: /notes\.txt/ }).click();
+		wantsProof = true;
+		await screen
+			.getByRole('dialog', { name: 'notes.txt' })
+			.getByRole('button', { name: 'Download' })
+			.click();
+		await expect.element(page.getByRole('dialog', { name: 'Is it still you?' })).toBeVisible();
+		expect(followed).toEqual([]);
+		await prove();
+		await expect.poll(() => followed).toEqual([`/api/machines/${LINUX.id}/files/download`]);
 	});
 });
 

@@ -6,7 +6,7 @@ import type { SignInClient } from './client.ts';
 import { verifyDecoy, verifyPassword } from './passwords.ts';
 import type { StartedSession } from './sessions.ts';
 import { startChallenge, type StartedChallenge } from './sign-in-challenges.ts';
-import { PAUSED, recordSignInFailure, signInPause } from './sign-in-limits.ts';
+import { countAttempt, forgetAttempt, PAUSED } from './sign-in-limits.ts';
 import { finishSignIn, secondStepFor } from './sign-in-steps.ts';
 
 /**
@@ -26,14 +26,13 @@ export type PasswordSignIn =
 
 export async function signInWithPassword(
 	database: AppDatabase,
-	attempt: { email: string; password: string },
+	attempt: { email: string; password: string; remember: boolean },
 	client: SignInClient,
 	now: number
 ): Promise<PasswordSignIn> {
 	const email = attempt.email.trim().toLowerCase();
-	const limits = { email, address: client.ip };
-	const pause = signInPause(database, limits, now);
-	if (pause.kind === 'paused') {
+	const attempted = countAttempt(database, { email, address: client.ip, counter: 'sign-in' }, now);
+	if (attempted.kind === 'paused') {
 		recordAudit(
 			database,
 			{
@@ -41,7 +40,7 @@ export async function signInWithPassword(
 				kind: 'sign-in-failed',
 				target: email,
 				machineId: null,
-				detail: { method: 'password', reason: `paused-${pause.by}`, ip: client.ip }
+				detail: { method: 'password', reason: `paused-${attempted.by}`, ip: client.ip }
 			},
 			now
 		);
@@ -63,7 +62,6 @@ export async function signInWithPassword(
 					: !matches
 						? 'wrong-password'
 						: 'disabled';
-		recordSignInFailure(database, limits, now);
 		recordAudit(
 			database,
 			{
@@ -80,13 +78,14 @@ export async function signInWithPassword(
 
 	const step = secondStepFor(database, user);
 	if (step !== 'none') {
+		forgetAttempt(database, attempted.id);
 		return {
 			kind: 'second-step',
-			challenge: startChallenge(database, user.id, step, client, now)
+			challenge: startChallenge(database, user.id, step, attempt.remember, client, now)
 		};
 	}
 	const session = database.transaction((transaction) =>
-		finishSignIn(transaction, user, 'password', client, now)
+		finishSignIn(transaction, user, 'password', attempt.remember, client, now)
 	);
 	return { kind: 'signed-in', user: toConsoleUser(user), session };
 }

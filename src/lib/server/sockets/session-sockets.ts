@@ -1,7 +1,8 @@
 import { database } from '../database/app-database.ts';
 import { isRefusal } from '../services/agents/agent-refusal.ts';
 import { authenticateAgent } from '../services/agents/agent-auth.ts';
-import { sessionRelay, type RelayPeer } from '../services/sessions/relay.ts';
+import { sessionRelay } from '../services/sessions/relay.ts';
+import type { RelayPeer } from '../services/sessions/relay-session.ts';
 import { defineSocketRoute, type SocketPeer } from './socket-route.ts';
 
 /**

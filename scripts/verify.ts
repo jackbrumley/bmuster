@@ -73,7 +73,7 @@ interface Check {
 const node = process.execPath;
 
 /** A check run from the repository root. */
-function check(name: string, command: string, args: readonly string[], slow = false): Check {
+function repoCheck(name: string, command: string, args: readonly string[], slow = false): Check {
 	return { name, command, args, cwd: '.', slow, agent: false };
 }
 
@@ -85,7 +85,7 @@ function agentCheck(name: string, args: readonly string[]): Check {
 // Generates .svelte-kit (route types, tsconfig) before anything else: lint
 // resolves the `./$types` imports through it, so a stale or missing copy (a
 // fresh clone, a pulled route) would fail lint for the wrong reason.
-const SYNC = check('svelte-kit sync', 'npx', ['svelte-kit', 'sync']);
+const SYNC = repoCheck('svelte-kit sync', 'npx', ['svelte-kit', 'sync']);
 
 /**
  * Lint's cache, in --fast runs only. It lives away from the default
@@ -98,22 +98,22 @@ const LINT_ARGS = fast
 
 /** Checks that each use about one core: run side by side after SYNC, the slowest first. */
 const SIDE_BY_SIDE: readonly Check[] = [
-	check('lint', 'npm', ['run', 'lint', '--', ...LINT_ARGS]),
+	repoCheck('lint', 'npm', ['run', 'lint', '--', ...LINT_ARGS]),
 	// The tools directly, not `npm run check` / `npm run deadcode`: those scripts
 	// start with their own `svelte-kit sync`, and two syncs side by side
 	// rewrite .svelte-kit under each other ("Cannot find module './$types'").
-	check('type check', 'npx', [
+	repoCheck('type check', 'npx', [
 		'svelte-check',
 		'--tsconfig',
 		'./tsconfig.json',
 		'--fail-on-warnings'
 	]),
-	check('format', 'npm', ['run', 'fmt:check']),
+	repoCheck('format', 'npm', ['run', 'fmt:check']),
 	// `npm run hygiene` chains these with &&, so a hygiene failure would skip
 	// the other two: here each runs on its own.
-	check('hygiene rules', node, ['scripts/hygiene.ts']),
-	check('dead code', 'npx', ['knip']),
-	check('duplication', 'npm', ['run', 'duplication'])
+	repoCheck('hygiene rules', node, ['scripts/hygiene.ts']),
+	repoCheck('dead code', 'npx', ['knip']),
+	repoCheck('duplication', 'npm', ['run', 'duplication'])
 ];
 
 /**
@@ -122,11 +122,28 @@ const SIDE_BY_SIDE: readonly Check[] = [
  * fight over the processor and memory.
  */
 const ONE_AT_A_TIME: readonly Check[] = [
-	check('tests', 'npm', ['test']),
-	check('production build', 'npm', ['run', 'build'], true),
+	repoCheck('tests', 'npm', ['test']),
+	repoCheck('production build', 'npm', ['run', 'build'], true),
 	agentCheck('agent: cargo fmt', ['fmt', '--check']),
-	agentCheck('agent: cargo clippy', ['clippy', '--', '-D', 'warnings']),
-	agentCheck('agent: cargo test', ['test'])
+	// Shipped code never unwraps; tests may, so they get a run of their own.
+	agentCheck('agent: cargo clippy', [
+		'clippy',
+		'--locked',
+		'--',
+		'-D',
+		'warnings',
+		'-D',
+		'clippy::unwrap_used'
+	]),
+	agentCheck('agent: cargo clippy (tests)', [
+		'clippy',
+		'--locked',
+		'--all-targets',
+		'--',
+		'-D',
+		'warnings'
+	]),
+	agentCheck('agent: cargo test', ['test', '--locked'])
 ];
 
 /**
@@ -163,8 +180,12 @@ function run(check: Check): Promise<Ran> {
 			env: { ...process.env, ...colour }
 		});
 		const chunks: Buffer[] = [];
-		child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-		child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+		child.stdout.on('data', (chunk: Buffer) => {
+			chunks.push(chunk);
+		});
+		child.stderr.on('data', (chunk: Buffer) => {
+			chunks.push(chunk);
+		});
 		child.on('error', (error) => {
 			resolve({ code: 1, output: `[verify] Could not start ${check.command}: ${error.message}` });
 		});

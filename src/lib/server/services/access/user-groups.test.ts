@@ -77,22 +77,26 @@ describe('user groups (A1)', () => {
 
 	it('A1: adds and removes members on the group, and sets a person’s groups from the Users page', async () => {
 		const { database, admin, pat, sam } = await setUp();
-		const it = done(createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW));
+		const itGroup = done(
+			createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW)
+		);
 		const office = done(
 			createGroup(database, 'user', admin.id, { name: 'Office', description: '' }, NOW)
 		);
-		done(setGroupMembers(database, 'user', admin.id, it, [pat.id, sam.id], NOW));
+		done(setGroupMembers(database, 'user', admin.id, itGroup, [pat.id, sam.id], NOW));
 		expect(
 			listUserGroups(database)
-				.find((group) => group.id === it)
+				.find((group) => group.id === itGroup)
 				?.memberIds.toSorted()
 		).toEqual([pat.id, sam.id].toSorted());
-		done(setGroupMembers(database, 'user', admin.id, it, [sam.id], NOW));
-		expect(listUserGroups(database).find((group) => group.id === it)?.memberIds).toEqual([sam.id]);
+		done(setGroupMembers(database, 'user', admin.id, itGroup, [sam.id], NOW));
+		expect(listUserGroups(database).find((group) => group.id === itGroup)?.memberIds).toEqual([
+			sam.id
+		]);
 
-		done(setGroupsOfMember(database, 'user', admin.id, pat.id, [it, office], NOW));
+		done(setGroupsOfMember(database, 'user', admin.id, pat.id, [itGroup, office], NOW));
 		const groups = listUserGroups(database);
-		expect(groups.find((group) => group.id === it)?.memberIds.toSorted()).toEqual(
+		expect(groups.find((group) => group.id === itGroup)?.memberIds.toSorted()).toEqual(
 			[pat.id, sam.id].toSorted()
 		);
 		expect(groups.find((group) => group.id === office)?.memberIds).toEqual([pat.id]);
@@ -102,9 +106,11 @@ describe('user groups (A1)', () => {
 
 	it('A1: refuses unknown people and unknown groups', async () => {
 		const { database, admin, pat } = await setUp();
-		const it = done(createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW));
+		const itGroup = done(
+			createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW)
+		);
 		const nobody = crypto.randomUUID();
-		expect(setGroupMembers(database, 'user', admin.id, it, [nobody], NOW)).toMatchObject({
+		expect(setGroupMembers(database, 'user', admin.id, itGroup, [nobody], NOW)).toMatchObject({
 			kind: 'refused',
 			status: 404
 		});
@@ -118,9 +124,11 @@ describe('user groups (A1)', () => {
 
 	it('A8: deleting a user group never removes the people in it', async () => {
 		const { database, admin, pat } = await setUp();
-		const it = done(createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW));
-		done(setGroupMembers(database, 'user', admin.id, it, [pat.id], NOW));
-		done(deleteGroup(database, 'user', admin.id, it, NOW));
+		const itGroup = done(
+			createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW)
+		);
+		done(setGroupMembers(database, 'user', admin.id, itGroup, [pat.id], NOW));
+		done(deleteGroup(database, 'user', admin.id, itGroup, NOW));
 		expect(listUsers(database).map((user) => user.id)).toContain(pat.id);
 	});
 });

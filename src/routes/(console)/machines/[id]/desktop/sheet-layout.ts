@@ -1,4 +1,11 @@
-import { cornerOf, upright, type Area, type FloatingPosition } from './floating-position.ts';
+import {
+	cornerOf,
+	upright,
+	type Area,
+	type Edge,
+	type FloatingPosition
+} from './floating-position.ts';
+import type { Box, Point } from './input.ts';
 import type { ChromeAction } from './session-actions.ts';
 
 /**
@@ -27,6 +34,52 @@ export function sheetLayout(area: Area, position: FloatingPosition, size: number
 	}
 	const centre = cornerOf(position, area, size).x + size / 2;
 	return { kind: 'side', side: centre < area.width / 2 ? 'left' : 'right' };
+}
+
+/** What the open sheet covers of the stage: `size` page pixels from one edge, its whole length. */
+export type SheetCover = { kind: 'none' } | { kind: 'sheet'; edge: Edge; size: number };
+
+export const NO_COVER: SheetCover = { kind: 'none' };
+
+/** The edge the sheet sits against; folded around the phone's keyboard, always the top. */
+export function sheetEdge(layout: SheetLayout, typing: boolean): Edge {
+	if (typing) {
+		return 'top';
+	}
+	return layout.kind === 'bottom' ? 'bottom' : layout.side;
+}
+
+/**
+ * The part of the picture's box on the page that shows beside the sheet
+ * (SPEC-PHONE-SESSIONS part D, 5) and inside `visible`, the page above the
+ * phone's keyboard. The box can be smaller than the stage (safe areas).
+ */
+export function shownPart(box: Box, stage: Box, cover: SheetCover, visible: Box): Box {
+	const covered = (edge: Edge) => (cover.kind === 'sheet' && cover.edge === edge ? cover.size : 0);
+	const left = Math.max(box.left, stage.left + covered('left'), visible.left);
+	const top = Math.max(box.top, stage.top + covered('top'), visible.top);
+	const right = Math.min(
+		box.left + box.width,
+		stage.left + stage.width - covered('right'),
+		visible.left + visible.width
+	);
+	const bottom = Math.min(
+		box.top + box.height,
+		stage.top + stage.height - covered('bottom'),
+		visible.top + visible.height
+	);
+	return { left, top, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) };
+}
+
+/** The room beside the sheet where the controls button may sit, inside the button's area. */
+export type Room = { left: number; top: number; right: number; bottom: number };
+
+/** The button's top-left corner moved only as far as it takes to sit inside `room`. */
+export function clearOf(corner: Point, room: Room, size: number): Point {
+	return {
+		x: Math.max(Math.min(corner.x, room.right - size), room.left),
+		y: Math.max(Math.min(corner.y, room.bottom - size), room.top)
+	};
 }
 
 /** Whether a scroll box has more to show above and below, for its fade cues. */

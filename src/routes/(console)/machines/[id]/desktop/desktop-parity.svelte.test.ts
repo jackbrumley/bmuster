@@ -3,6 +3,7 @@ import { page, userEvent, type Locator } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { Grant } from '#lib/domain/access/access.ts';
 import type { ClipboardOffer } from '#lib/domain/session-files/session-files.ts';
+import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import { showToast, toasts } from '#lib/ui/toast.svelte.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
@@ -321,7 +322,11 @@ async function badgeOnButton(): Promise<void> {
 		.toHaveAccessibleName('Session controls, 2 files copied on the machine');
 }
 
-describe('every desktop view offers the same features', () => {
+// Each of these opens every control of a view in turn: about 4 seconds alone, several times that
+// while the agent compiles beside it. The limit is for a hang, not for a busy computer.
+const WHOLE_VIEW = { timeout: 60_000 };
+
+describe('every desktop view offers the same features', WHOLE_VIEW, () => {
 	it('V1 display picker opens on demand and closes on Escape or selection', async () => {
 		const socket = await openTab();
 		const picker = page.getByRole('group', { name: 'Display' });
@@ -673,5 +678,110 @@ describe('notices and toasts over the screen', () => {
 		const sheet = await sheetTab('Session');
 		await sheet.getByRole('button', { name: 'Tap to click' }).click();
 		expect(localStorage.getItem('bmuster.desktop.touchInput')).toBe('touch');
+	});
+});
+
+describe('the server asks who is there before it opens a screen (SPEC-RECHECK A6)', () => {
+	/** The server wants to know who is there until the right password is sent; returns what it was sent. */
+	function askWhoIsThere(): string[] {
+		const calls: string[] = [];
+		let proved = false;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((url: string, init: RequestInit) => {
+				calls.push(url.replace(/^.*\/api\//, ''));
+				if (url.endsWith('/account/recheck')) {
+					proved = init.body === '{"recheck":{"kind":"password","password":"pass word"}}';
+					return Promise.resolve(Response.json({ confirmed: true }));
+				}
+				return Promise.resolve(
+					proved
+						? Response.json({ sessionId: SESSION, browserTicket: 't-2' })
+						: Response.json(
+								{
+									message: 'You last signed in more than 12 hours ago.',
+									recheck: { ask: 'password', answer: 'first' }
+								},
+								{ status: 403 }
+							)
+				);
+			})
+		);
+		return calls;
+	}
+
+	/** Switching to view only opens a new session, so it asks; the answer opens it. */
+	async function asksAndCarriesOn(
+		where: Record<ChromeAction, Finder>,
+		press: () => Promise<void>
+	): Promise<void> {
+		const before = FakeSocket.last;
+		const calls = askWhoIsThere();
+		await where.mode.reach(noReveal);
+		await press();
+		const dialog = page.getByRole('dialog', { name: 'Is it still you?' });
+		await expect.element(dialog).toBeVisible();
+		const box = dialog.getByLabelText('Your password');
+		await expect.element(box).toHaveFocus();
+		// Really on top, in the browser's full screen too, and big enough to tap.
+		for (const control of [box, dialog.getByRole('button', { name: 'Continue' })]) {
+			const element = control.element();
+			const rect = element.getBoundingClientRect();
+			expect(rect.height).toBeGreaterThanOrEqual(40);
+			expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+			expect(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)).toBe(
+				element
+			);
+		}
+		const sent = before?.messages().length;
+		await userEvent.keyboard('pass word');
+		await expect.element(box).toHaveValue('pass word');
+		// What is typed here never goes to the machine.
+		expect(before?.messages().length).toBe(sent);
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => FakeSocket.last?.url ?? '').toContain('ticket=t-2');
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(calls.filter((call) => /\/sessions$|recheck$/.test(call))).toEqual([
+			`machines/${MACHINE.id}/sessions`,
+			'account/recheck',
+			`machines/${MACHINE.id}/sessions`
+		]);
+	}
+
+	const onBar = () => button(/^Switch to view only/).click();
+	const inSheet = async () => {
+		const sheet = await sheetTab('Session');
+		await sheet.getByRole('button', { name: 'Switch to view only' }).click();
+	};
+
+	// The console frame shows the dialog for the tab; the pop-out's own frame has one.
+	it('RC6: in the tab', async () => {
+		await render(ConfirmDialog);
+		await openTab();
+		await asksAndCarriesOn(ON_BAR, onBar);
+	});
+
+	it('RC6: in the browser full screen', async () => {
+		await render(ConfirmDialog);
+		await openTab();
+		await goFullScreen();
+		await expandBar();
+		await asksAndCarriesOn(ON_BAR, onBar);
+		expect(document.fullscreenElement).not.toBeNull();
+	});
+
+	it('RC6: in the pop-out window', async () => {
+		await openWindow();
+		await expandBar();
+		await asksAndCarriesOn(ON_BAR, onBar);
+	});
+
+	it('RC6: on a phone 360 px wide, filling the screen', async () => {
+		await render(ConfirmDialog);
+		await page.viewport(360, 740);
+		touchDevice('phone');
+		vi.spyOn(HTMLElement.prototype, 'requestFullscreen').mockRejectedValue(new Error('none'));
+		await openTab();
+		await asksAndCarriesOn(IN_SHEET, inSheet);
 	});
 });

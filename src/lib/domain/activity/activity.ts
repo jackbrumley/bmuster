@@ -16,6 +16,9 @@ const AUDIT_KINDS = [
 	'provider-added',
 	'provider-changed',
 	'provider-deleted',
+	// SPEC-PHONE-SESSIONS part G
+	'provider-linked',
+	'provider-link-refused',
 	'setting-changed',
 	'local-certificate-renewed',
 	'machine-enrolled',
@@ -197,6 +200,10 @@ export function activityLabel(kind: AuditKind): string {
 			return 'Changed a sign-in provider';
 		case 'provider-deleted':
 			return 'Deleted a sign-in provider';
+		case 'provider-linked':
+			return 'Linked a sign-in provider to their account';
+		case 'provider-link-refused':
+			return 'Linking a sign-in provider was refused';
 		case 'server-update-checked':
 			return 'Checked for server updates';
 		case 'server-update-requested':

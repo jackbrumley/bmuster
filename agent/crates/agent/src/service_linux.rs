@@ -13,8 +13,8 @@ use anyhow::{bail, Context as _, Result};
 use bmuster_protocol::ServerTrust;
 use bmuster_service::systemd::{require_root, require_systemd, systemctl, Unit};
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const INSTALL_DIR: &str = "/opt/bmuster";
@@ -139,6 +139,52 @@ fn copy_binary(source: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+/// This program, kept in a folder of its own while a reinstall deletes the
+/// folder it runs from. It is only copied from there, never run, so a /tmp
+/// mounted `noexec` does. Dropping it removes the folder.
+struct StagedProgram {
+    folder: PathBuf,
+}
+
+impl StagedProgram {
+    fn copy(source: &Path, parent: &Path) -> Result<StagedProgram> {
+        let mut random = [0u8; 16];
+        getrandom::getrandom(&mut random).context("could not make a random name")?;
+        let folder = parent.join(format!("bmuster-agent-install-{}", hex::encode(random)));
+        private_folder(&folder)?;
+        let staged = StagedProgram { folder };
+        fs::copy(source, staged.program()).with_context(|| {
+            format!(
+                "could not copy {} to {}",
+                source.display(),
+                staged.program().display()
+            )
+        })?;
+        Ok(staged)
+    }
+
+    fn program(&self) -> PathBuf {
+        self.folder.join("bmuster-agent")
+    }
+}
+
+impl Drop for StagedProgram {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir_all(&self.folder) {
+            log::warn!("Could not remove {}: {e}", self.folder.display());
+        }
+    }
+}
+
+/// Makes `folder` for this account alone. Anything already there, a link
+/// included, is an error.
+fn private_folder(folder: &Path) -> Result<()> {
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(folder)
+        .with_context(|| format!("could not create {}", folder.display()))
+}
+
 pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) -> Result<()> {
     require_root()?;
     require_systemd()?;
@@ -150,26 +196,15 @@ pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) ->
             "Found an earlier BMuster Agent on this machine; removing it before installing."
         );
         // This program may itself live in INSTALL_DIR, which uninstall deletes.
-        let staged =
-            std::env::temp_dir().join(format!("bmuster-agent-install-{}", std::process::id()));
         let current = std::env::current_exe().context("could not find this program's path")?;
-        fs::copy(&current, &staged).with_context(|| {
-            format!(
-                "could not copy {} to {}",
-                current.display(),
-                staged.display()
-            )
-        })?;
+        let staged = StagedProgram::copy(&current, &std::env::temp_dir())?;
         uninstall(true)?;
         Some(staged)
     } else {
         None
     };
-    let copied = copy_binary(staged.as_deref());
-    if let Some(path) = &staged {
-        let _ = fs::remove_file(path);
-    }
-    copied?;
+    copy_binary(staged.as_ref().map(StagedProgram::program).as_deref())?;
+    drop(staged);
     log::info!("Copied the agent to {BINARY} (the rescue copy)");
     identity::enrol(
         &data_dir,
@@ -424,6 +459,43 @@ mod tests {
         for (path, _) in unit_files() {
             assert!(path.starts_with("/etc/systemd/system"));
         }
+    }
+
+    /// SPEC-SECURITY-HARDENING B2.
+    #[test]
+    fn sh11_the_staged_program_is_in_a_private_folder_with_a_random_name() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("program");
+        fs::write(&source, "the agent").unwrap();
+        let mode = |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+
+        let first = StagedProgram::copy(&source, root.path()).unwrap();
+        let second = StagedProgram::copy(&source, root.path()).unwrap();
+        assert_ne!(first.folder, second.folder);
+        for staged in [&first, &second] {
+            assert_eq!(mode(&staged.folder), 0o700);
+            assert_eq!(fs::read(staged.program()).unwrap(), b"the agent");
+            let name = staged.folder.file_name().unwrap().to_str().unwrap();
+            let random = name.strip_prefix("bmuster-agent-install-").unwrap();
+            assert_eq!(random.len(), 32, "{name}");
+        }
+        let folder = first.folder.clone();
+        drop(first);
+        assert!(!folder.exists(), "removed when done");
+        assert!(second.folder.exists());
+    }
+
+    /// A folder or link already there is never used.
+    #[test]
+    fn sh11_an_existing_folder_or_link_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let taken = root.path().join("taken");
+        fs::create_dir(&taken).unwrap();
+        assert!(private_folder(&taken).is_err());
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(root.path().join("elsewhere"), &link).unwrap();
+        assert!(private_folder(&link).is_err());
+        assert!(!root.path().join("elsewhere").exists());
     }
 
     #[test]

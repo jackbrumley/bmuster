@@ -4,7 +4,7 @@
 //!
 //! The bar opens full size ("Kim is connected (BMuster) · Disconnect") when
 //! it first comes up and whenever a new viewer joins, and folds after
-//! [`OPEN_FOR`] to a small pill at the same top-centre edge. The pointer
+//! [`OPEN_FOR`] to a small pill in the same corner. The pointer
 //! over it (or a press on it, for touch screens) opens it again; it folds
 //! [`LINGER`] after the pointer leaves. It never goes away while anyone is
 //! connected: closing it is the board's job, not this one's.

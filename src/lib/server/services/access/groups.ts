@@ -42,23 +42,23 @@ type GroupStore = {
 	};
 	/** What a member is called in a refusal and in an audit detail. */
 	memberNoun: 'person' | 'machine';
-	find(database: Queryable, id: string): GroupRow | undefined;
+	find: (database: Queryable, id: string) => GroupRow | undefined;
 	/** A group with this name, ignoring case. */
-	findByName(database: Queryable, name: string): GroupRow | undefined;
-	insert(
+	findByName: (database: Queryable, name: string) => GroupRow | undefined;
+	insert: (
 		database: Queryable,
 		row: { id: string; name: string; description: string },
 		now: number
-	): void;
-	update(database: Queryable, id: string, details: { name: string; description: string }): void;
+	) => void;
+	update: (database: Queryable, id: string, details: { name: string; description: string }) => void;
 	/** Deletes the group and its memberships. */
-	remove(database: Queryable, id: string): void;
-	memberIds(database: Queryable, groupId: string): string[];
-	groupIdsOf(database: Queryable, memberId: string): string[];
-	addMember(database: Queryable, groupId: string, memberId: string): void;
-	removeMember(database: Queryable, groupId: string, memberId: string): void;
+	remove: (database: Queryable, id: string) => void;
+	memberIds: (database: Queryable, groupId: string) => string[];
+	groupIdsOf: (database: Queryable, memberId: string) => string[];
+	addMember: (database: Queryable, groupId: string, memberId: string) => void;
+	removeMember: (database: Queryable, groupId: string, memberId: string) => void;
 	/** Everyone or everything that can be a member, with the label the audit log uses. */
-	candidates(database: Queryable): Map<string, string>;
+	candidates: (database: Queryable) => Map<string, string>;
 };
 
 const userStore: GroupStore = {

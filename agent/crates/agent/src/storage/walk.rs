@@ -447,6 +447,7 @@ mod tests {
         let walked = walk_with(root, 1, &mut Count(0)).unwrap();
         fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
         // Root reads every folder anyway; as anyone else the locked one is denied.
+        // SAFETY: geteuid has no arguments and cannot fail.
         let as_root = unsafe { libc::geteuid() } == 0;
         assert_eq!(walked.denied, u64::from(!as_root));
         assert_eq!(child(&walked.root, "open").files, 1);

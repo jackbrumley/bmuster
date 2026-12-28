@@ -88,6 +88,14 @@ pub fn install(target: &Layout, port: Option<u16>, no_service: bool) -> Result<(
     }
     let source = layout::own_dir()?;
     check_bundle(&source)?;
+    // Before anything changes, and before the settings' secrets are written.
+    #[cfg(windows)]
+    if !no_service {
+        bmuster_service::windows::create_restricted_dir(
+            &target.data,
+            &crate::service_windows::data_grants(),
+        )?;
+    }
     if !no_service && platform::stop_service()? {
         println!("Stopped the running server for the upgrade.");
     }

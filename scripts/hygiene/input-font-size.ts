@@ -89,7 +89,7 @@ type Variables = ReadonlyMap<string, string>;
 
 function fontSizeInPx(value: string): number | null {
 	const match = /^(\d*\.?\d+)(px|rem)$/.exec(value.trim());
-	if (!match) return null;
+	if (match === null) return null;
 	const amount = Number(match[1]);
 	return match[2] === 'rem' ? amount * ROOT_FONT_SIZE_PX : amount;
 }
@@ -98,7 +98,7 @@ function fontSizeInPx(value: string): number | null {
 function resolveValue(value: string, variables: Variables, depth = 0): string | null {
 	const trimmed = value.trim();
 	const variable = /^var\(\s*(--[\w-]+)\s*(?:,([\s\S]*))?\)$/.exec(trimmed);
-	if (!variable) return trimmed;
+	if (variable === null) return trimmed;
 	if (depth > 5) return null;
 	const known = variables.get(variable[1] ?? '');
 	if (known !== undefined) return resolveValue(known, variables, depth + 1);
@@ -150,8 +150,9 @@ function declaredVariables(file: SourceFile, rootOnly: boolean): Map<string, str
 		if (!declaration.property.startsWith('--')) continue;
 		if (rootOnly && !/^(:root|html)$/.test((declaration.selector ?? '').trim())) continue;
 		if (declaration.atRules.length > 0 && rootOnly) continue;
-		if (!variables.has(declaration.property))
+		if (!variables.has(declaration.property)) {
 			variables.set(declaration.property, declaration.value);
+		}
 	}
 	return variables;
 }
@@ -179,7 +180,7 @@ function selectsField(selector: string, fieldClasses: ReadonlySet<string>): bool
 		if (fieldClasses.has(name) || THIRD_PARTY_FIELD_CLASSES.has(name)) return true;
 	}
 	const element = /^(input|textarea|select)\b/.exec(subject);
-	if (!element) return false;
+	if (element === null) return false;
 	if (element[1] !== 'input') return true;
 	const types = [...subject.matchAll(/\[type=["']?([\w-]+)["']?\]/g)].map((m) => m[1] ?? '');
 	return types.length === 0 || types.some((t) => !NON_TEXT_INPUT_TYPES.has(t));
@@ -195,13 +196,15 @@ function fieldLabel(element: AST.ElementLike): string | null {
 	if (RAW_FIELDS.has(element.name)) {
 		if (element.name === 'input') {
 			const type = findAttribute(element, 'type');
-			const literal = type ? attributeText(type) : null;
+			const literal = type === undefined ? null : attributeText(type);
 			if (literal !== null && NON_TEXT_INPUT_TYPES.has(literal)) return null;
 		}
 		return `<${element.name}>`;
 	}
 	const editable = findAttribute(element, 'contenteditable');
-	if (editable && attributeText(editable) !== 'false') return `contenteditable <${element.name}>`;
+	if (editable !== undefined && attributeText(editable) !== 'false') {
+		return `contenteditable <${element.name}>`;
+	}
 	return null;
 }
 
@@ -213,7 +216,7 @@ function fieldClassNames(fields: readonly AST.ElementLike[]): Set<string> {
 			if (attribute.type === 'ClassDirective') classes.add(attribute.name);
 			if (attribute.type === 'Attribute' && attribute.name === 'class') {
 				for (const name of (attributeText(attribute) ?? '').split(/\s+/)) {
-					if (name) classes.add(name);
+					if (name !== '') classes.add(name);
 				}
 			}
 		}
@@ -260,11 +263,13 @@ function scanFontSizes(file: SourceFile, globals: Variables): string[] {
 			continue;
 		}
 		if (!selectors.some((s) => selectsField(s, fieldClasses))) continue;
-		if (FONT_KEYWORDS.has(size.trim().toLowerCase()) && sizedLater(declaration, declarations))
+		if (FONT_KEYWORDS.has(size.trim().toLowerCase()) && sizedLater(declaration, declarations)) {
 			continue;
+		}
 		const problem = describeProblem(size, variables);
-		if (problem !== null && problem !== '')
+		if (problem !== null && problem !== '') {
 			issues.push(`${where} \`${(declaration.selector ?? '').replace(/\s+/g, ' ')}\` ${problem}.`);
+		}
 	}
 
 	const script = file.scriptText();
@@ -318,13 +323,13 @@ function scanCreatedFields(script: string, variables: Variables): string[] {
 	for (const match of script.matchAll(created)) {
 		const [, variable = '', element = ''] = match;
 		const typeSet = new RegExp(`\\b${variable}\\.type\\s*=\\s*["'](\\w+)["']`).exec(script);
-		if (typeSet && NON_TEXT_INPUT_TYPES.has(typeSet[1] ?? '')) continue;
+		if (typeSet !== null && NON_TEXT_INPUT_TYPES.has(typeSet[1] ?? '')) continue;
 		const assignment = new RegExp(`\\b${variable}\\.style\\.fontSize\\s*=\\s*([^;\\n]+)`, 'g');
 		for (const set of script.matchAll(assignment)) {
 			const line = script.slice(0, set.index).split('\n').length;
 			const raw = (set[1] ?? '').trim();
 			const literal = /^["'`]([^"'`$]*)["'`]$/.exec(raw);
-			const value = literal ? (literal[1] ?? '') : null;
+			const value = literal === null ? null : (literal[1] ?? '');
 			const problem =
 				value !== null
 					? describeProblem(value, variables)
@@ -350,8 +355,9 @@ export function verifyInputFontSize(
 	}
 	const base = globalStylesheets.find((sheet) => sheet.relPath === BASE_STYLESHEET);
 	if (base !== undefined) {
-		for (const issue of scanBaseRule(base, globals))
+		for (const issue of scanBaseRule(base, globals)) {
 			report(INPUT_FONT_SIZE_RULE, base.relPath, issue);
+		}
 	}
 	for (const file of files) {
 		if (isTestFile(file.relPath)) continue;

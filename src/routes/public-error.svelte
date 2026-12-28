@@ -28,10 +28,6 @@
 	const serverError = $derived(isServerError(status));
 </script>
 
-<svelte:head>
-	<title>{copy.title} · BMuster</title>
-</svelte:head>
-
 <PublicPage width="compact">
 	<div class="error">
 		<ErrorArt kind={serverError ? 'fault' : 'empty'} />

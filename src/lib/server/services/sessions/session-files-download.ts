@@ -235,7 +235,7 @@ function zipped(
 			name: 'SKIPPED.txt',
 			size: text.byteLength,
 			modifiedMs: Date.now(),
-			bytes: async function* () {
+			async *bytes() {
 				await Promise.resolve();
 				yield text;
 			}

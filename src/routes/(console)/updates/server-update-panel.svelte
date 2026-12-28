@@ -66,8 +66,9 @@
 				message: `The whole server is replaced (its launcher, Node and the console), so the console restarts and active sessions end; it may be unavailable for a minute or two. The new version must start within two minutes. ${ifItFails(view.release)} Machines receive the signed agent through their configured rollout, pins and update policy.`,
 				confirmLabel: 'Update now'
 			}))
-		)
+		) {
 			return;
+		}
 		busy = 'installing';
 		try {
 			const result = await apiRequest({

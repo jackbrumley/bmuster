@@ -121,8 +121,9 @@ function launcherConfig(): LauncherConfig {
 	const target = optional('BMUSTER_LAUNCHER_TARGET');
 	const nonce = optional('BMUSTER_READINESS_NONCE');
 	if (kind === 'source' || kind === 'docker') {
-		if ([dataDir, target, nonce].some((value) => value !== undefined))
+		if ([dataDir, target, nonce].some((value) => value !== undefined)) {
 			throw new Error('Launcher settings require BMUSTER_DEPLOYMENT=installed');
+		}
 		return { kind };
 	}
 	if (
@@ -134,8 +135,9 @@ function launcherConfig(): LauncherConfig {
 		(target !== 'x86_64-unknown-linux-gnu' &&
 			target !== 'aarch64-unknown-linux-gnu' &&
 			target !== 'x86_64-pc-windows-msvc')
-	)
+	) {
 		throw new Error('Installed server launcher settings are incomplete or invalid');
+	}
 	return { kind, dataDir, target, nonce };
 }
 

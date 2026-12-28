@@ -16,16 +16,25 @@ export const consoleSessions = sqliteTable('console_sessions', {
 	 * The last time the person typed their password again in this session (SPEC-COMMANDS C10).
 	 * Null until they do: the sign-in itself (`createdAt`) is the first check.
 	 */
-	reconfirmedAt: integer({ mode: 'timestamp_ms' })
+	reconfirmedAt: integer({ mode: 'timestamp_ms' }),
+	/** Keep me signed in on this device (SPEC-PHONE-SESSIONS part B): the longer idle and longest limits. */
+	remembered: integer({ mode: 'boolean' }).notNull().default(false)
 });
 
-/** Failed password sign-ins, for the per-email and per-address pauses. Old rows are pruned. */
+/** Wrong passwords and codes, for the per-email and per-address pauses. Old rows are pruned. */
 export const signInFailures = sqliteTable(
 	'sign_in_failures',
 	{
 		id: text().primaryKey(),
 		email: text().notNull(),
 		address: text().notNull(),
+		/**
+		 * Where it was typed (SPEC-SECURITY-HARDENING A3): signing in, or by someone already signed
+		 * in. Each has its own pauses, so a stranger's guesses never pause a signed-in person.
+		 */
+		counter: text({ enum: ['sign-in', 'signed-in'] })
+			.notNull()
+			.default('sign-in'),
 		failedAt: integer({ mode: 'timestamp_ms' }).notNull()
 	},
 	(table) => [

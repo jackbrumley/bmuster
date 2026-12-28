@@ -25,17 +25,17 @@ export type SessionDestination = { kind: 'session'; desktopSessionId: string; ba
 
 export type UploadApi<D> = {
 	/** Starts or resumes: how much the machine holds. Sets `upload.remoteId` when the server names it. */
-	begin(upload: Upload<D>): Promise<ApiResult<{ partSize: number }>>;
-	chunk(
+	begin: (upload: Upload<D>) => Promise<ApiResult<{ partSize: number }>>;
+	chunk: (
 		upload: Upload<D>,
 		offset: number,
 		body: Blob,
 		onProgress: (sentBytes: number) => void,
 		signal: AbortSignal
-	): Promise<ApiResult<{ partSize: number }>>;
+	) => Promise<ApiResult<{ partSize: number }>>;
 	/** The machine checked the hash: what the file was saved as. */
-	end(upload: Upload<D>, sha256: string): Promise<ApiResult<{ savedAs: string }>>;
-	cancel(upload: Upload<D>): Promise<unknown>;
+	end: (upload: Upload<D>, sha256: string) => Promise<ApiResult<{ savedAs: string }>>;
+	cancel: (upload: Upload<D>) => Promise<unknown>;
 };
 
 export type UploadState =

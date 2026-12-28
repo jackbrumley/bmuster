@@ -17,11 +17,13 @@ async function setUp() {
 		role: 'admin',
 		password: null
 	});
-	const it = done(createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW));
+	const itGroup = done(
+		createGroup(database, 'user', admin.id, { name: 'IT', description: '' }, NOW)
+	);
 	const office = done(
 		createGroup(database, 'machine', admin.id, { name: 'Office', description: '' }, NOW)
 	);
-	return { database, admin, it, office };
+	return { database, admin, itGroup, office };
 }
 
 function request(permissions: Permission[]) {
@@ -35,13 +37,13 @@ function request(permissions: Permission[]) {
 
 describe('access rules (A4)', () => {
 	it('A4: an admin creates, edits and deletes a rule', async () => {
-		const { database, admin, it, office } = await setUp();
+		const { database, admin, itGroup, office } = await setUp();
 		const id = done(
 			createRule(
 				database,
 				admin.id,
 				{
-					userGroupId: it,
+					userGroupId: itGroup,
 					machineGroupId: office,
 					permissions: ['view', 'terminal'],
 					consent: 'unattended'
@@ -52,7 +54,7 @@ describe('access rules (A4)', () => {
 		expect(listAccessRules(database)).toEqual([
 			{
 				id,
-				userGroupId: it,
+				userGroupId: itGroup,
 				machineGroupId: office,
 				permissions: ['view', 'terminal'],
 				consent: 'unattended',
@@ -65,7 +67,7 @@ describe('access rules (A4)', () => {
 				admin.id,
 				id,
 				{
-					userGroupId: it,
+					userGroupId: itGroup,
 					machineGroupId: office,
 					permissions: ['view', 'desktop-view', 'desktop-control'],
 					consent: 'ask'
@@ -111,9 +113,9 @@ describe('access rules (A4)', () => {
 	});
 
 	it('A4: one rule per pair of groups, and both groups must exist', async () => {
-		const { database, admin, it, office } = await setUp();
+		const { database, admin, itGroup, office } = await setUp();
 		const input = {
-			userGroupId: it,
+			userGroupId: itGroup,
 			machineGroupId: office,
 			permissions: ['view'] satisfies Permission[],
 			consent: 'ask' as const
@@ -138,14 +140,14 @@ describe('AI can view in access rules (SPEC-MCP M36)', () => {
 	});
 
 	it('M36: a rule saved before 0.4.33 lists AI can view with AI commands', async () => {
-		const { database, admin, it, office } = await setUp();
+		const { database, admin, itGroup, office } = await setUp();
 		// 0.4.32 stored the complete set of its day, which had no ai-view.
 		const id = done(
 			createRule(
 				database,
 				admin.id,
 				{
-					userGroupId: it,
+					userGroupId: itGroup,
 					machineGroupId: office,
 					permissions: ['view', 'ai-commands'],
 					consent: 'ask'
@@ -161,7 +163,7 @@ describe('AI can view in access rules (SPEC-MCP M36)', () => {
 
 describe('deleting a group used by rules (A8)', () => {
 	it('A8: deletes the rules that use it too, and never the people or machines', async () => {
-		const { database, admin, it, office } = await setUp();
+		const { database, admin, itGroup, office } = await setUp();
 		const machineId = enrolFakeAgent(database, NOW).machineId;
 		const lab = done(
 			createGroup(database, 'machine', admin.id, { name: 'Lab', description: '' }, NOW)
@@ -170,7 +172,7 @@ describe('deleting a group used by rules (A8)', () => {
 			createRule(
 				database,
 				admin.id,
-				{ userGroupId: it, machineGroupId: lab, permissions: ['view'], consent: 'ask' },
+				{ userGroupId: itGroup, machineGroupId: lab, permissions: ['view'], consent: 'ask' },
 				NOW
 			)
 		);
@@ -178,13 +180,13 @@ describe('deleting a group used by rules (A8)', () => {
 			createRule(
 				database,
 				admin.id,
-				{ userGroupId: it, machineGroupId: office, permissions: ['view'], consent: 'ask' },
+				{ userGroupId: itGroup, machineGroupId: office, permissions: ['view'], consent: 'ask' },
 				NOW
 			)
 		);
 		done(deleteGroup(database, 'machine', admin.id, office, NOW));
 		expect(listAccessRules(database).map((rule) => rule.id)).toEqual([keep]);
-		done(deleteGroup(database, 'user', admin.id, it, NOW));
+		done(deleteGroup(database, 'user', admin.id, itGroup, NOW));
 		expect(listAccessRules(database)).toEqual([]);
 		expect(listUserGroups(database)).toEqual([]);
 		expect(listMachineGroups(database).map((group) => group.name)).toEqual([

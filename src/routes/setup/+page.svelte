@@ -19,10 +19,6 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Set up · BMuster</title>
-</svelte:head>
-
 <PublicPage width="compact">
 	<h1>Set up BMuster</h1>
 	<p class="intro">

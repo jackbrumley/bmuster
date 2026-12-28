@@ -13,6 +13,7 @@ import {
 	rulesWithMissingSections
 } from '../../../scripts/hygiene/rule-index.ts';
 import type { RuleFixture } from './fixtures/harness.ts';
+import { boundaryFixtures } from './fixtures/boundaries.ts';
 import { codeStandardsFixtures } from './fixtures/code-standards.ts';
 import { componentFixtures } from './fixtures/components.ts';
 import { fileLayoutFixtures } from './fixtures/file-layout.ts';
@@ -22,6 +23,7 @@ import { routeGuardFixtures } from './fixtures/route-guards.ts';
 import { stylingFixtures } from './fixtures/styling.ts';
 
 const FIXTURES: Readonly<Record<string, readonly RuleFixture[]>> = {
+	boundaries: boundaryFixtures,
 	'file-layout': fileLayoutFixtures,
 	'code-standards': codeStandardsFixtures,
 	styling: stylingFixtures,

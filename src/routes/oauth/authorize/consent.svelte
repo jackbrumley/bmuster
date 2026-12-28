@@ -8,11 +8,15 @@
 	} from '#lib/domain/mcp/mcp.ts';
 	import Button from '#lib/ui/button.svelte';
 	import Notice from '#lib/ui/notice.svelte';
+	import TextField from '#lib/ui/text-field.svelte';
+	import type { ChangeProof } from '#lib/domain/auth/sign-in-check.ts';
 
 	/**
 	 * What a person sees before an AI assistant may act as them (SPEC-MCP M7, 8.3): which assistant,
 	 * whether BMuster can vouch for its name, where the browser goes back to, and what it may do.
-	 * Allow and Cancel post the request back; the server checks it all again.
+	 * Allow and Cancel post to an address that carries the request, so a refused attempt keeps it;
+	 * the server checks it all again. Allow takes the person's password or authenticator code in
+	 * the same form (SPEC-RECHECK A3), so it works without JavaScript. Cancel never asks.
 	 */
 	type View =
 		| { kind: 'invalid'; message: string }
@@ -21,27 +25,28 @@
 
 	let {
 		view,
-		fields,
+		request,
 		userName,
+		proof,
 		outcome
 	}: {
 		view: View;
-		fields: { name: string; value: string }[];
+		/** The assistant's request, as a query string. */
+		request: string;
 		userName: string;
+		/** What Allow asks for. */
+		proof: ChangeProof;
 		/** What the last Allow or Cancel came back with, when it did not leave the page. */
-		outcome: { kind: 'none' } | { kind: 'refused'; message: string };
+		outcome: { kind: 'none' } | { kind: 'refused' | 'wrong-answer'; message: string };
 	} = $props();
+
+	let answer = $state('');
+	/** Under the box, where the person types it again. */
+	const answerError = $derived(outcome.kind === 'wrong-answer' ? outcome.message : undefined);
 </script>
 
-{#snippet hidden()}
-	{#each fields as field (field.name)}
-		<input type="hidden" name={field.name} value={field.value} />
-	{/each}
-{/snippet}
-
 {#snippet cancelForm()}
-	<form method="POST" action="?/cancel">
-		{@render hidden()}
+	<form method="POST" action="?/cancel&{request}">
 		<Button variant="secondary" size="large" type="submit" onclick={undefined}>Cancel</Button>
 	</form>
 {/snippet}
@@ -105,11 +110,42 @@
 		</p>
 
 		<div class="actions">
+			{#if proof.kind === 'sign-in-again'}
+				<p class="detail">
+					{proof.message} You can do that in another tab, then reload this page.
+				</p>
+			{:else}
+				<form method="POST" action="?/allow&{request}">
+					{#if proof.kind !== 'none'}
+						<p class="detail">{proof.message}</p>
+						{#if proof.kind === 'password'}
+							<TextField
+								label="Your password"
+								name="password"
+								type="password"
+								autocomplete="current-password"
+								autocapitalize="off"
+								required={true}
+								error={answerError}
+								bind:value={answer}
+							/>
+						{:else}
+							<TextField
+								label="Code from your authenticator app"
+								name="code"
+								type="one-time-code"
+								autocomplete="one-time-code"
+								autocapitalize="off"
+								required={true}
+								error={answerError}
+								bind:value={answer}
+							/>
+						{/if}
+					{/if}
+					<Button variant="primary" size="large" type="submit" onclick={undefined}>Allow</Button>
+				</form>
+			{/if}
 			{@render cancelForm()}
-			<form method="POST" action="?/allow">
-				{@render hidden()}
-				<Button variant="primary" size="large" type="submit" onclick={undefined}>Allow</Button>
-			</form>
 		</div>
 	{/if}
 </div>
@@ -175,14 +211,11 @@
 		list-style: disc;
 	}
 
-	.actions {
+	.actions,
+	.actions form {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: var(--space-3);
-	}
-
-	.actions:has(> form:only-child) {
 		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-3);
 	}
 
 	.problem {

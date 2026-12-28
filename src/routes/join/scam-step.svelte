@@ -29,7 +29,7 @@
 		proceed: () => void;
 	} = $props();
 
-	let answers = $state<ScamAnswers>({ contacted: null, money: null, virus: null });
+	const answers = $state<ScamAnswers>({ contacted: null, money: null, virus: null });
 	const check = $derived(scamCheck(answers));
 
 	function answer(id: ScamQuestionId, value: ScamAnswer | null): void {

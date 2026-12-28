@@ -298,6 +298,7 @@ fn non_blocking(fd: OwnedFd) -> Result<AsyncFd<std::fs::File>> {
     // SAFETY: fcntl on a descriptor this function owns.
     let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
     if flags < 0
+        // SAFETY: as above; F_SETFL takes the flags as an integer.
         || unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
     {
         return Err(std::io::Error::last_os_error().into());

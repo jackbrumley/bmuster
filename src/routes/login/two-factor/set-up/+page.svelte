@@ -23,10 +23,6 @@
 	);
 </script>
 
-<svelte:head>
-	<title>Set up two-factor sign-in · BMuster</title>
-</svelte:head>
-
 <PublicPage width="compact">
 	{#if done !== undefined}
 		<h1>Two-factor sign-in is on</h1>

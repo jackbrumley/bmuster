@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { updateEmailSettingsRequestSchema } from '#lib/schemas/email/email.ts';
+import { PASSWORD_NEEDED_AGAIN } from '#lib/domain/settings/email-settings-definitions.ts';
+import {
+	updateEmailSettingsRequestSchema,
+	type UpdateEmailSettingsRequest
+} from '#lib/schemas/email/email.ts';
 import { settings } from '../../database/schema.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { emailSettingsFor, SECRETS_KEY, setUpEmail } from '#tests/helpers/email.ts';
@@ -55,7 +59,7 @@ describe('email settings (E1)', () => {
 
 	it('saves every field and audits each change, never the password itself', async () => {
 		const { database, admin } = await setUp();
-		const view = updateEmailSettings(
+		const change = updateEmailSettings(
 			database,
 			admin.id,
 			{
@@ -67,12 +71,15 @@ describe('email settings (E1)', () => {
 			SECRETS_KEY,
 			NOW
 		);
-		expect(view).toMatchObject({
-			enabled: true,
-			smtpHost: '127.0.0.1',
-			smtpPort: 2525,
-			smtpSecurity: 'tls',
-			password: { kind: 'set' }
+		expect(change).toMatchObject({
+			kind: 'changed',
+			settings: {
+				enabled: true,
+				smtpHost: '127.0.0.1',
+				smtpPort: 2525,
+				smtpSecurity: 'tls',
+				password: { kind: 'set' }
+			}
 		});
 		expect(emailReadiness(database)).toEqual({ kind: 'ready' });
 		const entries = listAudit(database, 50).filter((entry) => entry.kind === 'setting-changed');
@@ -112,8 +119,8 @@ describe('email settings (E1)', () => {
 			SECRETS_KEY,
 			NOW
 		);
-		expect(updateEmailSettings(database, admin.id, base, SECRETS_KEY, NOW).password).toEqual({
-			kind: 'set'
+		expect(updateEmailSettings(database, admin.id, base, SECRETS_KEY, NOW)).toMatchObject({
+			settings: { password: { kind: 'set' } }
 		});
 		expect(
 			updateEmailSettings(
@@ -122,8 +129,49 @@ describe('email settings (E1)', () => {
 				{ ...base, smtpPassword: { kind: 'clear' } },
 				SECRETS_KEY,
 				NOW
-			).password
-		).toEqual({ kind: 'not-set' });
+			)
+		).toMatchObject({ settings: { password: { kind: 'not-set' } } });
+	});
+
+	it.each([
+		['server', { smtpHost: 'mail.attacker.example' }],
+		['port', { smtpPort: 2626 }],
+		['security', { smtpSecurity: 'starttls' as const }],
+		['user name', { smtpUsername: 'someone-else' }]
+	])('SH1: a changed %s needs the password typed again or cleared', async (_what, change) => {
+		const { database, admin } = await setUp();
+		const base = { ...emailSettingsFor(2525), smtpUsername: 'mailer' };
+		const save = (input: UpdateEmailSettingsRequest) =>
+			updateEmailSettings(database, admin.id, input, SECRETS_KEY, NOW);
+		save({ ...base, smtpPassword: { kind: 'replace', value: 'first-secret' } });
+		const before = emailSetup(database, SECRETS_KEY, 'test');
+		expect(save({ ...base, ...change })).toEqual({
+			kind: 'refused',
+			message: PASSWORD_NEEDED_AGAIN
+		});
+		// Nothing was saved, so a test email still goes to the old server.
+		expect(emailSetup(database, SECRETS_KEY, 'test')).toEqual(before);
+		expect(
+			save({ ...base, ...change, smtpPassword: { kind: 'replace', value: 'second-secret' } }).kind
+		).toBe('changed');
+		expect(emailSetup(database, SECRETS_KEY, 'test')).toMatchObject({
+			smtp: { auth: { password: 'second-secret' } }
+		});
+	});
+
+	it('SH1: other settings change with the password kept', async () => {
+		const { database, admin } = await setUp();
+		const base = { ...emailSettingsFor(2525), smtpUsername: 'mailer' };
+		updateEmailSettings(
+			database,
+			admin.id,
+			{ ...base, smtpPassword: { kind: 'replace', value: 'first-secret' } },
+			SECRETS_KEY,
+			NOW
+		);
+		expect(
+			updateEmailSettings(database, admin.id, { ...base, fromName: 'New' }, SECRETS_KEY, NOW)
+		).toMatchObject({ kind: 'changed', settings: { password: { kind: 'set' } } });
 	});
 
 	it('refuses to turn email on without a from address, console address and server', () => {

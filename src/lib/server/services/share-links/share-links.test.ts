@@ -7,7 +7,7 @@ import {
 } from '#lib/schemas/share-links/share-links.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { changedBy, addTestUser, NOW, signedIn } from '#tests/helpers/people.ts';
 import { shareLinks } from '../../database/schema.ts';
 import { setGroupMembers } from '../access/groups.ts';
 import { agentConnected, agentDisconnected, type LivePeer } from '../agents/live-agents.ts';
@@ -114,7 +114,13 @@ describe('making a link (SL1–SL4, SL16)', () => {
 	it('SL1: the token is 32 random bytes, only its SHA-256 is stored, and it appears once', async () => {
 		const setup = await setUp();
 		const result = created(
-			createShareLink(setup.database, setup.admin, setup.machineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
 		expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		expect(Buffer.from(result.token, 'base64url')).toHaveLength(32);
@@ -124,44 +130,90 @@ describe('making a link (SL1–SL4, SL16)', () => {
 		expect(JSON.stringify(listAudit(setup.database, 100))).not.toContain(result.token);
 		expect(JSON.stringify(result.link)).not.toContain(result.token);
 		const again = created(
-			createShareLink(setup.database, setup.admin, setup.machineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
 		expect(again.token).not.toBe(result.token);
 	});
 
 	it('SL2: needs share-links on the machine; a hidden machine is 404; nothing is stored', async () => {
 		const setup = await setUp();
-		expect(createShareLink(setup.database, setup.kim, setup.machineId, WATCH, NOW)).toMatchObject({
+		expect(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.kim),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		).toMatchObject({
 			kind: 'refused',
 			status: 403
 		});
 		expect(
-			createShareLink(setup.database, setup.pat, setup.otherMachineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.otherMachineId,
+				WATCH,
+				NOW
+			)
 		).toMatchObject({ kind: 'refused', status: 404 });
 		expect(
-			createShareLink(setup.database, setup.pat, crypto.randomUUID(), WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				crypto.randomUUID(),
+				WATCH,
+				NOW
+			)
 		).toMatchObject({ kind: 'refused', status: 404 });
 		expect(setup.database.select().from(shareLinks).all()).toEqual([]);
 		expect(
-			created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)).link
+			created(
+				createShareLink(
+					setup.database,
+					signedIn(setup.database, setup.pat),
+					setup.machineId,
+					WATCH,
+					NOW
+				)
+			).link
 		).toMatchObject({ recipient: 'Dave, Acme Printers', permissions: ['desktop-view'] });
 	});
 
 	it('SL3: a link carries only what its creator holds; watching is always on; never a terminal', async () => {
 		const setup = await setUp();
-		expect(createShareLink(setup.database, setup.pat, setup.machineId, CONTROL, NOW)).toMatchObject(
-			{
-				kind: 'refused',
-				status: 403
-			}
-		);
 		expect(
-			createShareLink(setup.database, setup.pat, setup.machineId, { ...WATCH, files: true }, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				CONTROL,
+				NOW
+			)
+		).toMatchObject({
+			kind: 'refused',
+			status: 403
+		});
+		expect(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				{ ...WATCH, files: true },
+				NOW
+			)
 		).toMatchObject({ kind: 'refused', status: 403 });
 		const admin = created(
 			createShareLink(
 				setup.database,
-				setup.admin,
+				signedIn(setup.database, setup.admin),
 				setup.machineId,
 				{ ...CONTROL, files: true },
 				NOW
@@ -183,7 +235,13 @@ describe('making a link (SL1–SL4, SL16)', () => {
 		const lasting = (duration: '24h' | '48h' | '7d') =>
 			Date.parse(
 				created(
-					createShareLink(setup.database, setup.admin, setup.machineId, { ...WATCH, duration }, NOW)
+					createShareLink(
+						setup.database,
+						signedIn(setup.database, setup.admin),
+						setup.machineId,
+						{ ...WATCH, duration },
+						NOW
+					)
 				).link.expiresIso
 			) - NOW;
 		expect(lasting('24h')).toBe(24 * HOUR);
@@ -217,23 +275,43 @@ describe('making a link (SL1–SL4, SL16)', () => {
 	it('SL16: at most 20 active links per machine', async () => {
 		const setup = await setUp();
 		for (let index = 0; index < 20; index += 1) {
-			created(createShareLink(setup.database, setup.admin, setup.machineId, WATCH, NOW));
+			created(
+				createShareLink(
+					setup.database,
+					signedIn(setup.database, setup.admin),
+					setup.machineId,
+					WATCH,
+					NOW
+				)
+			);
 		}
-		expect(createShareLink(setup.database, setup.admin, setup.machineId, WATCH, NOW)).toMatchObject(
-			{
-				kind: 'refused',
-				status: 409
-			}
-		);
+		expect(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		).toMatchObject({
+			kind: 'refused',
+			status: 409
+		});
 		// An ended one makes room.
 		const first = listMachineShareLinks(setup.database, setup.admin, setup.machineId, NOW);
 		const id = first.kind === 'ok' ? (first.links[0]?.id ?? '') : '';
 		expect(endShareLink(setup.database, setup.relay, setup.admin, id, NOW)).toEqual({
 			kind: 'ended'
 		});
-		expect(createShareLink(setup.database, setup.admin, setup.machineId, WATCH, NOW).kind).toBe(
-			'created'
-		);
+		expect(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.machineId,
+				WATCH,
+				NOW
+			).kind
+		).toBe('created');
 	});
 });
 
@@ -241,7 +319,13 @@ describe('using a link (SL5, SL6)', () => {
 	it('SL5: a valid token gives the grant; wrong, malformed, expired or ended tokens all say ended', async () => {
 		const setup = await setUp();
 		const { token, link } = created(
-			createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
 		expect(grantOf(setup, token, NOW + 1000)).toMatchObject({
 			linkId: link.id,
@@ -259,7 +343,15 @@ describe('using a link (SL5, SL6)', () => {
 		expect(resolveShareToken(setup.database, setup.relay, token, NOW + HOUR)).toEqual({
 			kind: 'ended'
 		});
-		const second = created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW));
+		const second = created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		);
 		endShareLink(setup.database, setup.relay, setup.pat, second.link.id, NOW);
 		expect(resolveShareToken(setup.database, setup.relay, second.token, NOW + 1)).toEqual({
 			kind: 'ended'
@@ -269,7 +361,13 @@ describe('using a link (SL5, SL6)', () => {
 	it('SL6: the link ends for good when its creator loses share-links on the machine', async () => {
 		const setup = await setUp();
 		const { token } = created(
-			createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
 		setGroupMembers(setup.database, 'user', setup.admin.id, setup.patAccess.userGroupId, [], NOW);
 		expect(resolveShareToken(setup.database, setup.relay, token, NOW + 1)).toEqual({
@@ -295,11 +393,27 @@ describe('using a link (SL5, SL6)', () => {
 
 	it('SL6: the link ends when its creator is disabled, or the machine is removed', async () => {
 		const setup = await setUp();
-		const byPat = created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW));
-		const byAdmin = created(
-			createShareLink(setup.database, setup.admin, setup.machineId, WATCH, NOW)
+		const byPat = created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
-		expect(disableUser(setup.database, setup.admin.id, setup.pat.id, NOW).kind).toBe('done');
+		const byAdmin = created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		);
+		expect(disableUser(setup.database, changedBy(setup.admin.id), setup.pat.id, NOW).kind).toBe(
+			'done'
+		);
 		expect(resolveShareToken(setup.database, setup.relay, byPat.token, NOW + 1)).toEqual({
 			kind: 'ended'
 		});
@@ -324,7 +438,13 @@ describe('using a link (SL5, SL6)', () => {
 			consent: 'unattended'
 		});
 		const { token } = created(
-			createShareLink(setup.database, controller, setup.machineId, CONTROL, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, controller),
+				setup.machineId,
+				CONTROL,
+				NOW
+			)
 		);
 		expect(grantOf(setup, token, NOW).permissions).toEqual(['desktop-view', 'desktop-control']);
 		setGroupMembers(setup.database, 'user', setup.admin.id, access.userGroupId, [], NOW);
@@ -346,7 +466,13 @@ describe('ending a link (SL7, SL8)', () => {
 	it('SL7: End now records who and when, and is audited; others are refused', async () => {
 		const setup = await setUp();
 		const { link } = created(
-			createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
 		expect(endShareLink(setup.database, setup.relay, setup.kim, link.id, NOW)).toMatchObject({
 			kind: 'refused',
@@ -373,7 +499,13 @@ describe('ending a link (SL7, SL8)', () => {
 	it('SL7: a link on a machine the person cannot see is 404, as if it did not exist', async () => {
 		const setup = await setUp();
 		const { link } = created(
-			createShareLink(setup.database, setup.admin, setup.otherMachineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.otherMachineId,
+				WATCH,
+				NOW
+			)
 		);
 		expect(endShareLink(setup.database, setup.relay, setup.pat, link.id, NOW)).toMatchObject({
 			kind: 'refused',
@@ -387,13 +519,21 @@ describe('ending a link (SL7, SL8)', () => {
 		const short = created(
 			createShareLink(
 				setup.database,
-				setup.pat,
+				signedIn(setup.database, setup.pat),
 				setup.machineId,
 				{ ...WATCH, duration: '15m' },
 				NOW
 			)
 		);
-		const long = created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW));
+		const long = created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		);
 		sweepShareLinks(setup.database, setup.relay, NOW + 16 * 60_000);
 		sweepShareLinks(setup.database, setup.relay, NOW + 17 * 60_000);
 		expect(auditKinds(setup).filter((kind) => kind === 'share-link-expired')).toHaveLength(1);
@@ -406,8 +546,16 @@ describe('ending a link (SL7, SL8)', () => {
 
 	it('SL8: the sweep ends links whose creator was disabled', async () => {
 		const setup = await setUp();
-		created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW));
-		disableUser(setup.database, setup.admin.id, setup.pat.id, NOW);
+		created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		);
+		disableUser(setup.database, changedBy(setup.admin.id), setup.pat.id, NOW);
 		sweepShareLinks(setup.database, setup.relay, NOW + 1);
 		expect(setup.database.select().from(shareLinks).get()?.endedAt).not.toBeNull();
 		expect(auditKinds(setup)).toContain('share-link-ended');
@@ -419,7 +567,15 @@ describe('the guest on the desktop (SL11, SL12)', () => {
 		const setup = await setUp();
 		const watchOnly = grantOf(
 			setup,
-			created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)).token,
+			created(
+				createShareLink(
+					setup.database,
+					signedIn(setup.database, setup.pat),
+					setup.machineId,
+					WATCH,
+					NOW
+				)
+			).token,
 			NOW
 		);
 		expect(guestDesktopTerms(watchOnly, 'control')).toEqual({
@@ -428,7 +584,15 @@ describe('the guest on the desktop (SL11, SL12)', () => {
 		});
 		const control = grantOf(
 			setup,
-			created(createShareLink(setup.database, setup.admin, setup.machineId, CONTROL, NOW)).token,
+			created(
+				createShareLink(
+					setup.database,
+					signedIn(setup.database, setup.admin),
+					setup.machineId,
+					CONTROL,
+					NOW
+				)
+			).token,
 			NOW
 		);
 		expect(guestDesktopTerms(control, 'control')).toEqual({
@@ -444,7 +608,15 @@ describe('the guest on the desktop (SL11, SL12)', () => {
 		const sent = connect(setup.machineId);
 		const grant = grantOf(
 			setup,
-			created(createShareLink(setup.database, setup.admin, setup.machineId, CONTROL, NOW)).token,
+			created(
+				createShareLink(
+					setup.database,
+					signedIn(setup.database, setup.admin),
+					setup.machineId,
+					CONTROL,
+					NOW
+				)
+			).token,
 			NOW
 		);
 		const result = openGuestDesktop(
@@ -470,7 +642,15 @@ describe('the guest on the desktop (SL11, SL12)', () => {
 		const setup = await setUp();
 		const grant = grantOf(
 			setup,
-			created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)).token,
+			created(
+				createShareLink(
+					setup.database,
+					signedIn(setup.database, setup.pat),
+					setup.machineId,
+					WATCH,
+					NOW
+				)
+			).token,
 			NOW
 		);
 		expect(
@@ -491,7 +671,13 @@ describe('audit and lists (SL14, SL15)', () => {
 	it('SL14: created and opened are audited with who, what, address and browser', async () => {
 		const setup = await setUp();
 		const { token, link } = created(
-			createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW)
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
 		);
 		auditGuestOpened(
 			setup.database,
@@ -523,8 +709,24 @@ describe('audit and lists (SL14, SL15)', () => {
 
 	it('SL15: a machine lists its active links to people who may share it; admins see every one', async () => {
 		const setup = await setUp();
-		created(createShareLink(setup.database, setup.pat, setup.machineId, WATCH, NOW));
-		created(createShareLink(setup.database, setup.admin, setup.otherMachineId, CONTROL, NOW));
+		created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.pat),
+				setup.machineId,
+				WATCH,
+				NOW
+			)
+		);
+		created(
+			createShareLink(
+				setup.database,
+				signedIn(setup.database, setup.admin),
+				setup.otherMachineId,
+				CONTROL,
+				NOW
+			)
+		);
 		const forPat = listMachineShareLinks(setup.database, setup.pat, setup.machineId, NOW);
 		expect(forPat).toMatchObject({
 			kind: 'ok',

@@ -74,13 +74,12 @@
 	{/if}
 {/snippet}
 
-{@render choices('People in', userGroups, userGroupId, (id) => (userGroupId = id))}
-{@render choices(
-	'May use machines in',
-	machineGroups,
-	machineGroupId,
-	(id) => (machineGroupId = id)
-)}
+{@render choices('People in', userGroups, userGroupId, (id) => {
+	userGroupId = id;
+})}
+{@render choices('May use machines in', machineGroups, machineGroupId, (id) => {
+	machineGroupId = id;
+})}
 
 <fieldset class="field">
 	<legend class="label">Permissions</legend>
@@ -109,7 +108,7 @@
 <p class="hint">
 	{consent === 'unattended'
 		? 'Connects at once, for unattended access.'
-		: 'The person at the screen is asked to allow it; with nobody signed in it connects at once.'}
+		: 'BMuster cannot ask the person at the screen yet, so for now desktops, terminals, files and commands are held back under this rule. Seeing the machine still works.'}
 </p>
 
 {#if error !== undefined}<p class="problem" role="alert">{error}</p>{/if}

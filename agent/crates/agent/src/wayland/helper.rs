@@ -72,6 +72,9 @@ fn capture(fd: std::os::fd::OwnedFd, node: u32, output: Output) -> Result<Captur
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     let raw = fd.as_raw_fd();
+    // SAFETY: between fork and exec the closure calls only dup2 and fcntl, which
+    // are async-signal-safe, and allocates nothing; `fd` stays open until after
+    // the spawn below.
     unsafe {
         command.pre_exec(move || {
             if libc::dup2(raw, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
@@ -255,6 +258,7 @@ async fn control_loop(
 /// `bmuster-agent wayland-helper <socket>`: connects back to the agent
 /// (SPEC-SESSION-UNITS, Version 2) and owns the portal session for it.
 pub fn run(socket: &Path) -> Result<()> {
+    // SAFETY: geteuid has no arguments and cannot fail.
     if unsafe { libc::geteuid() } == 0 {
         bail!("The Wayland helper must run as the signed-in user");
     }

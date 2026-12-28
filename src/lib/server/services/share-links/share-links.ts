@@ -24,6 +24,7 @@ import { machines, shareLinks, users } from '../../database/schema.ts';
 import { permissionsFor } from '../access/access.ts';
 import { recordAudit } from '../audit/audit.ts';
 import type { SignInClient } from '../auth/client.ts';
+import { openingRefusal, type ConsoleCaller, type RecheckRefused } from '../auth/recheck.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
 import type { Relay } from '../sessions/relay.ts';
 import { findUserById, toConsoleUser } from '../users/users.ts';
@@ -119,11 +120,12 @@ export type CreatedShareLink = { kind: 'created'; link: ShareLinkView; token: st
 /** SL1–SL4, SL16: a new link, its token shown this once. */
 export function createShareLink(
 	database: AppDatabase,
-	user: ConsoleUser,
+	caller: ConsoleCaller,
 	machineId: string,
 	request: CreateShareLinkRequest,
 	now: number
-): CreatedShareLink | ShareRefusal {
+): CreatedShareLink | ShareRefusal | RecheckRefused {
+	const { user } = caller;
 	const access = sharerAccess(database, user, machineId);
 	if (access.kind === 'refused') {
 		return access;
@@ -144,6 +146,10 @@ export function createShareLink(
 			status: 409,
 			message: `This machine already has ${MAX_ACTIVE_LINKS_PER_MACHINE} active share links. End one first.`
 		};
+	}
+	const stale = openingRefusal(database, caller, now);
+	if (stale !== undefined) {
+		return stale;
 	}
 	const token = randomBytes(32).toString('base64url');
 	const row: ShareLinkRow = {
@@ -261,16 +267,11 @@ export function listAllActiveShareLinks(database: Queryable, now: number): Share
 type EndCause =
 	| { kind: 'ended-by'; user: ConsoleUser }
 	| { kind: 'expired' }
-	| { kind: 'creator-lost-access'; reason: string };
+	/** The creator lost access, or their password changed. */
+	| { kind: 'creator'; reason: string };
 
-/** Marks the link ended (once), audits why, and ends its running session at once. */
-function endLink(
-	database: AppDatabase,
-	relay: Relay,
-	row: ShareLinkRow,
-	cause: EndCause,
-	now: number
-): void {
+/** Marks the link ended (once) and audits why. */
+function markEnded(database: Queryable, row: ShareLinkRow, cause: EndCause, now: number): void {
 	const endedAt = cause.kind === 'expired' ? row.expiresAt : new Date(now);
 	const changed = database
 		.update(shareLinks)
@@ -295,14 +296,55 @@ function endLink(
 				detail: {
 					for: row.recipient,
 					'share link': row.id,
-					...(cause.kind === 'creator-lost-access' ? { why: cause.reason } : {})
+					...(cause.kind === 'creator' ? { why: cause.reason } : {})
 				}
 			},
 			now
 		);
 	}
-	for (const sessionId of relay.sessionsOf(row.id)) {
+}
+
+function endGuestSessions(relay: Relay, linkId: string): void {
+	for (const sessionId of relay.sessionsOf(linkId)) {
 		relay.end(sessionId, 'share-link-ended', 'The share link ended.');
+	}
+}
+
+/** Ends the link and, at once, its running session. */
+function endLink(
+	database: AppDatabase,
+	relay: Relay,
+	row: ShareLinkRow,
+	cause: EndCause,
+	now: number
+): void {
+	markEnded(database, row, cause, now);
+	endGuestSessions(relay, row.id);
+}
+
+/**
+ * Ends every link this person made: their password was reset or changed. Also from the command
+ * line, which has no relay: `sweepShareLinks` ends the guests' sessions.
+ */
+export function endShareLinksOf(database: Queryable, userId: string, now: number): void {
+	const made = database
+		.select()
+		.from(shareLinks)
+		.where(
+			and(
+				eq(shareLinks.createdBy, userId),
+				isNull(shareLinks.endedAt),
+				gt(shareLinks.expiresAt, new Date(now))
+			)
+		)
+		.all();
+	for (const row of made) {
+		markEnded(
+			database,
+			row,
+			{ kind: 'creator', reason: 'The person who shared it has a new password.' },
+			now
+		);
 	}
 }
 
@@ -430,7 +472,7 @@ export function resolveShareToken(
 	}
 	const check = creatorStillAllows(database, row);
 	if (check.kind === 'lost') {
-		endLink(database, relay, row, { kind: 'creator-lost-access', reason: check.reason }, now);
+		endLink(database, relay, row, { kind: 'creator', reason: check.reason }, now);
 		return { kind: 'ended' };
 	}
 	return {
@@ -476,7 +518,8 @@ export function auditGuestOpened(
 
 /**
  * SL8, D7: links that ran out are marked ended (audited once) and their sessions end; links
- * whose creator lost access end too. Runs every few seconds, and at a session's exact end.
+ * whose creator lost access end too, and so does a session whose link ended some other way (a
+ * password reset). Runs every few seconds, after a reset, and at a session's exact end.
  */
 export function sweepShareLinks(database: AppDatabase, relay: Relay, now: number): void {
 	const active = database.select().from(shareLinks).where(isNull(shareLinks.endedAt)).all();
@@ -487,7 +530,23 @@ export function sweepShareLinks(database: AppDatabase, relay: Relay, now: number
 		}
 		const check = creatorStillAllows(database, row);
 		if (check.kind === 'lost') {
-			endLink(database, relay, row, { kind: 'creator-lost-access', reason: check.reason }, now);
+			endLink(database, relay, row, { kind: 'creator', reason: check.reason }, now);
+		}
+	}
+	const running = new Set(
+		relay
+			.runningRecords()
+			.filter((record) => record.viewer.kind === 'guest')
+			.map((record) => record.userId)
+	);
+	for (const linkId of running) {
+		const row = database
+			.select({ endedAt: shareLinks.endedAt })
+			.from(shareLinks)
+			.where(eq(shareLinks.id, linkId))
+			.get();
+		if (row?.endedAt !== null) {
+			endGuestSessions(relay, linkId);
 		}
 	}
 }

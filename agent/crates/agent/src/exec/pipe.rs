@@ -3,7 +3,7 @@
 //! output cap. Everything the command starts ends with it.
 
 use super::placement::Placement;
-use super::spawn::Launch;
+use super::spawn::{Launch, COMMAND_VARIABLE};
 use anyhow::{Context as _, Result};
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -84,6 +84,9 @@ fn in_process(launch: &Launch) -> Command {
         .current_dir(&launch.cwd)
         .env_clear()
         .envs(launch.env.iter().map(|(name, value)| (name, value)));
+    if let Some(text) = &launch.program.command {
+        command.env(COMMAND_VARIABLE, text);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;

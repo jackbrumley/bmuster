@@ -138,6 +138,9 @@ enum Command {
     StdioHost {
         /// The agent's connect-back socket for this unit
         socket: PathBuf,
+        /// The first frame on the socket is the command the shell runs
+        #[arg(long)]
+        command_from_agent: bool,
         /// The program and its arguments
         #[arg(last = true, required = true, value_parser = clap::value_parser!(std::ffi::OsString))]
         command: Vec<std::ffi::OsString>,
@@ -393,8 +396,12 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(target_os = "linux")]
-        Command::StdioHost { socket, command } => {
-            exec::stdio_host::run(&socket, &command)?;
+        Command::StdioHost {
+            socket,
+            command_from_agent,
+            command,
+        } => {
+            exec::stdio_host::run(&socket, command_from_agent, &command)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(target_os = "linux")]

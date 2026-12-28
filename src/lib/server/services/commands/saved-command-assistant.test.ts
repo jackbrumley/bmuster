@@ -22,11 +22,13 @@ import {
 	runSavedCommandTool
 } from '../mcp/command-tools.ts';
 import { stopAllAiAccess } from '../oauth/grants.ts';
-import { writeUnattendedAllowed } from '../oauth/mcp-settings.ts';
+import { settings } from '../../database/schema.ts';
+import { unattendedAllowed, writeUnattendedAllowed } from '../oauth/mcp-settings.ts';
 import { withActorNames } from '../users/activity-feed.ts';
 import { approveRun } from './assistant-runs.ts';
 import { findRun, insertRun, machinesOf, scriptsOf } from './command-runs.ts';
 import { updateSavedCommand } from './saved-commands.ts';
+import { changedBy } from '#tests/helpers/people.ts';
 
 afterEach(disconnectAgents);
 
@@ -36,6 +38,8 @@ const run = (input: { command: string; machines: string[]; parameters?: Record<s
 /** A server with one saved command, Pat's assistant connected, and mint's agent listening. */
 async function setUp(fields = savedFields()) {
 	const setup = await setUpAssistantRuns();
+	// Off until an admin turns it on (SH8); most of these tests are about what happens then.
+	writeUnattendedAllowed(setup.database, changedBy(setup.people.admin.id), true, Date.now());
 	const savedId = addSaved(setup.database, setup.people.admin.id, fields);
 	const tickets = connect(setup.machine.mint);
 	const pat = await setup.assistantOf('pat');
@@ -316,7 +320,7 @@ describe('unattended only when all hold (SC17, SC18)', () => {
 			{
 				name: 'the server switch is off',
 				prepare: ({ database, people, savedId }) => {
-					writeUnattendedAllowed(database, people.admin.id, false, Date.now());
+					writeUnattendedAllowed(database, changedBy(people.admin.id), false, Date.now());
 					return savedId;
 				},
 				why: 'this server does not let AI run saved commands without approval'
@@ -432,14 +436,14 @@ describe('checked again at each machine’s turn (SC19)', () => {
 		{
 			name: 'server switch off',
 			change: ({ database, people }) => {
-				writeUnattendedAllowed(database, people.admin.id, false, Date.now());
+				writeUnattendedAllowed(database, changedBy(people.admin.id), false, Date.now());
 			},
 			reason: 'This server stopped letting AI run saved commands without approval.'
 		},
 		{
 			name: 'Stop all AI access',
 			change: ({ database, people }) => {
-				stopAllAiAccess(database, people.admin.id, Date.now());
+				stopAllAiAccess(database, changedBy(people.admin.id), Date.now());
 			},
 			reason: 'AI assistants were turned off before its turn.'
 		}
@@ -510,12 +514,39 @@ describe('hourly cap (SC20)', () => {
 });
 
 describe('server switch (SC21)', () => {
-	it('SC21: on by default; off sends every request to Approvals; audited', async () => {
+	it('SC21, SH8: off by default, so a new server asks; a choice an admin saved is kept', async () => {
+		const { database, people, tools, assistantOf } = await setUpAssistantRuns();
+		addSaved(database, people.admin.id, savedFields());
+		const pat = await assistantOf('pat');
+		const runsAtOnce = () => {
+			const listed = listSavedCommandsTool(tools(pat));
+			return listed.kind === 'ok' && listed.output.commands[0]?.runsWithoutApproval;
+		};
+		expect(unattendedAllowed(database)).toBe(false);
+		expect(runsAtOnce()).toBe(false);
+		// Choosing what the default already is counts as a choice, and changes nothing to tell of.
+		writeUnattendedAllowed(database, changedBy(people.admin.id), false, Date.now());
+		const kept = () =>
+			database
+				.select()
+				.from(settings)
+				.all()
+				.map((row) => row.key)
+				.filter((key) => key.toLowerCase().includes('unattended'));
+		expect(kept()).toHaveLength(1);
+		expect(listAudit(database, 50).map((entry) => entry.target)).not.toContain(
+			'Allow AI to run saved commands without approval'
+		);
+		writeUnattendedAllowed(database, changedBy(people.admin.id), true, Date.now());
+		expect(runsAtOnce()).toBe(true);
+	});
+
+	it('SC21: off sends every request to Approvals; audited', async () => {
 		const { database, people, tools, pat } = await setUp();
 		expect(listSavedCommandsTool(tools(pat))).toMatchObject({
 			output: { commands: [{ runsWithoutApproval: true }] }
 		});
-		writeUnattendedAllowed(database, people.admin.id, false, Date.now());
+		writeUnattendedAllowed(database, changedBy(people.admin.id), false, Date.now());
 		const off = listSavedCommandsTool(tools(pat));
 		expect(off).toMatchObject({ output: { commands: [{ runsWithoutApproval: false }] } });
 		expect(

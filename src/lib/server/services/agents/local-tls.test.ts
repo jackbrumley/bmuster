@@ -123,7 +123,9 @@ describe('local network certificate (L4, L5)', () => {
 		});
 
 		const server = createServer({ cert: served.certificatePem, key: served.privateKeyPem });
-		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		await new Promise<void>((resolve) => {
+			server.listen(0, '127.0.0.1', resolve);
+		});
 		try {
 			expect(await presentedPin(server)).toBe(pin);
 		} finally {
