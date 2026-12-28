@@ -466,8 +466,10 @@ describe('every desktop view offers the same features', WHOLE_VIEW, () => {
 			'full screen',
 			async () => {
 				const socket = await openTab();
+				// Full screen may be the size the window already was, and the same size greets nobody:
+				// a sharper screen makes it a new one. The session greets again, and the agent answers.
+				vi.stubGlobal('devicePixelRatio', window.devicePixelRatio + 1);
 				await goFullScreen();
-				// The stage has a new size: the session greets again, and the agent answers.
 				const greetings = () => sentTypes(socket).filter((type) => type === 'hello').length;
 				await expect.poll(greetings).toBe(2);
 				socket.receive(JSON.stringify(TWO_DISPLAYS));
@@ -629,6 +631,7 @@ describe('every desktop view offers the same features', WHOLE_VIEW, () => {
 			[...page.getByRole('group', { name }).element().querySelectorAll('button')].map(
 				(element) => element.getAttribute('aria-label') ?? element.textContent.trim()
 			);
+		await expect.element(page.getByRole('group', { name: 'Full screen controls' })).toBeVisible();
 		const fullScreen = order('Full screen controls');
 		expect(fullScreen[0]).toBe('Collapse the controls');
 		expect(fullScreen.slice(-2)).toEqual(['Disconnect', 'Leave full screen']);

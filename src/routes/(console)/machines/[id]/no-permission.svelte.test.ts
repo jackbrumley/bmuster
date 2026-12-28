@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Grant } from '#lib/domain/access/access.ts';
 import type { Machine } from '#lib/domain/machines/machine.ts';
@@ -58,6 +58,11 @@ const VIEW_ONLY: Grant[] = [{ permission: 'view', consent: 'ask' }];
 const NO_PERMISSION = "You don't have permission for this.";
 
 describe('machine tabs without the permission (SPEC-ACCESS A6)', () => {
+	// A session another file's test left saved would be resumed as its tab opens.
+	beforeEach(() => {
+		sessionStorage.clear();
+	});
+
 	it('Terminal, Desktop and Files say so when the rules do not allow them', async () => {
 		for (const Tab of [TerminalTab, DesktopTab, FilesTab]) {
 			const screen = await render(Tab, props(VIEW_ONLY), layout());
