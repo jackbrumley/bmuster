@@ -9,7 +9,7 @@ import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import '#lib/ui/design-tokens.css';
 import GuestPage from '../../../../s/[token]/guest-page.svelte';
-import { batch, CONTROL, renderTab } from './desktop-test-harness.ts';
+import { batch, detailPart, CONTROL, renderTab, sentTypes } from './desktop-test-harness.ts';
 import { PHONE_QUERY } from './pop-out.ts';
 import { CHROME_ACTIONS, FILE_ACTIONS, type ChromeAction } from './session-actions.ts';
 import DesktopWindow from './window/+page@.svelte';
@@ -427,83 +427,101 @@ describe('every desktop view offers the same features', WHOLE_VIEW, () => {
 		expect(canvas?.style.transform).toBe(stopped);
 	});
 
-	it('V5 crop transitions recover an incomplete quality refresh and reset with the display', async () => {
-		const socket = await openTab();
+	/** The sharp tiles' canvas on the stage, and the colour drawn `left`, `top` CSS pixels from its middle. */
+	function detailCanvas() {
+		const canvas = stage().element().querySelector<HTMLCanvasElement>('canvas.detail');
+		if (canvas === null) throw new Error('no detail canvas');
+		return {
+			colour: (left: number, top: number) => {
+				const density = canvas.width / canvas.clientWidth;
+				const x = Math.round(canvas.width / 2 + left * density);
+				const y = Math.round(canvas.height / 2 + top * density);
+				return [...(canvas.getContext('2d')?.getImageData(x, y, 1, 1).data ?? [])];
+			}
+		};
+	}
+
+	/** Zoomed in at the middle of a 256×128 picture, with a 512×256 grid begun. */
+	async function zoomedIn(socket: FakeSocket): Promise<void> {
 		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
 		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, viewportGeneration: 8 }));
 		await button('Zoom').click();
 		await button('Zoom in').click();
 		await expect
-			.poll(() =>
-				socket
-					.messages()
-					.some(
-						(message) =>
-							typeof message === 'object' &&
-							message !== null &&
-							'type' in message &&
-							message.type === 'viewport-crop' &&
-							'generation' in message &&
-							message.generation === 8 &&
-							'region' in message &&
-							typeof message.region === 'object' &&
-							message.region !== null &&
-							'width' in message.region &&
-							typeof message.region.width === 'number'
-					)
-			)
-			.toBe(true);
-		await button('Picture settings').click();
-		await button('Medium').click();
-		const surface = stage().element();
-		const detail = surface.querySelector<HTMLCanvasElement>('canvas.detail');
-		const region = { x: 30, y: 15, width: 100, height: 50 };
-		const announce = (crop: typeof region) => {
-			socket.receive(
-				JSON.stringify({
-					type: 'stream',
-					display: 'A',
-					codec: 'jpeg',
-					width: 128,
-					height: 64,
-					scale: 1,
-					crop
-				})
-			);
-		};
-		const size = { width: 128, height: 64 };
-		const left = { x: 0, y: 0, rgb: [9, 8, 7] as [number, number, number] };
-		const right = { x: 64, y: 0, rgb: [1, 2, 3] as [number, number, number] };
-		const pixel = (x: number) =>
-			detail?.getContext('2d')?.getImageData(x, 0, 1, 1).data.slice(0, 3);
-		announce(region);
-		socket.receive(batch(2, 1, [left], size));
-		expect(detail?.hidden).toBe(true);
-		socket.receive(batch(2, 1 | 4, [right], size));
-		await expect.poll(() => detail?.hidden).toBe(false);
-		expect(pixel(0)).toEqual(new Uint8ClampedArray(left.rgb));
-
-		await button('Extra high').click();
-		const afterChangingQuality = socket.messages().length;
-		expect(socket.messages()).toContainEqual(
-			expect.objectContaining({ type: 'settings', quality: 'extra-high' })
+			.poll(() => socket.messages())
+			.toContainEqual(expect.objectContaining({ type: 'detail-view', generation: 8 }));
+		socket.receive(
+			JSON.stringify({ type: 'detail-grid', generation: 8, grid: 1, width: 512, height: 256 })
 		);
-		const sharpLeft = { ...left, rgb: [80, 81, 82] as [number, number, number] };
-		const sharpRight = { ...right, rgb: [40, 41, 42] as [number, number, number] };
-		// A lost batch must not mix the previous picture with a partial keyframe.
-		socket.receive(batch(3, 1 | 4, [sharpLeft], size));
-		socket.receive(batch(4, 4, [sharpRight], size));
-		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 4 });
-		expect(socket.messages().slice(afterChangingQuality)).toContainEqual({ type: 'keyframe' });
-		expect(pixel(0)).toEqual(new Uint8ClampedArray(left.rgb));
-		expect(pixel(64)).toEqual(new Uint8ClampedArray(right.rgb));
+	}
 
-		socket.receive(batch(5, 1 | 4, [sharpLeft, sharpRight], size));
-		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 5 });
-		expect(pixel(0)).toEqual(new Uint8ClampedArray(sharpLeft.rgb));
-		expect(pixel(64)).toEqual(new Uint8ClampedArray(sharpRight.rgb));
+	const GRID = { width: 512, height: 256 };
+	const RED: [number, number, number] = [200, 10, 10];
+	const BLUE: [number, number, number] = [10, 10, 200];
+	const CLEAR = [0, 0, 0, 0];
+
+	for (const [view, start] of [
+		['the tab', openTab],
+		[
+			'full screen',
+			async () => {
+				const socket = await openTab();
+				await goFullScreen();
+				// The stage has a new size: the session greets again, and the agent answers.
+				const greetings = () => sentTypes(socket).filter((type) => type === 'hello').length;
+				await expect.poll(greetings).toBe(2);
+				socket.receive(JSON.stringify(TWO_DISPLAYS));
+				socket.receive(batch(1, 1 | 4, [{ x: 0, y: 0, rgb: [1, 2, 3] }]));
+				return socket;
+			}
+		],
+		['the pop-out window', openWindow],
+		['a guest', openGuest]
+	] as const) {
+		it(`S6 sharp tiles show as each part arrives, where they belong, at any zoom: ${view}`, async () => {
+			await sharpTilesShow(await start());
+		});
+	}
+
+	async function sharpTilesShow(socket: FakeSocket): Promise<void> {
+		await zoomedIn(socket);
+		const detail = detailCanvas();
+		// The grid's four corners by the middle: x 128 to 384, y 0 to 256.
+		socket.receive(detailPart(2, 1, [{ x: 128, y: 0, rgb: RED }], GRID));
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 2 });
+		await expect.poll(() => detail.colour(-10, -10)).toEqual([...RED, 255]);
+		// The rest is still the whole picture underneath.
+		expect(detail.colour(10, 10)).toEqual(CLEAR);
+		socket.receive(detailPart(3, 1, [{ x: 256, y: 128, rgb: BLUE }], GRID));
+		await expect.poll(() => detail.colour(10, 10)).toEqual([...BLUE, 255]);
+		expect(detail.colour(-10, -10)).toEqual([...RED, 255]);
+		expect(detail.colour(10, -10)).toEqual(CLEAR);
+
+		await button('Zoom in').click();
+		await expect.poll(() => detail.colour(-10, -10)).toEqual([...RED, 255]);
+		expect(detail.colour(10, 10)).toEqual([...BLUE, 255]);
+	}
+
+	it('S9 another display clears the sharp tiles, and late tiles of an old grid are not drawn', async () => {
+		const socket = await openTab();
+		await zoomedIn(socket);
+		const detail = detailCanvas();
+		socket.receive(detailPart(2, 1, [{ x: 128, y: 0, rgb: RED }], GRID));
+		await expect.poll(() => detail.colour(-10, -10)).toEqual([...RED, 255]);
 		socket.receive(JSON.stringify({ ...TWO_DISPLAYS, current: 'B', viewportGeneration: 9 }));
-		await expect.poll(() => detail?.hidden).toBe(true);
+		await expect.poll(() => detail.colour(-10, -10)).toEqual(CLEAR);
+		socket.receive(detailPart(3, 1, [{ x: 128, y: 0, rgb: RED }], GRID));
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 3 });
+		expect(detail.colour(-10, -10)).toEqual(CLEAR);
+	});
+
+	it('S9 a part that does not fit its grid is refused, and the tiles start again', async () => {
+		const socket = await openTab();
+		await zoomedIn(socket);
+		const before = socket.messages().length;
+		socket.receive(detailPart(2, 1, [{ x: 64, y: 0, rgb: RED }], GRID));
+		await expect.poll(() => socket.messages().slice(before)).toContainEqual({ type: 'keyframe' });
+		expect(detailCanvas().colour(-10, -10)).toEqual(CLEAR);
 	});
 
 	it('V8 a reconnect clears the previous picture and waits for a fresh keyframe', async () => {

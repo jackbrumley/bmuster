@@ -14,41 +14,57 @@ pub fn scaled_size(width: u32, height: u32, factor: f64) -> (u32, u32) {
 
 /// Scales `source` down into `target` (whose size is already set).
 pub fn downscale(source: &Frame, target: &mut Frame) {
-    sample_region(source, Rect::new(0, 0, source.width, source.height), target);
+    let whole = Rect::new(0, 0, target.width, target.height);
+    sample_part(source, (target.width, target.height), whole, target);
 }
 
-/// Scales a rectangle inside the captured frame without allocating a full-size copy.
-pub fn sample_region(source: &Frame, region: Rect, target: &mut Frame) {
-    let (sw, sh) = (region.width as usize, region.height as usize);
-    let (left, top) = (region.x as usize, region.y as usize);
-    if region.width == target.width && region.height == target.height {
-        for y in 0..region.height {
-            let row = source.row(region.y as u32 + y);
-            target
-                .row_mut(y)
-                .copy_from_slice(&row[left * 4..(left + sw) * 4]);
+/// The first source pixel an output pixel covers, on an axis `from` long
+/// scaled to `to`.
+fn covered(at: usize, from: usize, to: usize) -> usize {
+    at * from / to
+}
+
+/// The part of the source that `rect` of the picture at size `scaled` covers.
+pub fn source_of(source: &Frame, scaled: (u32, u32), rect: Rect) -> Rect {
+    let axis = |start: i32, length: u32, from: u32, to: u32| {
+        let first = covered(start as usize, from as usize, to as usize);
+        let end = covered(start as usize + length as usize, from as usize, to as usize);
+        (first, end.max(first + 1).min(from as usize) - first)
+    };
+    let (x, width) = axis(rect.x, rect.width, source.width, scaled.0);
+    let (y, height) = axis(rect.y, rect.height, source.height, scaled.1);
+    Rect::new(x as i32, y as i32, width as u32, height as u32)
+}
+
+/// `rect` of `source` scaled to the size `scaled`, into the top-left corner
+/// of `target`. Neighbouring parts meet exactly: each output pixel depends
+/// only on its place in the whole scaled picture.
+pub fn sample_part(source: &Frame, scaled: (u32, u32), rect: Rect, target: &mut Frame) {
+    let (sw, sh) = (source.width as usize, source.height as usize);
+    let (tw, th) = (scaled.0 as usize, scaled.1 as usize);
+    let (left, top) = (rect.x as usize, rect.y as usize);
+    let width = rect.width as usize;
+    for row_at in 0..rect.height as usize {
+        let y0 = covered(top + row_at, sh, th);
+        let row = target.row_mut(row_at as u32);
+        if (sw, sh) == (tw, th) {
+            row[..width * 4].copy_from_slice(&source.row(y0 as u32)[left * 4..(left + width) * 4]);
+            continue;
         }
-        return;
-    }
-    let (tw, th) = (target.width as usize, target.height as usize);
-    for ty in 0..th {
-        let y0 = ty * sh / th;
-        let y1 = ((ty + 1) * sh / th).max(y0 + 1).min(sh);
-        let row = target.row_mut(ty as u32);
-        for tx in 0..tw {
-            let x0 = tx * sw / tw;
-            let x1 = ((tx + 1) * sw / tw).max(x0 + 1).min(sw);
+        let y1 = covered(top + row_at + 1, sh, th).max(y0 + 1).min(sh);
+        for column in 0..width {
+            let x0 = covered(left + column, sw, tw);
+            let x1 = covered(left + column + 1, sw, tw).max(x0 + 1).min(sw);
             let mut sum = [0u32; 3];
             for y in y0..y1 {
-                let source_row = source.row((top + y) as u32);
-                for pixel in source_row[(left + x0) * 4..(left + x1) * 4].chunks_exact(4) {
+                for pixel in source.row(y as u32)[x0 * 4..x1 * 4].chunks_exact(4) {
                     sum[0] += u32::from(pixel[0]);
                     sum[1] += u32::from(pixel[1]);
                     sum[2] += u32::from(pixel[2]);
                 }
             }
             let count = ((y1 - y0) * (x1 - x0)) as u32;
-            row[tx * 4..tx * 4 + 4].copy_from_slice(&[
+            row[column * 4..column * 4 + 4].copy_from_slice(&[
                 (sum[0] / count) as u8,
                 (sum[1] / count) as u8,
                 (sum[2] / count) as u8,

@@ -3,6 +3,7 @@ import {
 	FLAG_LAST_PART,
 	coversFrame,
 	parseFrame,
+	type DetailTile,
 	type FrameHeader,
 	type Tile
 } from '#lib/domain/desktop/frame.ts';
@@ -20,13 +21,14 @@ import { SessionLink, type Connection, type SessionRoute } from '#lib/runes/sess
 import { agentDesktopMessageSchema, type DesktopDisplay } from '#lib/schemas/desktop/desktop.ts';
 import { readAutoStart, saveAutoStart, sustainedStart, type AutoStart } from './auto-quality.ts';
 import { DesktopClipboard } from './clipboard.svelte.ts';
-import { CropRequests } from './crop-requests.ts';
 import type { DesktopCanvas } from './desktop-canvas.ts';
+import { DetailView } from './detail-view.ts';
 import { rememberedPick, type DisplayMemory } from './display-memory.ts';
 import type { LocalCursor } from './local-cursor.ts';
 import type { Handover } from './pop-out.ts';
 import type { Size } from './input.ts';
 import { ThroughputClock, type Throughput } from './throughput-clock.svelte.ts';
+import type { Zoom } from './zoom.ts';
 
 /**
  * One desktop session as the page sees it (SPEC-DESKTOP): the shared session
@@ -55,7 +57,8 @@ export class DesktopSession {
 	displays = $state<DesktopDisplay[]>([]);
 	displayRevision = $state(0);
 	viewportGeneration = $state<number | undefined>(undefined);
-	crop = $state<DesktopRegion | undefined>(undefined);
+	/** Counts the sharp tiles' changes, so the stage draws them again. */
+	detailRevision = $state(0);
 	/** A display id, or `all` for every display in one picture. */
 	current = $state<string | undefined>(undefined);
 	/** The agent can show every display at once (SPEC-DESKTOP-ALL-SCREENS). */
@@ -89,16 +92,13 @@ export class DesktopSession {
 	/** Batches of the frame being received; drawn when its last part comes. */
 	#parts: { seq: number; tiles: Tile[] } | undefined;
 	#lastDrawn: number | undefined;
-	#receivedCrop: DesktopRegion | undefined;
-	/** The crop and sequence which the canvas actually drew. */
-	#drawnCrop: { region: DesktopRegion; seq: number } | undefined;
 	#pictureRecovery: ReturnType<typeof setInterval> | undefined;
-	#cropNeedsKeyframe = false;
+	#needsKeyframe = false;
 	#awaitingDisplays = false;
 	#hasOverview = $state(false);
 	#imageEpoch = 0;
 	#connectionEpoch = 0;
-	readonly #crops = new CropRequests((message) => {
+	readonly #view = new DetailView((message) => {
 		this.#send(message);
 	});
 	readonly #memory: DisplayMemory;
@@ -293,20 +293,23 @@ export class DesktopSession {
 		}
 	}
 
-	/** Requests detail after the view settles, keeping the current crop while it covers the view. */
-	updateCrop(visible: DesktopRegion | undefined, display: Size | undefined, zoom: number): void {
-		this.#crops.hold();
+	/** Tells the agent what is on view while zoomed in (`visible`), so it can send sharp tiles of it. */
+	lookAt(visible: DesktopRegion | undefined, zoom: number): void {
 		const generation = this.viewportGeneration;
 		const connection = this.connection;
 		if (generation === undefined || connection.kind !== 'live' || !connection.ready) {
 			return;
 		}
-		const needed = this.settings.scale === 'fit' && this.#hasOverview ? visible : undefined;
-		this.#crops.update(generation, needed, display, zoom);
+		const region = this.settings.scale === 'fit' && this.#hasOverview ? visible : undefined;
+		if (region === undefined) this.#canvas.clearDetail();
+		this.#view.update(generation, region, zoom);
+	}
+
+	drawDetail(stage: Size, picture: Size, zoom: Zoom): void {
+		this.#canvas.drawDetail(stage, picture, zoom);
 	}
 
 	#repairPicture(): void {
-		this.#drawnCrop = undefined;
 		if (this.#pictureRecovery === undefined) {
 			this.requestKeyframe();
 			// The agent rate-limits keyframe requests. Retry even if the screen is idle.
@@ -321,19 +324,17 @@ export class DesktopSession {
 		this.#pictureRecovery = undefined;
 	}
 
-	#resetCrop(): void {
-		this.#crops.reset();
+	#resetDetail(): void {
+		this.#view.reset();
 		this.#finishPictureRepair();
-		this.#drawnCrop = undefined;
-		this.#receivedCrop = undefined;
-		this.#cropNeedsKeyframe = false;
+		this.#needsKeyframe = false;
 		this.#hasOverview = false;
-		this.crop = undefined;
+		this.#canvas.clearDetail();
 		this.#imageEpoch += 1;
 	}
 
 	#resetPicture(): void {
-		this.#resetCrop();
+		this.#resetDetail();
 		this.#parts = undefined;
 		this.#lastDrawn = undefined;
 		this.#drawing = Promise.resolve();
@@ -358,7 +359,7 @@ export class DesktopSession {
 		this.#clock.stop();
 		this.#clearApprovalTimer();
 		this.#connectionEpoch += 1;
-		this.#resetCrop();
+		this.#resetDetail();
 		this.clipboard.stop();
 		this.#link.detach();
 	}
@@ -369,7 +370,7 @@ export class DesktopSession {
 
 	/** `hello` on every (re)attach, then the settings; the agent answers with a keyframe. */
 	#greet(): void {
-		this.#resetCrop();
+		this.#resetDetail();
 		this.viewportGeneration = undefined;
 		this.#awaitingDisplays = true;
 		this.#parts = undefined;
@@ -377,7 +378,7 @@ export class DesktopSession {
 		this.#cursor.forget();
 		const viewport = this.#viewport();
 		this.#sentViewport = viewport;
-		this.#send({ type: 'hello', codecs: ['jpeg'], viewport, viewportCrop: true });
+		this.#send({ type: 'hello', codecs: ['jpeg'], viewport, detailTiles: true });
 		this.#sendSettings();
 		this.#send({ type: 'keyframe' });
 		if (this.mode === 'control') {
@@ -434,7 +435,7 @@ export class DesktopSession {
 						this.#canvas.clearOverview();
 						this.frameSize = undefined;
 					}
-					this.#resetCrop();
+					this.#resetDetail();
 					this.#parts = undefined;
 					this.displayRevision += 1;
 				}
@@ -461,9 +462,13 @@ export class DesktopSession {
 			}
 			case 'stream':
 				if (this.viewportGeneration !== undefined && message.display === this.current) {
-					this.#receivedCrop = message.crop;
-					this.#cropNeedsKeyframe = true;
+					this.#needsKeyframe = true;
 					this.#parts = undefined;
+				}
+				return;
+			case 'detail-grid':
+				if (message.generation === this.viewportGeneration) {
+					this.#canvas.startGrid(message.grid, message);
 				}
 				return;
 			case 'state':
@@ -532,7 +537,38 @@ export class DesktopSession {
 				return;
 			case 'tiles':
 				this.#onTiles(frame.header, frame.tiles);
+				return;
+			case 'detail':
+				this.#onDetail(frame.header.seq, frame.grid, frame.header, frame.tiles);
 		}
+	}
+
+	/** A part of the sharp tiles: kept, drawn and acknowledged as soon as it is here. */
+	#onDetail(seq: number, grid: number, size: Size, tiles: DetailTile[]): void {
+		const connection = this.#connectionEpoch;
+		const epoch = this.#imageEpoch;
+		this.#lastDrawn = seq;
+		this.stalled = false;
+		this.#drawing = this.#drawing
+			.then(async () => {
+				if (epoch !== this.#imageEpoch) return;
+				const part = this.#canvas.checkDetail(grid, size, tiles);
+				if (part === 'late') return;
+				if (part === 'bad') {
+					this.requestKeyframe();
+					return;
+				}
+				await this.#canvas.keepDetail(grid, tiles);
+				this.#clock.frame();
+				this.detailRevision += 1;
+			})
+			.catch(() => {
+				// A tile that would not decode: the agent starts the tiles again.
+				if (epoch === this.#imageEpoch) this.requestKeyframe();
+			})
+			.then(() => {
+				if (connection === this.#connectionEpoch) this.#send({ type: 'ack', seq });
+			});
 	}
 
 	#onTiles(header: FrameHeader, tiles: Tile[]): void {
@@ -553,13 +589,12 @@ export class DesktopSession {
 		if (!keyframe && this.#lastDrawn !== undefined && seq !== nextSeq(this.#lastDrawn)) {
 			this.requestKeyframe();
 		}
-		if (this.#cropNeedsKeyframe && !keyframe && this.#receivedCrop === undefined) {
+		if (this.#needsKeyframe && !keyframe) {
 			this.requestKeyframe();
 			this.#send({ type: 'ack', seq });
 			return;
 		}
-		this.#cropNeedsKeyframe = false;
-		const crop = this.#receivedCrop;
+		this.#needsKeyframe = false;
 		const negotiated = this.viewportGeneration !== undefined;
 		const epoch = this.#imageEpoch;
 		const connection = this.#connectionEpoch;
@@ -570,37 +605,28 @@ export class DesktopSession {
 			.then(() => {
 				if (!current()) return false;
 				if (negotiated) {
-					const previous = this.#drawnCrop;
-					const valid = keyframe
-						? coversFrame(header, parts.tiles)
-						: crop === undefined
-							? this.#hasOverview
-							: previous?.region === crop && nextSeq(previous.seq) === seq;
+					const valid = keyframe ? coversFrame(header, parts.tiles) : this.#hasOverview;
 					if (!valid) {
-						if (crop === undefined) this.#hasOverview = false;
+						this.#hasOverview = false;
 						this.#repairPicture();
 						return false;
 					}
 				}
-				return this.#canvas.draw(header, parts.tiles, crop !== undefined, current);
+				return this.#canvas.draw(header, parts.tiles, current);
 			})
 			.then(
 				(drawn) => {
 					if (!drawn || !current()) return;
 					this.#clock.frame();
-					this.#drawnCrop = crop === undefined ? undefined : { region: crop, seq };
 					this.#finishPictureRepair();
-					this.crop = crop;
-					if (crop === undefined) {
-						this.frameSize = { width: header.width, height: header.height };
-						this.#hasOverview = true;
-					}
+					this.frameSize = { width: header.width, height: header.height };
+					this.#hasOverview = true;
 				},
 				() => {
 					// A tile that would not decode: draw everything again.
 					if (!current()) return;
 					if (negotiated) {
-						if (crop === undefined) this.#hasOverview = false;
+						this.#hasOverview = false;
 						this.#repairPicture();
 					} else {
 						this.requestKeyframe();

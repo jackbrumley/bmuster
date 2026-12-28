@@ -25,8 +25,18 @@ export const CONTROL: Grant[] = [
 /** The bodies the tab posted, newest last. */
 export const posted: unknown[] = [];
 
+/**
+ * A phone goes full screen as it connects, and a window in full screen refuses a new size: the next
+ * test's viewport would wait for ever.
+ */
+async function leaveFullScreen(): Promise<void> {
+	if (document.fullscreenElement !== null) await document.exitFullscreen();
+	await expect.poll(() => document.fullscreenElement).toBeNull();
+}
+
 /** Before each test: a desktop-sized page, no saved session, and a server that opens sessions. */
 export async function stubDesktopServer(): Promise<void> {
+	await leaveFullScreen();
 	await page.viewport(1280, 900);
 	sessionStorage.clear();
 	localStorage.removeItem('bmuster.desktop.touchInput');
@@ -41,6 +51,34 @@ export async function stubDesktopServer(): Promise<void> {
 			return Promise.resolve(Response.json({ sessionId: SESSION, browserTicket: 't-1' }));
 		})
 	);
+}
+
+/** Part of the sharp tiles, solid colours, as the agent writes it (SPEC-SHARP-PICTURE). */
+export function detailPart(
+	seq: number,
+	grid: number,
+	tiles: { x: number; y: number; rgb: [number, number, number] }[],
+	size: { width: number; height: number }
+): Uint8Array {
+	const bytes = new Uint8Array(26 + tiles.length * 17);
+	const view = new DataView(bytes.buffer);
+	bytes.set([5, 0, 4, 1]);
+	view.setUint32(4, seq, true);
+	view.setUint16(16, size.width, true);
+	view.setUint16(18, size.height, true);
+	view.setUint32(20, grid, true);
+	view.setUint16(24, tiles.length, true);
+	tiles.forEach((tile, index) => {
+		const at = 26 + index * 17;
+		view.setUint16(at, tile.x, true);
+		view.setUint16(at + 2, tile.y, true);
+		view.setUint16(at + 4, Math.min(128, size.width - tile.x), true);
+		view.setUint16(at + 6, Math.min(128, size.height - tile.y), true);
+		bytes[at + 8] = 3;
+		view.setUint32(at + 9, 4, true);
+		bytes.set([...tile.rgb, 255], at + 13);
+	});
+	return bytes;
 }
 
 /** The type of every message the tab sent on this socket, oldest first. */

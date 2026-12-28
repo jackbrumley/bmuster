@@ -1,31 +1,33 @@
-//! The viewer can ask for detail within its current capture source.
+//! What the viewer looks at: the size the picture is made for, and while
+//! zoomed in the part on view (SPEC-SHARP-PICTURE).
 
 use crate::capture::Rect;
 use crate::control::{Scale, Viewport};
-use crate::encode::scale::scaled_size;
 use std::time::{Duration, Instant};
 
 const MAX_SOURCE_SIDE: u32 = 16_384;
 const MAX_SAMPLED_PIXELS: u64 = 33_554_432;
-const MAX_CROP_PIXELS: u32 = 8_388_608;
+const MAX_VIEW_PIXELS: f64 = 8_388_608.0;
 const SWITCH_INTERVAL: Duration = Duration::from_millis(100);
 
+/// The part of the display on view, in the display's coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Crop {
+pub(super) struct ViewRequest {
     region: Rect,
     zoom: f64,
 }
 
+/// The view the browser asks for, checked and held to ten changes a second.
 #[derive(Default)]
-pub(super) struct ViewportCrop {
+pub(super) struct DetailView {
     supported: bool,
     generation: u32,
-    requested: Option<Crop>,
-    active: Option<Crop>,
+    requested: Option<ViewRequest>,
+    active: Option<ViewRequest>,
     next_switch: Option<Instant>,
 }
 
-impl ViewportCrop {
+impl DetailView {
     pub fn set_supported(&mut self, supported: bool) {
         self.supported = supported;
         self.reset();
@@ -60,11 +62,11 @@ impl ViewportCrop {
         {
             return;
         }
-        self.requested = Some(Crop { region, zoom });
+        self.requested = Some(ViewRequest { region, zoom });
     }
 
     /// Changes take effect only on capture ticks, at most ten times a second.
-    pub fn active(&mut self, now: Instant) -> Option<Crop> {
+    pub fn active(&mut self, now: Instant) -> Option<ViewRequest> {
         if self.next_switch.is_none_or(|next| now >= next) && self.active != self.requested {
             self.active = self.requested;
             self.next_switch = Some(now + SWITCH_INTERVAL);
@@ -76,14 +78,8 @@ impl ViewportCrop {
 pub(super) struct Picture {
     pub scale: Scale,
     pub viewport: Option<Viewport>,
-    pub crop: Option<Crop>,
+    pub view: Option<ViewRequest>,
     pub display: Rect,
-}
-
-pub(super) struct CropPlan {
-    pub region: Rect,
-    pub source: Rect,
-    pub factor: f64,
 }
 
 impl Picture {
@@ -91,8 +87,11 @@ impl Picture {
         scale_factor(self.scale, self.viewport, width, height)
     }
 
-    pub fn detail(&self, width: u32, height: u32, fit: f64) -> Option<CropPlan> {
-        let Crop { region, zoom } = self.crop?;
+    /// The captured pixels on view and the scale that fills the viewer's
+    /// screen with them, when that shows more than the whole picture does.
+    pub fn detail(&self, view: ViewRequest, source: (u32, u32), fit: f64) -> Option<(Rect, f64)> {
+        let ViewRequest { region, zoom } = view;
+        let (width, height) = source;
         if self.scale != Scale::Fit
             || fit >= 1.0
             || width > MAX_SOURCE_SIDE
@@ -111,23 +110,13 @@ impl Picture {
         if right <= x || bottom <= y || right > width || bottom > height {
             return None;
         }
-        let source = Rect::new(x as i32, y as i32, right - x, bottom - y);
-        if u64::from(source.width) * u64::from(source.height) > MAX_SAMPLED_PIXELS {
+        let area = Rect::new(x as i32, y as i32, right - x, bottom - y);
+        if u64::from(area.width) * u64::from(area.height) > MAX_SAMPLED_PIXELS {
             return None;
         }
-        let budget = (f64::from(MAX_CROP_PIXELS)
-            / (f64::from(source.width) * f64::from(source.height)))
-        .sqrt();
+        let budget = (MAX_VIEW_PIXELS / (f64::from(area.width) * f64::from(area.height))).sqrt();
         let factor = (fit * zoom).min(1.0).min(budget);
-        let (w, h) = scaled_size(source.width, source.height, factor);
-        if factor <= fit || u64::from(w) * u64::from(h) > u64::from(MAX_CROP_PIXELS) {
-            return None;
-        }
-        Some(CropPlan {
-            region,
-            source,
-            factor,
-        })
+        (factor > fit).then_some((area, factor))
     }
 }
 

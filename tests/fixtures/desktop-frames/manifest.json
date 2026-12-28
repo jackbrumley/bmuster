@@ -100,6 +100,52 @@
 			}
 		},
 		{
+			"file": "detail-part.bin",
+			"header": {
+				"display": 0,
+				"flags": 4,
+				"height": 700,
+				"pts": 2000000,
+				"seq": 9,
+				"type": 5,
+				"version": 1,
+				"width": 1200
+			},
+			"payload": {
+				"grid": 3,
+				"kind": "detail",
+				"tiles": [
+					{
+						"format": 3,
+						"h": 128,
+						"length": 4,
+						"rgba": [1, 2, 3, 255],
+						"w": 128,
+						"x": 128,
+						"y": 0
+					},
+					{
+						"format": 1,
+						"h": 60,
+						"length": 4,
+						"rgba": null,
+						"w": 48,
+						"x": 1152,
+						"y": 640
+					},
+					{
+						"format": 4,
+						"h": 128,
+						"length": 0,
+						"rgba": null,
+						"w": 128,
+						"x": 0,
+						"y": 0
+					}
+				]
+			}
+		},
+		{
 			"file": "cursor-shape.bin",
 			"header": {
 				"display": 0,

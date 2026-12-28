@@ -297,6 +297,8 @@ describe('the desktop tab', () => {
 		await expect
 			.element(again.screen.getByRole('region', { name: 'Touch gestures' }))
 			.not.toBeInTheDocument();
+		// The phone asked for full screen as it connected: let that finish, so it does not land in the next test.
+		await expect.poll(() => document.fullscreenElement !== null).toBe(true);
 		localStorage.removeItem('bmuster.desktop.gestureHint');
 	});
 

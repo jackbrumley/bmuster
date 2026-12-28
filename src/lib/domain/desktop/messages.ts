@@ -66,10 +66,12 @@ export type ViewerMessage =
 	| {
 			type: 'hello';
 			codecs: ('h264' | 'jpeg' | 'webp')[];
-			viewportCrop: true;
+			/** Sharp tiles while zoomed in (SPEC-SHARP-PICTURE); older agents ignore it. */
+			detailTiles: true;
 			viewport: { width: number; height: number; pixelRatio: number };
 	  }
-	| { type: 'viewport-crop'; generation: number; region: DesktopRegion | null; zoom: number }
+	/** What is on view while zoomed in, or `null` for the whole picture. */
+	| { type: 'detail-view'; generation: number; region: DesktopRegion | null; zoom: number }
 	| { type: 'keyframe' }
 	| { type: 'ask-approval' }
 	| { type: 'ack'; seq: number }

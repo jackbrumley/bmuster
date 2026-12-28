@@ -20,6 +20,8 @@ pub enum MessageType {
     TileBatch = 2,
     CursorShape = 3,
     CursorPosition = 4,
+    /// Sharp tiles of a detail grid (SPEC-SHARP-PICTURE).
+    DetailTiles = 5,
 }
 
 /// Header flag: the frame is a keyframe (covers the whole frame).
@@ -63,6 +65,8 @@ pub enum TileData {
     Jpeg(Vec<u8>),
     /// One colour fills the tile: red, green, blue, alpha.
     Solid([u8; 4]),
+    /// A detail tile that is out of date: the browser drops it.
+    Forget,
 }
 
 impl TileData {
@@ -70,6 +74,7 @@ impl TileData {
         match self {
             TileData::Jpeg(_) => 1,
             TileData::Solid(_) => 3,
+            TileData::Forget => 4,
         }
     }
 
@@ -77,6 +82,7 @@ impl TileData {
         match self {
             TileData::Jpeg(bytes) => bytes,
             TileData::Solid(rgba) => rgba,
+            TileData::Forget => &[],
         }
     }
 }
@@ -93,7 +99,7 @@ pub struct Tile {
 
 impl Tile {
     /// Bytes this tile adds to a batch payload.
-    fn encoded_len(&self) -> usize {
+    pub fn encoded_len(&self) -> usize {
         13 + self.data.bytes().len()
     }
 
@@ -104,7 +110,7 @@ impl Tile {
         out.extend_from_slice(&self.h.to_le_bytes());
         out.push(self.data.format());
         let bytes = self.data.bytes();
-        // A 64x64 tile is far below 4 GB.
+        // A tile of at most 128x128 is far below 4 GB.
         out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
         out.extend_from_slice(bytes);
     }
@@ -167,17 +173,38 @@ pub fn tile_batches(info: FrameInfo, tiles: &[Tile], max_batch_bytes: usize) -> 
                 width: info.width,
                 height: info.height,
             };
-            let payload: usize = group.iter().map(Tile::encoded_len).sum();
-            let mut out = Vec::with_capacity(HEADER_LEN + 2 + payload);
-            header.write(&mut out);
             // Groups are cut at 0xFFFF tiles above.
-            out.extend_from_slice(&(group.len() as u16).to_le_bytes());
-            for tile in *group {
-                tile.write(&mut out);
-            }
-            out
+            message(&header, &[], group)
         })
         .collect()
+}
+
+/// One part of a detail grid: drawn and acknowledged on its own, so it
+/// always carries [`FLAG_LAST_PART`]. `info` holds the grid's size.
+pub fn detail_part(info: FrameInfo, grid: u32, tiles: &[Tile]) -> Vec<u8> {
+    let header = Header {
+        kind: MessageType::DetailTiles,
+        display: info.display,
+        flags: FLAG_LAST_PART,
+        seq: info.seq,
+        pts: info.pts,
+        width: info.width,
+        height: info.height,
+    };
+    message(&header, &grid.to_le_bytes(), tiles)
+}
+
+/// The header, `before` the tiles, their count and the tiles.
+fn message(header: &Header, before: &[u8], tiles: &[Tile]) -> Vec<u8> {
+    let payload: usize = tiles.iter().map(Tile::encoded_len).sum();
+    let mut out = Vec::with_capacity(HEADER_LEN + before.len() + 2 + payload);
+    header.write(&mut out);
+    out.extend_from_slice(before);
+    out.extend_from_slice(&(tiles.len() as u16).to_le_bytes());
+    for tile in tiles {
+        tile.write(&mut out);
+    }
+    out
 }
 
 /// Header fields of a cursor message: the display, the last frame's seq,

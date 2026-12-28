@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { FORMAT_VERSION, HEADER_LENGTH, parseFrame, type DesktopFrame } from './frame.ts';
+import {
+	FORMAT_VERSION,
+	HEADER_LENGTH,
+	parseFrame,
+	type DesktopFrame,
+	type DetailTile
+} from './frame.ts';
 
 // SPEC-DESKTOP R4, 11.1: the golden frames the agent's frame code writes.
 const DIR = 'tests/fixtures/desktop-frames';
@@ -18,6 +24,18 @@ const headerSchema = z.object({
 	height: z.int()
 });
 
+const goldenTiles = z.array(
+	z.object({
+		x: z.int(),
+		y: z.int(),
+		w: z.int(),
+		h: z.int(),
+		format: z.int(),
+		length: z.int(),
+		rgba: z.array(z.int()).nullable()
+	})
+);
+
 const manifestSchema = z.object({
 	headerLength: z.int(),
 	frames: z.array(
@@ -27,17 +45,12 @@ const manifestSchema = z.object({
 			payload: z.discriminatedUnion('kind', [
 				z.object({
 					kind: z.literal('tiles'),
-					tiles: z.array(
-						z.object({
-							x: z.int(),
-							y: z.int(),
-							w: z.int(),
-							h: z.int(),
-							format: z.int(),
-							length: z.int(),
-							rgba: z.array(z.int()).nullable()
-						})
-					)
+					tiles: goldenTiles
+				}),
+				z.object({
+					kind: z.literal('detail'),
+					grid: z.int(),
+					tiles: goldenTiles
 				}),
 				z.object({
 					kind: z.literal('cursor-shape'),
@@ -60,12 +73,24 @@ const manifestSchema = z.object({
 
 const manifest = manifestSchema.parse(JSON.parse(readFileSync(join(DIR, 'manifest.json'), 'utf8')));
 
-const FORMAT_CODES = { jpeg: 1, webp: 2, solid: 3 } as const;
+const FORMAT_CODES = { jpeg: 1, webp: 2, solid: 3, forget: 4 } as const;
 
 function read(file: string): DesktopFrame {
 	const parsed = parseFrame(new Uint8Array(readFileSync(join(DIR, file))));
 	if (parsed.kind !== 'frame') throw new Error(parsed.message);
 	return parsed.frame;
+}
+
+function summary(tile: DetailTile) {
+	return {
+		x: tile.x,
+		y: tile.y,
+		w: tile.w,
+		h: tile.h,
+		format: FORMAT_CODES[tile.format],
+		length: tile.bytes.byteLength,
+		rgba: tile.format === 'solid' ? [...tile.bytes] : null
+	};
 }
 
 describe('desktop frames (R4)', () => {
@@ -82,17 +107,12 @@ describe('desktop frames (R4)', () => {
 			switch (payload.kind) {
 				case 'tiles':
 					if (frame.kind !== 'tiles') throw new Error(frame.kind);
-					expect(
-						frame.tiles.map((tile) => ({
-							x: tile.x,
-							y: tile.y,
-							w: tile.w,
-							h: tile.h,
-							format: FORMAT_CODES[tile.format],
-							length: tile.bytes.byteLength,
-							rgba: tile.format === 'solid' ? [...tile.bytes] : null
-						}))
-					).toEqual(payload.tiles);
+					expect(frame.tiles.map(summary)).toEqual(payload.tiles);
+					return;
+				case 'detail':
+					if (frame.kind !== 'detail') throw new Error(frame.kind);
+					expect(frame.grid).toBe(payload.grid);
+					expect(frame.tiles.map(summary)).toEqual(payload.tiles);
 					return;
 				case 'cursor-shape':
 					if (frame.kind !== 'cursor-shape') throw new Error(frame.kind);

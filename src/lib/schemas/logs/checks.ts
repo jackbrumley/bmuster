@@ -65,6 +65,10 @@ export const statsTextSchema = z.object({
 	bytesPerSecond: count,
 	droppedFrames: count,
 	tiles: count,
+	// Agents before 0.7.0 leave these out.
+	views: count.default(0),
+	readableMsAvg: z.number().min(0).default(0),
+	sharpMsAvg: z.number().min(0).default(0),
 	backend: word
 });
 
@@ -96,6 +100,9 @@ const statsView = z.object({
 	bytesPerSecond: z.number(),
 	droppedFrames: z.number(),
 	tiles: z.number(),
+	views: z.number(),
+	readableMsAvg: z.number(),
+	sharpMsAvg: z.number(),
 	backend: z.string()
 });
 

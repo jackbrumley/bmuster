@@ -106,9 +106,11 @@ pub enum ClientMessage {
         codecs: Vec<Codec>,
         viewport: Viewport,
         #[serde(default)]
-        viewport_crop: bool,
+        detail_tiles: bool,
     },
-    ViewportCrop {
+    /// What is on view while zoomed in, or `null` for the whole picture
+    /// (SPEC-SHARP-PICTURE).
+    DetailView {
         generation: u32,
         region: Option<crate::capture::Rect>,
         zoom: f64,
@@ -170,7 +172,7 @@ pub enum ClientMessage {
 
 const KNOWN_TYPES: [&str; 18] = [
     "hello",
-    "viewport-crop",
+    "detail-view",
     "keyframe",
     "ask-approval",
     "ack",
@@ -316,8 +318,13 @@ pub enum AgentMessage {
         width: u32,
         height: u32,
         scale: f64,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        crop: Option<crate::capture::Rect>,
+    },
+    /// A new grid of sharp tiles over the whole display, and its size.
+    DetailGrid {
+        generation: u32,
+        grid: u32,
+        width: u32,
+        height: u32,
     },
     /// What the screen at the machine shows; sent after `hello` and
     /// whenever it changes.

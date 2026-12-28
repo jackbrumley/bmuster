@@ -20,6 +20,12 @@ pub const SLOW_WINDOW: usize = 3;
 pub const SLOW_ROUND_TRIP: Duration = Duration::from_millis(150);
 /// No ack for this long with frames in flight: stop and send `stalled`.
 pub const STALL_AFTER: Duration = Duration::from_secs(10);
+/// What one tick puts on the link takes about this long to carry.
+const BURST: Duration = Duration::from_millis(250);
+/// The least and the most one tick puts on the link, in bytes.
+const BURST_BYTES: std::ops::RangeInclusive<u64> = 16 * 1024..=2 * 1024 * 1024;
+/// Smaller frames say more about the link's delay than about its rate.
+const RATE_SAMPLE_BYTES: u64 = 8 * 1024;
 /// Keyframe requests closer together than this are ignored.
 pub const KEYFRAME_REPEAT: Duration = Duration::from_millis(500);
 /// The `quality` setting.
@@ -63,12 +69,36 @@ pub fn seq_at_or_before(seq: u32, ack: u32) -> bool {
     ack.wrapping_sub(seq) < 0x8000_0000
 }
 
+/// Something that went out, as [`Pacer::sent`] hears of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent {
+    pub seq: u32,
+    pub bytes: u64,
+    /// Every tile of the whole picture.
+    pub keyframe: bool,
+    /// Detail being filled in, not the screen changing: it uses all the room
+    /// the link has, so its delay says nothing to Auto quality.
+    pub fill: bool,
+}
+
+#[derive(Debug)]
+struct InFlight {
+    sent: Sent,
+    at: Instant,
+}
+
 #[derive(Debug)]
 pub struct Pacer {
-    in_flight: VecDeque<(u32, Instant)>,
+    in_flight: VecDeque<InFlight>,
+    /// When the browser last acknowledged something new.
+    last_ack: Option<Instant>,
+    /// What the link carries, in bytes a second.
+    rate: Option<u64>,
     round_trip: Option<Duration>,
     stalled: bool,
     keyframe_wanted: bool,
+    /// The quality rose: every tile should show it.
+    refresh_wanted: bool,
     last_keyframe_request: Option<Instant>,
     frame_interval: Duration,
     next_capture: Instant,
@@ -86,9 +116,12 @@ impl Pacer {
     pub fn new(now: Instant, max_fps: u32) -> Self {
         Pacer {
             in_flight: VecDeque::new(),
+            last_ack: None,
+            rate: None,
             round_trip: None,
             stalled: false,
             keyframe_wanted: true,
+            refresh_wanted: false,
             last_keyframe_request: None,
             frame_interval: interval_for(max_fps),
             next_capture: now,
@@ -114,6 +147,28 @@ impl Pacer {
 
     pub fn in_flight(&self) -> usize {
         self.in_flight.len()
+    }
+
+    /// What the link carries, in bytes a second, once measured.
+    pub fn rate(&self) -> Option<u64> {
+        self.rate
+    }
+
+    /// How many bytes one tick puts on the link.
+    pub fn burst(&self) -> u64 {
+        let carried = self.rate.unwrap_or(0) * BURST.as_millis() as u64 / 1000;
+        carried.clamp(*BURST_BYTES.start(), *BURST_BYTES.end())
+    }
+
+    /// The next keyframe is wanted only for its quality, which can wait
+    /// while the viewer looks at detail.
+    pub fn only_refresh_wanted(&self) -> bool {
+        self.refresh_wanted && !self.keyframe_wanted
+    }
+
+    /// The caller keeps the refresh for later.
+    pub fn defer_refresh(&mut self) {
+        self.refresh_wanted = false;
     }
 
     pub fn is_stalled(&self) -> bool {
@@ -167,7 +222,7 @@ impl Pacer {
         self.quality_set = true;
         self.quality = quality;
         self.auto = AutoQuality::new(auto_start, now);
-        self.keyframe_wanted = true;
+        self.refresh_wanted = true;
         true
     }
 
@@ -187,22 +242,18 @@ impl Pacer {
             }
         }
         self.last_keyframe_request = Some(now);
-        self.resume(now);
-        true
-    }
-
-    fn resume(&mut self, now: Instant) {
         self.stalled = false;
         self.keyframe_wanted = true;
         self.in_flight.clear();
         self.next_capture = self.next_capture.min(now);
+        true
     }
 
     /// Decides one capture tick. Call it when [`Pacer::next_tick`] is due.
     pub fn tick(&mut self, now: Instant) -> TickDecision {
         self.next_capture = now + self.frame_interval;
         if self.quality == Quality::Auto {
-            let oldest = self.in_flight.front().map(|&(_, sent)| sent);
+            let oldest = self.in_flight.iter().find(|f| !f.sent.fill).map(|f| f.at);
             let before = self.auto.level();
             if let Some(level) = self.auto.tick(now, oldest) {
                 self.auto_untold = true;
@@ -210,13 +261,15 @@ impl Pacer {
                 // sharpens too; a step down waits for tiles to change,
                 // since the link is short of room.
                 if level > before {
-                    self.keyframe_wanted = true;
+                    self.refresh_wanted = true;
                 }
             }
         }
 
-        if let Some(&(_, oldest)) = self.in_flight.front() {
-            if !self.stalled && now.saturating_duration_since(oldest) >= STALL_AFTER {
+        if let Some(oldest) = self.in_flight.front() {
+            // A slow link still acknowledges, late: only silence is a stall.
+            let heard = self.last_ack.map_or(oldest.at, |ack| ack.max(oldest.at));
+            if !self.stalled && now.saturating_duration_since(heard) >= STALL_AFTER {
                 self.stalled = true;
                 return TickDecision::Stalled { newly: true };
             }
@@ -232,35 +285,67 @@ impl Pacer {
 
         self.missed_tick = false;
         TickDecision::Capture {
-            keyframe: self.keyframe_wanted,
+            keyframe: self.keyframe_wanted || self.refresh_wanted,
         }
     }
 
     /// A frame went out (all its batches).
-    pub fn sent(&mut self, seq: u32, now: Instant, keyframe: bool) {
-        self.in_flight.push_back((seq, now));
-        if keyframe {
+    pub fn sent(&mut self, sent: Sent, now: Instant) {
+        self.in_flight.push_back(InFlight { sent, at: now });
+        if sent.keyframe {
             self.keyframe_wanted = false;
+            self.refresh_wanted = false;
         }
     }
 
+    /// `bytes` arrived since the link last had nothing to carry, or since
+    /// the acknowledgement before this one. Up quickly, down slowly: a link
+    /// that sat idle first looks slower than it is. A long transfer is
+    /// believed at once, so a phone whose signal drops gets smaller parts.
+    fn measure(&mut self, bytes: u64, first_sent: Instant, now: Instant) {
+        if bytes < RATE_SAMPLE_BYTES {
+            return;
+        }
+        let from = self.last_ack.map_or(first_sent, |ack| ack.max(first_sent));
+        let took = now.saturating_duration_since(from).as_micros().max(1000) as u64;
+        let sample = bytes * 1_000_000 / took;
+        self.rate = Some(match self.rate {
+            // Busy for this long, the link has shown what it carries.
+            Some(_) if took >= BURST.as_micros() as u64 => sample,
+            Some(rate) if sample > rate => (rate + sample) / 2,
+            Some(rate) => (rate * 3 + sample) / 4,
+            None => sample,
+        });
+    }
+
     /// The browser drew everything up to `seq`. Acks are cumulative; a stale
-    /// one changes nothing. Ends a stall (with a keyframe next). Returns true
-    /// when the session should capture at once because a tick was skipped
-    /// for a full window.
+    /// one changes nothing. Ends a stall: nothing sent is ever lost, so the
+    /// picture carries on from where it was (sending it all again would stall
+    /// a slow link again, for ever). Returns true when the session should
+    /// capture at once because a tick was skipped for a full window.
     pub fn ack(&mut self, seq: u32, now: Instant) -> bool {
         let mut sample = None;
-        while let Some(&(sent_seq, sent_at)) = self.in_flight.front() {
-            if !seq_at_or_before(sent_seq, seq) {
+        let mut arrived: Option<(u64, Instant)> = None;
+        while let Some(&InFlight { sent, at }) = self.in_flight.front() {
+            if !seq_at_or_before(sent.seq, seq) {
                 break;
             }
-            if sent_seq == seq {
-                sample = Some(now.saturating_duration_since(sent_at));
+            let (bytes, first) = arrived.unwrap_or((0, at));
+            arrived = Some((bytes + sent.bytes, first));
+            if sent.seq == seq {
+                sample = Some((now.saturating_duration_since(at), sent.fill));
             }
             self.in_flight.pop_front();
         }
-        if let Some(sample) = sample {
-            self.auto.frame_acked(sample);
+        let Some((bytes, first_sent)) = arrived else {
+            return false;
+        };
+        self.measure(bytes, first_sent, now);
+        self.last_ack = Some(now);
+        if let Some((sample, fill)) = sample {
+            if !fill {
+                self.auto.frame_acked(sample);
+            }
             self.round_trip = Some(match self.round_trip {
                 // Smoothed like TCP's SRTT: 7/8 old, 1/8 new.
                 Some(old) => (old * 7 + sample) / 8,
@@ -268,7 +353,8 @@ impl Pacer {
             });
         }
         if self.stalled {
-            self.resume(now);
+            self.stalled = false;
+            self.next_capture = self.next_capture.min(now);
             return true;
         }
         if self.missed_tick && self.in_flight.len() < self.window() {
@@ -291,12 +377,21 @@ mod tests {
         Duration::from_millis(n)
     }
 
+    fn frame(seq: u32, bytes: u64, keyframe: bool) -> Sent {
+        Sent {
+            seq,
+            bytes,
+            keyframe,
+            fill: false,
+        }
+    }
+
     /// Ticks once and, when it says capture, "sends" a frame.
     fn step(pacer: &mut Pacer, seq: &mut u32, now: Instant) -> TickDecision {
         let decision = pacer.tick(now);
         if let TickDecision::Capture { keyframe } = decision {
             *seq += 1;
-            pacer.sent(*seq, now, keyframe);
+            pacer.sent(frame(*seq, 1000, keyframe), now);
         }
         decision
     }
@@ -332,11 +427,11 @@ mod tests {
     fn pacing_acks_are_cumulative_and_stale_acks_change_nothing() {
         let t0 = Instant::now();
         let mut pacer = Pacer::new(t0, 30);
-        pacer.sent(1, t0, true);
-        pacer.sent(2, t0, false);
+        pacer.sent(frame(1, 1000, true), t0);
+        pacer.sent(frame(2, 1000, false), t0);
         pacer.ack(2, t0 + ms(20));
         assert_eq!(pacer.in_flight(), 0);
-        pacer.sent(3, t0 + ms(30), false);
+        pacer.sent(frame(3, 1000, false), t0 + ms(30));
         pacer.ack(1, t0 + ms(40));
         assert_eq!(pacer.in_flight(), 1);
     }
@@ -354,14 +449,14 @@ mod tests {
         let t0 = Instant::now();
         let mut pacer = Pacer::new(t0, 15);
         assert_eq!(pacer.window(), WINDOW);
-        pacer.sent(1, t0, true);
+        pacer.sent(frame(1, 1000, true), t0);
         pacer.ack(1, t0 + ms(400));
         assert_eq!(pacer.round_trip(), Some(ms(400)));
         assert_eq!(pacer.window(), SLOW_WINDOW);
     }
 
     #[test]
-    fn pacing_stall_after_ten_seconds_then_ack_resumes_with_keyframe() {
+    fn pacing_stall_after_ten_seconds_then_ack_carries_on_without_a_keyframe() {
         let t0 = Instant::now();
         let mut pacer = Pacer::new(t0, 15);
         let mut seq = 0;
@@ -383,8 +478,63 @@ mod tests {
         assert!(!pacer.is_stalled());
         assert_eq!(
             step(&mut pacer, &mut seq, t0 + ms(11_000)),
-            TickDecision::Capture { keyframe: true }
+            TickDecision::Capture { keyframe: false }
         );
+    }
+
+    #[test]
+    fn pacing_a_slow_link_that_still_acks_never_stalls() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new(t0, 15);
+        pacer.sent(frame(1, 2_500_000, true), t0);
+        pacer.sent(frame(2, 2_500_000, false), t0);
+        pacer.ack(1, t0 + ms(9_000));
+        // The second has waited 15 s, but the browser was heard 6 s ago.
+        assert_ne!(
+            pacer.tick(t0 + ms(15_000)),
+            TickDecision::Stalled { newly: true }
+        );
+        assert_eq!(
+            pacer.tick(t0 + ms(19_000)),
+            TickDecision::Stalled { newly: true }
+        );
+    }
+
+    #[test]
+    fn pacing_burst_follows_the_measured_rate() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new(t0, 15);
+        assert_eq!(pacer.burst(), 16 * 1024, "nothing measured yet");
+        pacer.sent(frame(1, 250_000, true), t0);
+        pacer.ack(1, t0 + ms(1_000));
+        assert_eq!(pacer.rate(), Some(250_000));
+        assert_eq!(pacer.burst(), 62_500);
+        // A cursor-sized frame says nothing about the rate.
+        pacer.sent(frame(2, 100, false), t0 + ms(2_000));
+        pacer.ack(2, t0 + ms(2_060));
+        assert_eq!(pacer.rate(), Some(250_000));
+        pacer.sent(frame(3, 2_000_000, false), t0 + ms(3_000));
+        pacer.ack(3, t0 + ms(3_010));
+        assert_eq!(pacer.burst(), 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn pacing_detail_being_filled_in_does_not_lower_auto() {
+        let t0 = Instant::now();
+        let mut pacer = Pacer::new(t0, 15);
+        for n in 0..20 {
+            let at = t0 + ms(u64::from(n) * 500);
+            pacer.tick(at);
+            pacer.sent(
+                Sent {
+                    fill: true,
+                    ..frame(n + 1, 60_000, false)
+                },
+                at,
+            );
+            pacer.ack(n + 1, at + ms(490));
+        }
+        assert_eq!(pacer.auto_level(), Some(crate::auto_quality::START));
     }
 
     #[test]
@@ -417,7 +567,7 @@ mod tests {
             pacer.tick(t0 + ms(70)),
             TickDecision::Capture { keyframe: true }
         );
-        pacer.sent(1, t0 + ms(70), true);
+        pacer.sent(frame(1, 1000, true), t0 + ms(70));
         pacer.force_keyframe();
         assert_eq!(
             pacer.tick(t0 + ms(140)),
@@ -504,16 +654,37 @@ mod tests {
     fn pacing_fixed_quality_ignores_pressure_and_change_wants_a_keyframe() {
         let t0 = Instant::now();
         let mut pacer = Pacer::new(t0, 10);
-        pacer.sent(1, t0, true);
+        pacer.sent(frame(1, 1000, true), t0);
         assert!(pacer.set_quality(Quality::Low, Level::High, t0));
         assert!(!pacer.set_quality(Quality::Low, Level::High, t0));
         assert_eq!(pacer.jpeg_quality(), 40);
         assert_eq!(pacer.take_auto_news(), None);
         assert_eq!(pacer.tick(t0), TickDecision::Capture { keyframe: true });
-        pacer.sent(2, t0, true);
+        pacer.sent(frame(2, 1000, true), t0);
         for i in 1..40 {
             pacer.tick(t0 + ms(i * 100));
         }
         assert_eq!(pacer.jpeg_quality(), 40);
+    }
+
+    #[test]
+    fn s4_a_link_that_slows_is_believed_at_once() {
+        let t = Instant::now();
+        let mut p = Pacer::new(t, 30);
+        let part = |seq, bytes| Sent {
+            seq,
+            bytes,
+            keyframe: false,
+            fill: true,
+        };
+        p.sent(part(1, 1_000_000), t);
+        p.ack(1, t + Duration::from_millis(20));
+        assert!(p.burst() > 1024 * 1024);
+        // The phone lost its signal: this part took a whole second.
+        let later = t + Duration::from_secs(5);
+        p.sent(part(2, 250_000), later);
+        p.ack(2, later + Duration::from_secs(1));
+        assert_eq!(p.rate(), Some(250_000));
+        assert_eq!(p.burst(), 62_500);
     }
 }

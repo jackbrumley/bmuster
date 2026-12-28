@@ -7,8 +7,8 @@
 //! deliberate change.
 
 use bmuster_desktop::frame::{
-    cursor_position, cursor_shape, tile_batches, CursorContext, FrameInfo, Tile, TileData,
-    HEADER_LEN,
+    cursor_position, cursor_shape, detail_part, tile_batches, CursorContext, FrameInfo, Tile,
+    TileData, HEADER_LEN,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -38,10 +38,11 @@ fn tiles_payload(tiles: &[Tile]) -> Value {
             let (format, length) = match &tile.data {
                 TileData::Jpeg(bytes) => (1, bytes.len()),
                 TileData::Solid(_) => (3, 4),
+                TileData::Forget => (4, 0),
             };
             let rgba = match &tile.data {
                 TileData::Solid(rgba) => json!(rgba),
-                TileData::Jpeg(_) => Value::Null,
+                TileData::Jpeg(_) | TileData::Forget => Value::Null,
             };
             json!({ "x": tile.x, "y": tile.y, "w": tile.w, "h": tile.h, "format": format, "length": length, "rgba": rgba })
         })
@@ -116,6 +117,38 @@ fn golden() -> Vec<(String, Vec<u8>, Value)> {
         "tile-split-1.bin".into(),
         batches[1].clone(),
         tiles_payload(&tiles[2..]),
+    ));
+    // Sharp tiles of a detail grid, one of them out of date.
+    let detail = FrameInfo {
+        display: 0,
+        seq: 9,
+        pts: 2_000_000,
+        width: 1200,
+        height: 700,
+        keyframe: false,
+        size_changed: false,
+    };
+    let tiles = vec![
+        Tile {
+            w: 128,
+            h: 128,
+            ..solid_tile(128, 0, [1, 2, 3, 255])
+        },
+        jpeg_tile(1152, 640, 48, 60),
+        Tile {
+            data: TileData::Forget,
+            ..jpeg_tile(0, 0, 128, 128)
+        },
+    ];
+    let Value::Object(mut payload) = tiles_payload(&tiles) else {
+        unreachable!()
+    };
+    payload.insert("kind".into(), json!("detail"));
+    payload.insert("grid".into(), json!(3));
+    out.push((
+        "detail-part.bin".into(),
+        detail_part(detail, 3, &tiles),
+        Value::Object(payload),
     ));
     let context = CursorContext {
         display: 0,

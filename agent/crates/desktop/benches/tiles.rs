@@ -104,6 +104,7 @@ fn main() {
                     .map(|t| match &t.data {
                         bmuster_desktop::frame::TileData::Jpeg(b) => b.len() + 13,
                         bmuster_desktop::frame::TileData::Solid(_) => 17,
+                        bmuster_desktop::frame::TileData::Forget => 13,
                     })
                     .sum()
             };

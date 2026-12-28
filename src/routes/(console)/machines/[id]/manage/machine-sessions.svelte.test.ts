@@ -52,6 +52,9 @@ const DESKTOP: MachineSessionView = {
 			bytesPerSecond: 256_000,
 			droppedFrames: 3,
 			tiles: 9000,
+			views: 4,
+			readableMsAvg: 612.4,
+			sharpMsAvg: 1840,
 			backend: 'kms'
 		}
 	]
@@ -84,6 +87,9 @@ describe('Manage tab: Sessions list (SPEC-DIAGNOSTICS D10)', () => {
 			.toBeVisible();
 		await expect
 			.element(screen.getByText(/kms: 600 frames in 30 s, capture 4.5 ms, encode 7.3 ms/))
+			.toBeVisible();
+		await expect
+			.element(screen.getByText(/4 zoomed views readable in 612 ms and sharp in 1840 ms/))
 			.toBeVisible();
 		await screen.getByText('Timeline, 3 steps').click();
 		await expect.element(screen.getByText('+310 ms backend kms')).toBeVisible();

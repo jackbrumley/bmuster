@@ -108,6 +108,9 @@ function gather(database: Queryable, machineId: string, sinceMs: number): Map<st
 				bytesPerSecond: stats.data.bytesPerSecond,
 				droppedFrames: stats.data.droppedFrames,
 				tiles: stats.data.tiles,
+				views: stats.data.views,
+				readableMsAvg: stats.data.readableMsAvg,
+				sharpMsAvg: stats.data.sharpMsAvg,
 				backend: stats.data.backend
 			});
 		}

@@ -1,6 +1,6 @@
 # SPEC-DESKTOP-VIEWPORT: Display picker, laptop zoom and sharper zoomed views
 
-**Status:** IMPLEMENTED (v0.5.5).
+**Status:** IMPLEMENTED (v0.5.5). "Sharper zoomed views", V4, V6 and the crop parts of V5 were replaced in v0.7.0 by [SPEC-SHARP-PICTURE](SPEC-SHARP-PICTURE.md).
 
 ## Problem
 

@@ -102,6 +102,11 @@ pub struct SessionStats {
     pub bytes_per_second: u64,
     pub dropped_frames: u64,
     pub tiles: u64,
+    /// Zoomed views that had to be sent, and how long they took to be
+    /// readable, then sharp (SPEC-SHARP-PICTURE).
+    pub views: u64,
+    pub readable_ms_avg: f64,
+    pub sharp_ms_avg: f64,
     /// `x11`, `kms`, `portal`, `dxgi`, `gdi` or `none`.
     pub backend: String,
 }

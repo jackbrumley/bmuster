@@ -37,6 +37,9 @@ export type Tile = {
 	bytes: Uint8Array;
 };
 
+/** A sharp tile of a detail grid (SPEC-SHARP-PICTURE), or word that a kept one is out of date. */
+export type DetailTile = Omit<Tile, 'format'> & { format: TileFormat | 'forget' };
+
 /** A JPEG keyframe covers the whole 64×64 tile grid, including its shorter edge tiles. */
 export function coversFrame(
 	size: Pick<FrameHeader, 'width' | 'height'>,
@@ -73,6 +76,7 @@ export function coversFrame(
 export type DesktopFrame =
 	| { kind: 'h264'; header: FrameHeader; data: Uint8Array }
 	| { kind: 'tiles'; header: FrameHeader; tiles: Tile[] }
+	| { kind: 'detail'; header: FrameHeader; grid: number; tiles: DetailTile[] }
 	| {
 			kind: 'cursor-shape';
 			header: FrameHeader;
@@ -112,6 +116,10 @@ function tileFormat(code: number): TileFormat | undefined {
 	}
 }
 
+function detailFormat(code: number): TileFormat | 'forget' | undefined {
+	return code === 4 ? 'forget' : tileFormat(code);
+}
+
 function readHeader(view: DataView): FrameHeader {
 	return {
 		type: view.getUint8(0),
@@ -125,19 +133,25 @@ function readHeader(view: DataView): FrameHeader {
 	};
 }
 
-function readTiles(view: DataView, bytes: Uint8Array): Tile[] | string {
-	if (view.byteLength < HEADER_LENGTH + 2) {
+/** The tiles from `start` on: their count, then each one. */
+function readTiles<Format extends string>(
+	view: DataView,
+	bytes: Uint8Array,
+	start: number,
+	formatOf: (code: number) => Format | undefined
+): (Omit<Tile, 'format'> & { format: Format })[] | string {
+	if (view.byteLength < start + 2) {
 		return 'a tile batch without its count';
 	}
-	const count = view.getUint16(HEADER_LENGTH, true);
-	const tiles: Tile[] = [];
-	let at = HEADER_LENGTH + 2;
+	const count = view.getUint16(start, true);
+	const tiles: (Omit<Tile, 'format'> & { format: Format })[] = [];
+	let at = start + 2;
 	for (let index = 0; index < count; index += 1) {
 		if (at + 13 > view.byteLength) {
 			return `tile ${index} is cut short`;
 		}
 		const length = view.getUint32(at + 9, true);
-		const format = tileFormat(view.getUint8(at + 8));
+		const format = formatOf(view.getUint8(at + 8));
 		if (format === undefined) {
 			return `tile ${index} has an unknown format`;
 		}
@@ -178,7 +192,7 @@ export function parseFrame(bytes: Uint8Array): ParsedFrame {
 				frame: { kind: 'h264', header, data: bytes.subarray(HEADER_LENGTH) }
 			};
 		case 2: {
-			const tiles = readTiles(view, bytes);
+			const tiles = readTiles(view, bytes, HEADER_LENGTH, tileFormat);
 			return typeof tiles === 'string'
 				? bad(tiles)
 				: { kind: 'frame', frame: { kind: 'tiles', header, tiles } };
@@ -213,6 +227,15 @@ export function parseFrame(bytes: Uint8Array): ParsedFrame {
 					visible: view.getUint8(HEADER_LENGTH + 12) !== 0
 				}
 			};
+		case 5: {
+			const tiles = readTiles(view, bytes, HEADER_LENGTH + 4, detailFormat);
+			return typeof tiles === 'string'
+				? bad(tiles)
+				: {
+						kind: 'frame',
+						frame: { kind: 'detail', header, grid: view.getUint32(HEADER_LENGTH, true), tiles }
+					};
+		}
 		default:
 			return bad(`an unknown frame type ${header.type}`);
 	}

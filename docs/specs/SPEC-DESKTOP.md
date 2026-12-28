@@ -67,7 +67,7 @@ Every binary message from the agent starts with a 20-byte header. Integers are l
 
 | Offset | Size | Field     | Meaning                                                                                                |
 | :----- | :--- | :-------- | :----------------------------------------------------------------------------------------------------- |
-| 0      | u8   | `type`    | `1` H.264 access unit, `2` tile batch, `3` cursor shape, `4` cursor position                           |
+| 0      | u8   | `type`    | `1` H.264 access unit, `2` tile batch, `3` cursor shape, `4` cursor position, `5` sharp tiles          |
 | 1      | u8   | `display` | Index into the current `displays` list                                                                 |
 | 2      | u8   | `flags`   | bit 0 keyframe, bit 1 size changed (new width and height), bit 2 last part of a frame; other bits zero |
 | 3      | u8   | `version` | Format version, `1`. The browser closes the session with a clear message on any other value            |
@@ -82,6 +82,7 @@ Every binary message from the agent starts with a 20-byte header. Integers are l
 - **Tile batch (`2`).** `count: u16`, then per tile `x: u16, y: u16, w: u16, h: u16, format: u8, length: u32, bytes`. Formats: `1` JPEG, `2` WebP, `3` solid colour (4 bytes RGBA, no image). Tiles are 64×64 on a grid from the frame's top-left; edge tiles are smaller. A keyframe covers the whole frame. A large frame may be split across several batches with the same `seq`; bit 2 marks the last one, and the browser draws and acknowledges only when it has it.
 - **Cursor shape (`3`).** `id: u32, hotspotX: u16, hotspotY: u16`, then a PNG. Sent once per new shape; afterwards only the id is referenced.
 - **Cursor position (`4`).** `id: u32, x: i32, y: i32, visible: u8`, in encoded-frame pixels. The browser draws the cursor over the canvas, so pointer movement costs no video. Watch-only viewers see the remote cursor this way.
+- **Sharp tiles (`5`).** `grid: u32`, then a tile batch of 128×128 tiles for the zoomed picture, with one more format: `4` forget, no bytes (SPEC-SHARP-PICTURE).
 
 ### 4.3 Keyframes, pacing and acknowledgements
 
@@ -91,7 +92,7 @@ Every binary message from the agent starts with a 20-byte header. Integers are l
 - **Drop before encoding, never after.** When the window is full, the agent skips that capture tick. Changed areas accumulate (XDamage, DXGI dirty rects), so the next frame carries every change. An encoded H.264 frame is always sent, because dropping one would break the chain until the next keyframe.
 - **Frame rate.** The agent captures at most at the chosen rate (default 30 for H.264, 15 for tiles) and sends nothing when the screen has not changed. The effective rate is the lower of the chosen rate and what the acks allow.
 - **Auto quality.** With quality on Auto, the agent picks the highest level the link sustains, judged from the acknowledgement round trips (section 20). Version 1 lowered the JPEG quality one step after frames waited on the window for 2 s, and raised it after 10 s with the window never full.
-- **Backlog guard.** If no ack arrives for 10 s, the agent stops sending frames (cursor messages continue) and sends `{type: 'stalled'}`. A new ack or a keyframe request resumes it with a keyframe.
+- **Backlog guard.** If the browser is silent for 10 s with frames unacknowledged, the agent stops sending frames (cursor messages continue) and sends `{type: 'stalled'}`. A new ack carries on from where it was, and a keyframe request starts again with a keyframe.
 
 ### 4.4 Codecs
 

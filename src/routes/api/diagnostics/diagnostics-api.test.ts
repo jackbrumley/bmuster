@@ -414,7 +414,7 @@ describe('diagnostics endpoints (SPEC-AGENT-LOGS AL11)', () => {
 		);
 	});
 
-	it('D9: sessions join the server entries to the shipped timeline and figures, audited', async () => {
+	it('D9, S13: sessions join the server entries to the shipped timeline and figures, audited', async () => {
 		const { admin, token, machineId } = await setUp();
 		const sessionId = crypto.randomUUID();
 		const detail = { type: 'desktop', mode: 'control', session: sessionId };
@@ -473,6 +473,9 @@ describe('diagnostics endpoints (SPEC-AGENT-LOGS AL11)', () => {
 							bytesPerSecond: 250_000,
 							droppedFrames: 3,
 							tiles: 9000,
+							views: 4,
+							readableMsAvg: 612,
+							sharpMsAvg: 1840,
 							backend: 'kms'
 						})
 					},
@@ -505,7 +508,8 @@ describe('diagnostics endpoints (SPEC-AGENT-LOGS AL11)', () => {
 				ended: { kind: 'ended', how: 'Closed by the viewer' }
 			},
 			timeline: { kind: 'shipped', outcome: 'ended' },
-			stats: [{ backend: 'kms', framesSent: 600 }]
+			// S13: how long zoomed views took (SPEC-SHARP-PICTURE).
+			stats: [{ backend: 'kms', framesSent: 600, views: 4, readableMsAvg: 612, sharpMsAvg: 1840 }]
 		});
 		expect(sessions.find((session) => session.sessionId === failedId)).toMatchObject({
 			kind: 'terminal',

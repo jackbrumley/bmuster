@@ -41,7 +41,7 @@
 	import StageOverlay from './stage-overlay.svelte';
 	import { connectingTitle, stageGeometry, stageViewport } from './stage-state.ts';
 	import UnderScreenInput from './under-screen-input.svelte';
-	import { visibleRegion } from './viewport-crop.ts';
+	import { visibleRegion } from './visible-region.ts';
 	import { watchViewport } from './viewport-watch.ts';
 	import { NO_ZOOM, visibleArea, zoomAt, type Zoom } from './zoom.ts';
 
@@ -220,7 +220,14 @@
 			frameSize !== undefined && display !== undefined
 				? visibleRegion({ ...pictureBox, left: 0, top: 0 }, frameSize, display, zoom)
 				: undefined;
-		session?.updateCrop(visible, display, zoom.scale);
+		session?.lookAt(visible, zoom.scale);
+	});
+
+	// The sharp tiles follow the zoom, and show as they arrive.
+	$effect(() => {
+		if (session !== undefined && frameSize !== undefined && session.detailRevision > 0) {
+			session.drawDetail(pictureBox, frameSize, zoom);
+		}
 	});
 
 	/** Until the first picture arrives the stage waits under the veil, saying what it waits for. */
@@ -480,10 +487,7 @@
 		bind:pictureWidth
 		bind:pictureHeight
 		filling={screenMode.filling}
-		{frameSize}
-		{display}
 		{zoom}
-		crop={session?.crop}
 	/>
 	<StageOverlay
 		screen={running ? session?.screen : undefined}

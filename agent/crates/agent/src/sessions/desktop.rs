@@ -340,6 +340,9 @@ pub(super) fn stats_of(session_id: &str, report: &FiguresReport) -> SessionStats
         },
         dropped_frames: figures.dropped_frames,
         tiles: figures.tiles_sent,
+        views: figures.views.readable,
+        readable_ms_avg: average(figures.views.readable_time, figures.views.readable),
+        sharp_ms_avg: average(figures.views.sharp_time, figures.views.sharp),
         backend: report.backend.to_string(),
     }
 }

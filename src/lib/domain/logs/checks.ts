@@ -53,6 +53,10 @@ export type SessionStatsView = {
 	bytesPerSecond: number;
 	droppedFrames: number;
 	tiles: number;
+	/** Zoomed views that had to be sent, and how long they took to be readable, then sharp. */
+	views: number;
+	readableMsAvg: number;
+	sharpMsAvg: number;
 	backend: string;
 };
 
@@ -92,5 +96,9 @@ export function stepLine(step: TimelineStepView): string {
 /** A desktop interval in a few words. */
 export function statsLine(stats: SessionStatsView): string {
 	const seconds = Math.max(1, Math.round(stats.intervalMs / 1000));
-	return `${stats.backend}: ${stats.framesSent} frames in ${seconds} s, capture ${stats.captureMsAvg.toFixed(1)} ms, encode ${stats.encodeMsAvg.toFixed(1)} ms, ${Math.round(stats.bytesPerSecond / 1024)} KiB/s, ${stats.droppedFrames} dropped, ${stats.tiles} tiles`;
+	const zoomed =
+		stats.views === 0
+			? ''
+			: `, ${stats.views} zoomed views readable in ${Math.round(stats.readableMsAvg)} ms and sharp in ${Math.round(stats.sharpMsAvg)} ms`;
+	return `${stats.backend}: ${stats.framesSent} frames in ${seconds} s, capture ${stats.captureMsAvg.toFixed(1)} ms, encode ${stats.encodeMsAvg.toFixed(1)} ms, ${Math.round(stats.bytesPerSecond / 1024)} KiB/s, ${stats.droppedFrames} dropped, ${stats.tiles} tiles${zoomed}`;
 }

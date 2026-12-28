@@ -11,6 +11,7 @@
 
 mod clipboard;
 mod cursor;
+mod detail;
 mod following;
 mod video;
 mod viewport;
@@ -23,13 +24,14 @@ use crate::control::{
 use crate::input::{InputBackend, InputController, InputResult};
 use crate::pacing::{Pacer, TickDecision};
 use cursor::CursorTracker;
+use detail::Allowance;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 pub use video::Figures;
 use video::Video;
-use viewport::{Picture, ViewportCrop};
+use viewport::{DetailView, Picture};
 
 /// Desktop sessions allowed at once on one machine (R15).
 pub const MAX_SESSIONS: usize = 4;
@@ -98,7 +100,7 @@ pub struct DesktopSession {
     logged_types: HashSet<String>,
     viewport: Option<Viewport>,
     scale: Scale,
-    crop: ViewportCrop,
+    view: DetailView,
     ended: Option<EndReason>,
     /// Set when the session follows the screen instead of holding one.
     follow: Option<following::Follow>,
@@ -145,7 +147,7 @@ impl DesktopSession {
             logged_types: HashSet::new(),
             viewport: None,
             scale: Scale::Fit,
-            crop: ViewportCrop::default(),
+            view: DetailView::default(),
             ended: None,
             follow: None,
             wants_all: false,
@@ -241,7 +243,7 @@ impl DesktopSession {
             ClientMessage::Hello {
                 codecs,
                 viewport,
-                viewport_crop,
+                detail_tiles,
             } => {
                 if !codecs.contains(&Codec::Jpeg) {
                     out.push(error(
@@ -253,7 +255,7 @@ impl DesktopSession {
                 }
                 self.greeted = true;
                 self.viewport = Some(viewport);
-                self.crop.set_supported(viewport_crop);
+                self.view.set_supported(detail_tiles);
                 // A new page has no cursor shapes and no stream yet.
                 self.cursor.restart();
                 self.video.restart();
@@ -261,13 +263,17 @@ impl DesktopSession {
                 out.push(self.displays_message());
                 out.push(self.state_message());
             }
-            ClientMessage::ViewportCrop {
+            ClientMessage::DetailView {
                 generation,
                 region,
                 zoom,
             } => {
+                if region.is_none() {
+                    // The browser dropped its tiles, however soon it zooms in again.
+                    self.video.left_detail();
+                }
                 let bounds = self.current_rect();
-                self.crop.request(generation, region, zoom, bounds);
+                self.view.request(generation, region, zoom, bounds);
             }
             ClientMessage::AskApproval => self.request_screen_approval(now, out),
             ClientMessage::Keyframe => {
@@ -277,6 +283,7 @@ impl DesktopSession {
             }
             ClientMessage::Ack { seq } => {
                 self.pacer.ack(seq, now);
+                self.video.acknowledged(seq, now);
             }
             ClientMessage::SelectDisplay { display } => {
                 let view = if display == ALL_DISPLAYS {
@@ -303,7 +310,7 @@ impl DesktopSession {
                     return;
                 }
                 self.wants_all = view == View::All;
-                self.crop.reset();
+                self.view.reset();
                 self.video.refresh();
                 self.pacer.force_keyframe();
                 self.cursor.forget_position();
@@ -316,9 +323,7 @@ impl DesktopSession {
                 auto_start,
             } => {
                 let start = auto_start.unwrap_or(crate::auto_quality::START);
-                if self.pacer.set_quality(quality, start, now) {
-                    self.video.refresh();
-                }
+                self.pacer.set_quality(quality, start, now);
                 self.pacer.set_max_fps(max_fps);
                 self.scale = scale;
                 out.extend(self.auto_news());
@@ -384,7 +389,7 @@ impl DesktopSession {
             list,
             current,
             all_screens: self.capturer.can_show_all(),
-            viewport_generation: self.crop.generation(),
+            viewport_generation: self.view.generation(),
         })
     }
 
@@ -402,7 +407,7 @@ impl DesktopSession {
         match self.capturer.poll_layout() {
             Ok(true) => {
                 self.release_all();
-                self.crop.reset();
+                self.view.reset();
                 self.video.refresh();
                 self.pacer.force_keyframe();
                 out.push(self.displays_message());
@@ -434,21 +439,37 @@ impl DesktopSession {
                 let picture = Picture {
                     scale: self.scale,
                     viewport: self.viewport,
-                    crop: self.crop.active(now),
+                    view: self.view.active(now),
                     display: self.current_rect(),
                 };
-                let quality = self.pacer.jpeg_quality();
-                let pts = self.pts(now);
+                let only_refresh = self.pacer.only_refresh_wanted();
+                let tick = video::Tick {
+                    now,
+                    pts: self.pts(now),
+                    keyframe,
+                    only_refresh,
+                    allowance: Allowance {
+                        bytes: self.pacer.burst(),
+                        quality: self.pacer.jpeg_quality(),
+                        rate: self.pacer.rate(),
+                    },
+                };
                 match self.video.produce(
                     &mut *self.capturer,
-                    picture,
-                    keyframe,
-                    quality,
-                    pts,
+                    &picture,
+                    self.view.generation(),
+                    tick,
                     &mut out,
                 ) {
-                    Ok(Some(sent)) => self.pacer.sent(sent.seq, now, sent.keyframe),
-                    Ok(None) => {}
+                    Ok(all) => {
+                        if only_refresh {
+                            // Shown now, or owed until the viewer zooms out.
+                            self.pacer.defer_refresh();
+                        }
+                        for sent in all {
+                            self.pacer.sent(sent, now);
+                        }
+                    }
                     Err(message) => {
                         out.extend(self.capture_failed(now, &message));
                         return out;
@@ -456,7 +477,7 @@ impl DesktopSession {
                 }
             }
         }
-        if let Some(stream) = self.video.cursor_stream() {
+        if let Some(stream) = self.video.stream() {
             let rect = self.current_rect();
             let (seq, pts) = (self.video.seq(), self.pts(now));
             self.cursor

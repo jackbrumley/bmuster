@@ -96,10 +96,7 @@ impl TileEncoder {
                         continue;
                     }
                 }
-                let data = match solid_colour(frame, rect) {
-                    Some(bgrx) => TileData::Solid([bgrx[2], bgrx[1], bgrx[0], 255]),
-                    None => TileData::Jpeg(encode_jpeg(frame, rect, quality, &mut self.scratch)?),
-                };
+                let data = encode_tile(frame, rect, quality, &mut self.scratch)?;
                 copy_rect(frame, shown, rect);
                 tiles.push(Tile {
                     x: rect.x as u16,
@@ -112,6 +109,19 @@ impl TileEncoder {
         }
         Ok(EncodedFrame { tiles, keyframe })
     }
+}
+
+/// One tile of `frame`: its colour when it has only one, or a JPEG.
+pub fn encode_tile(
+    frame: &Frame,
+    rect: Rect,
+    quality: u8,
+    scratch: &mut Vec<u8>,
+) -> Result<TileData, EncodeError> {
+    Ok(match solid_colour(frame, rect) {
+        Some(bgrx) => TileData::Solid([bgrx[2], bgrx[1], bgrx[0], 255]),
+        None => TileData::Jpeg(encode_jpeg(frame, rect, quality, scratch)?),
+    })
 }
 
 fn row_range(rect: Rect) -> std::ops::Range<usize> {

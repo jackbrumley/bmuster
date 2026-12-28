@@ -6,11 +6,13 @@ import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import '#lib/ui/design-tokens.css';
 import GuestPage from '../../../../s/[token]/guest-page.svelte';
 import {
+	batch,
 	CONTROL,
 	open,
 	openPopOut,
 	posted,
 	renderTab,
+	sentTypes,
 	SESSION,
 	stubDesktopServer
 } from './desktop-test-harness.ts';
@@ -71,6 +73,24 @@ function stubTickets(ticket: string): void {
 		vi.fn(() => Promise.resolve(Response.json({ kind: 'issued', browserTicket: ticket })))
 	);
 }
+
+describe('a machine whose agent has no sharp tiles', () => {
+	it('S11: offers them, and carries on with the whole picture when the agent does not answer', async () => {
+		const { screen, socket } = await open(CONTROL, 'Connect');
+		expect(socket.messages()).toContainEqual(
+			expect.objectContaining({ type: 'hello', detailTiles: true })
+		);
+		socket.receive(batch(1, 1 | 4, [{ x: 0, y: 0, rgb: [1, 2, 3] }]));
+		await expect.poll(() => socket.messages()).toContainEqual({ type: 'ack', seq: 1 });
+		await screen.getByRole('button', { name: 'Zoom', exact: true }).click();
+		await screen.getByRole('button', { name: 'Zoom in' }).click();
+		// Longer than a zoom takes to settle.
+		await new Promise((done) => {
+			setTimeout(done, 300);
+		});
+		expect(sentTypes(socket)).not.toContain('detail-view');
+	});
+});
 
 describe('the display a session opens on', () => {
 	it('PS5: a pick is remembered; what the machine shows by itself is not', async () => {

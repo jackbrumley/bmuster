@@ -15,6 +15,28 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.7.0',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'Update the server and the agents first: a machine on an older agent shows a blurry picture when zoomed until it is updated',
+				'On a phone on mobile data, open a large desktop with Quality on High, zoom in on a page of text and pan across it: the text is readable within a second or two of stopping and then sharpens, and going back to where you were is sharp at once',
+				'Do the same on Wi-Fi: the zoomed picture is sharp almost straight away',
+				'Zoomed in, type in a text editor and scroll a page: the changes show as they happen, and nothing old stays on the screen',
+				'Zoomed in, switch to another screen and to All screens, and lock the machine: nothing from the earlier screen stays',
+				'Zoom from the middle of a pinch, out to Fit and in again: no seams or tiles in the wrong place',
+				'Zoom in on a Windows machine and on a Linux machine, in the tab, in full screen and in a pop-out window',
+				'Afterwards, open the Manage tab of the machine: the session shows how long zoomed views took to be readable and sharp'
+			]
+		},
+		changes: [
+			'Zoomed in, the picture sharpens much sooner on mobile data: it shows piece by piece from the middle, readable first and then at full quality',
+			'Panning a zoomed picture sends only the parts you have not seen, and going back to a part is sharp at once',
+			'On a slow connection the picture no longer pauses and starts again over and over',
+			'The session list on the Manage tab shows how long zoomed views took to become readable and sharp'
+		]
+	},
+	{
 		version: '0.6.1',
 		testing: {
 			kind: 'steps',
