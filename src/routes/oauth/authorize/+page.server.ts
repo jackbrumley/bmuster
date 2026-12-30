@@ -5,7 +5,7 @@ import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { FORM_ACTION_HEADER } from '#lib/server/hooks/security-headers.ts';
-import { changeProof, recheckRefusal } from '#lib/server/services/auth/recheck.ts';
+import { consentProof, recheckRefusal } from '#lib/server/services/auth/recheck.ts';
 import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import { consentView, decideConsent } from '#lib/server/services/oauth/authorize.ts';
 import { oauthLog } from '#lib/server/services/oauth/oauth-log.ts';
@@ -93,7 +93,7 @@ export const load: PageServerLoad = page.oauth(async ({ url, setHeaders, cookies
 		view,
 		request: requestQuery(params),
 		userName: user.name,
-		proof: changeProof(database, { user, sessionToken }, now)
+		proof: consentProof(database, { user, sessionToken }, now)
 	};
 });
 
@@ -141,7 +141,7 @@ export const actions = {
 				ip: event.getClientAddress(),
 				now: Date.now()
 			},
-			'change',
+			'consent',
 			answerIn(await event.request.formData())
 		);
 		if (refusal !== undefined) {

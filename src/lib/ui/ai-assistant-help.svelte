@@ -28,8 +28,9 @@
 		<AiConnectGuide {serverUrl} />
 		<h3>What it can do</h3>
 		<p>
-			It sees only the machines an access rule opens to AI for you, admins included. Nothing else.
-			The rule gives one of two permissions:
+			It acts as you, so it never reaches a machine you cannot see. An admin chooses whether that is
+			every machine you can see, or only those an access rule opens to AI. It has one of two
+			permissions on each:
 		</p>
 		<ul>
 			<li>
@@ -37,8 +38,8 @@
 				run anything there.
 			</li>
 			<li>
-				AI commands: it can also ask to run commands there, and every command waits for a person to
-				approve it in BMuster. Nothing runs without that approval.
+				AI commands: where you hold Run commands, it can also ask to run commands there, and every
+				command waits for a person to approve it in BMuster. Nothing runs without that approval.
 			</li>
 			<li>Everything it does is in Activity, as you, via the assistant.</li>
 		</ul>

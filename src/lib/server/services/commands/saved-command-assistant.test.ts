@@ -94,16 +94,10 @@ describe('list_saved_commands (SPEC-SAVED-COMMANDS SC15)', () => {
 			}
 		});
 		expect(JSON.stringify(listed)).not.toContain('df -h');
-		// Kim holds AI commands on mint but not Run commands: it would need approval there.
-		const kim = listSavedCommandsTool(tools(await assistantOf('kim')));
-		expect(kim).toMatchObject({
+		// Kim holds AI commands on mint but not Run commands, so nothing is offered (SPEC-MCP M59).
+		expect(listSavedCommandsTool(tools(await assistantOf('kim')))).toMatchObject({
 			kind: 'ok',
-			output: {
-				commands: [
-					{ name: 'Asks first' },
-					{ name: 'Free space', machines: [{ name: 'mint', runsWithoutApproval: false }] }
-				]
-			}
+			output: { commands: [] }
 		});
 	});
 });
@@ -116,7 +110,7 @@ describe('list_saved_commands in plain words (SC31)', () => {
 			people.admin.id,
 			savedFields({ name: 'Asks first', aiUnattended: false, effect: 'changes' })
 		);
-		// Kim may run commands herself on mint, and ask her AI about reception: a mixed list.
+		// Kim may run commands on mint only, so an AI rule on reception adds nothing (SPEC-MCP M59).
 		grantAccess(database, {
 			adminId: people.admin.id,
 			name: 'Kim runs',
@@ -169,12 +163,8 @@ describe('list_saved_commands in plain words (SC31)', () => {
 					{ name: 'Asks first', approval: needsApproval },
 					{
 						name: 'Free space',
-						approval:
-							"Runs at once on the machines marked so; needs a person's approval in BMuster on the others",
-						machines: [
-							{ name: 'mint', runsWithoutApproval: true, approval: atOnce },
-							{ name: 'reception', runsWithoutApproval: false, approval: needsApproval }
-						]
+						approval: atOnce,
+						machines: [{ name: 'mint', runsWithoutApproval: true, approval: atOnce }]
 					}
 				]
 			}
@@ -346,19 +336,16 @@ describe('unattended only when all hold (SC17, SC18)', () => {
 		}
 	});
 
-	it('SC17: a person without Run commands on a machine: approval, never a ticket carrying it', async () => {
+	it('SC17: a person without Run commands on a machine: refused, never a ticket carrying it', async () => {
 		const { tools, assistantOf, tickets } = await setUp();
 		const kim = await assistantOf('kim');
-		const result = await runSavedCommandTool(
-			tools(kim),
-			run({ command: 'Free space', machines: ['mint'] })
-		);
-		expect(result).toMatchObject({
-			kind: 'ok',
-			output: {
-				status: 'pending-approval',
-				message: expect.stringContaining('kim cannot run commands on mint') as unknown
-			}
+		expect(
+			await runSavedCommandTool(tools(kim), run({ command: 'Free space', machines: ['mint'] }))
+		).toEqual({
+			kind: 'error',
+			message: expect.stringContaining(
+				'does not hold the Run commands permission on mint'
+			) as unknown
 		});
 		expect(tickets).toEqual([]);
 	});
@@ -568,7 +555,7 @@ describe('server switch (SC21)', () => {
 
 describe('audit (SC22)', () => {
 	it('SC22: "<person> via <assistant>, pre-approved saved command <name>"; requests say why', async () => {
-		const { database, people, tools, pat, assistantOf } = await setUp();
+		const { database, people, tools, pat } = await setUp();
 		await runSavedCommandTool(tools(pat), run({ command: 'Free space', machines: ['mint'] }));
 		const started = listAudit(database, 50).filter((entry) => entry.kind === 'command-run-started');
 		expect(started).toHaveLength(1);
@@ -585,17 +572,15 @@ describe('audit (SC22)', () => {
 			kind: 'user',
 			name: 'pat via Claude Code, pre-approved saved command Free space'
 		});
-		await runSavedCommandTool(
-			tools(await assistantOf('kim')),
-			run({ command: 'Free space', machines: ['mint'] })
-		);
+		writeUnattendedAllowed(database, changedBy(people.admin.id), false, Date.now());
+		await runSavedCommandTool(tools(pat), run({ command: 'Free space', machines: ['mint'] }));
 		expect(
 			listAudit(database, 50).find((record) => record.kind === 'command-run-requested')
 		).toMatchObject({
 			detail: {
 				'saved command': 'Free space (version 1)',
 				'needs approval because': expect.stringContaining(
-					'kim cannot run commands on mint'
+					'this server does not let AI run saved commands without approval'
 				) as unknown
 			}
 		});

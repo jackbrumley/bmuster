@@ -250,7 +250,7 @@ describe('RC7: commands under a rule that asks first', () => {
 			if (asked.kind !== 'requested') throw new Error(asked.message);
 			askFirst('patAi', PAT_RULE);
 			if (side === 'approver') {
-				// Her AI commands no longer ask, so only running the command as her does.
+				// Nothing asks first for the assistant now, but the approver's own rule still does.
 				grantAccess(database, {
 					adminId: people.admin.id,
 					name: 'AI unattended',
@@ -273,7 +273,7 @@ describe('RC7: commands under a rule that asks first', () => {
 });
 
 describe('RC7: an AI assistant’s storage tools under a rule that asks first', () => {
-	const ALL: Permission[] = ['view', 'ai-view', 'ai-commands', 'files'];
+	const ALL: Permission[] = ['view', 'run-commands', 'ai-view', 'ai-commands', 'files'];
 
 	it('RC7: reads, rescans and clean-ups are refused, and never reach the machine', async () => {
 		const { tools, asking, machineId, agent } = await setUpStorageAssistant(ALL, 'ask');

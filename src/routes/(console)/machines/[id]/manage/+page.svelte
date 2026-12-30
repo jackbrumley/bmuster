@@ -137,6 +137,7 @@
 	origin={page.url.origin}
 	downloads={data.downloads}
 	localTls={data.localTls}
+	hosting={data.hosting}
 />
 
 <MachineLogs

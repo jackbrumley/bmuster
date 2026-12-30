@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import type { Grant } from '#lib/domain/access/access.ts';
 import type { ClipboardOffer } from '#lib/domain/session-files/session-files.ts';
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
+import ToastHost from '#lib/ui/toast-host.svelte';
 import { showToast, toasts } from '#lib/ui/toast.svelte.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
@@ -675,13 +676,16 @@ describe('notices and toasts over the screen', () => {
 			.toBeVisible();
 	});
 
-	it('DP6: a toast shows inside the browser full screen', async () => {
+	it('DP6: a toast shows over the browser full screen', async () => {
+		await render(ToastHost);
 		await openTab();
 		await goFullScreen();
 		showToast('Copied from the machine', 'success');
+		// A popover opened after full screen is drawn over it.
 		await expect
-			.poll(() => document.fullscreenElement?.textContent ?? '')
+			.poll(() => document.querySelector(':popover-open')?.textContent ?? '')
 			.toContain('Copied from the machine');
+		expect(document.fullscreenElement).not.toBeNull();
 	});
 
 	it('DP7: the pop-out shares the clipboard on focus and remembers the touch input choice', async () => {

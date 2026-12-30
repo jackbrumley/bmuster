@@ -18,8 +18,9 @@ export function refusalReply(
 }
 
 /**
- * A security change (SPEC-RECHECK A3): the person proves it is them in this very request, every
- * time, before the handler sees it. Inside `route.admin`, which checks who they are first:
+ * A security change (SPEC-RECHECK A3, RC11): the person proves it is them in this very request, or
+ * did within 10 minutes in this browser session, before the handler sees it. Inside
+ * `route.admin`, which checks who they are first:
  *
  * ```ts
  * export const DELETE: RequestHandler = route.admin(rechecked(({ params }, { user }) => …));

@@ -3,7 +3,13 @@ import type { ChangeProof, RecheckNeeded } from '#lib/domain/auth/sign-in-check.
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { RecheckRequest } from '#lib/schemas/auth/recheck.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
-import { proofOf, reconfirmSignIn, SIGN_IN_AGAIN, signInCheck } from './recent-sign-in.ts';
+import {
+	answeredWithin,
+	proofOf,
+	reconfirmSignIn,
+	SIGN_IN_AGAIN,
+	signInCheck
+} from './recent-sign-in.ts';
 
 /**
  * Asking who is there again, before it matters (SPEC-RECHECK part A): **security work**. One
@@ -11,14 +17,15 @@ import { proofOf, reconfirmSignIn, SIGN_IN_AGAIN, signInCheck } from './recent-s
  * permanent. Everything that asks goes through here, so the windows and words are in one place:
  *
  * - `opening` a terminal, desktop or files session, or making a share link: within 12 hours.
- * - a security `change`: every time, whatever the last check; within 10 minutes for someone with
- *   no password, who can only sign in again.
+ * - a security `change`: an answer typed within 10 minutes in this browser session (RC11); signing
+ *   in alone does not count, except for someone with no password, who can only sign in again.
+ * - `consent` to an AI assistant: every time (RC14), because another program opens that page.
  * - a `command` run or approval (SPEC-COMMANDS C10), and a provider `link`: within 10 minutes.
  */
 
 const OPENING_WITHIN_MS = 12 * 60 * 60_000;
 
-type Purpose = 'opening' | 'change' | 'command' | 'link';
+type Purpose = 'opening' | 'change' | 'consent' | 'command' | 'link';
 
 /** Who is asking from the console: the person, and the session their browser holds. */
 export type ConsoleCaller = { user: ConsoleUser; sessionToken: string };
@@ -36,6 +43,7 @@ type Paused = { kind: 'refused'; status: 429; message: string };
 const STALE: Record<Purpose, string> = {
 	opening: 'You last signed in more than 12 hours ago.',
 	change: 'This change needs to know it is you.',
+	consent: 'This change needs to know it is you.',
 	command: 'You signed in more than 10 minutes ago.',
 	link: 'You signed in more than 10 minutes ago.'
 };
@@ -43,6 +51,7 @@ const STALE: Record<Purpose, string> = {
 const TO_DO: Record<Purpose, string> = {
 	opening: 'to open this',
 	change: 'to make it',
+	consent: 'to make it',
 	command: 'to run it',
 	link: 'to link it'
 };
@@ -95,20 +104,29 @@ function alreadyProved(
 ): boolean {
 	const { database, user, sessionToken, now } = asking;
 	const withinMs = purpose === 'opening' ? OPENING_WITHIN_MS : COMMAND_LIMITS.recentSignInMs;
-	// A change asks every time of anyone who has something to type.
-	return (
-		(purpose !== 'change' || proofOf(database, user.id) === 'sign-in-again') &&
-		signInCheck(database, sessionToken, user.id, withinMs, now).kind === 'recent'
-	);
+	const recent = () =>
+		signInCheck(database, sessionToken, user.id, withinMs, now).kind === 'recent';
+	switch (purpose) {
+		case 'opening':
+		case 'command':
+		case 'link':
+			return recent();
+		case 'change':
+			return proofOf(database, user.id) === 'sign-in-again'
+				? recent()
+				: answeredWithin(database, sessionToken, withinMs, now);
+		case 'consent':
+			return proofOf(database, user.id) === 'sign-in-again' && recent();
+	}
 }
 
 /** What the consent page asks for beside Allow, which `recheckRefusal` then checks. */
-export function changeProof(database: Queryable, caller: ConsoleCaller, now: number): ChangeProof {
-	if (alreadyProved({ ...caller, database, now }, 'change')) {
+export function consentProof(database: Queryable, caller: ConsoleCaller, now: number): ChangeProof {
+	if (alreadyProved({ ...caller, database, now }, 'consent')) {
 		return { kind: 'none' };
 	}
 	const ask = proofOf(database, caller.user.id);
-	return { kind: ask, message: messageFor('change', ask) };
+	return { kind: ask, message: messageFor('consent', ask) };
 }
 
 /** Checks the answer the request carried: undefined to go ahead, else what to say and ask. */

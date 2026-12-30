@@ -604,3 +604,46 @@ M49–M57 are built. Where the build differs from the criteria, or settles somet
 - **Help panel.** Not changed: it describes the permissions and approving, and lists no tools.
 - **Tests.** M49–M52 in `services/mcp/storage-tools.test.ts`; M53–M56 in `services/sessions/cleanup-requests.test.ts`; the card in `(console)/approvals/clean-ups/[id=uuid]/cleanup-approval-card.svelte.test.ts`, the page row in `approvals-page.svelte.test.ts`, 360 px light and dark in `phone-overflow-ai.svelte.test.ts`; the scripted client in `tests/integration/mcp-conformance-storage.test.ts` (get_storage, then clean_up_storage pending, approved through the console route, running and finished through get_cleanup_result, and an id outside the list refused); M57 in `mcp-conformance.test.ts`; the output schemas join the M12 snapshot. The fake files agent can now be given its largest files and root sub-folders.
 - **Not done here.** The version bump and changelog entry are left for the release step. Not tried against a real agent or a real assistant.
+
+---
+
+# Addition: an assistant reaches only what its person can (0.7.1)
+
+**Status:** `IMPLEMENTED (v0.7.1)` · approved 2026-12-30 (Jack: "go ahead on all decisions"). Reported by Jack. **Security work:** it changes access rules and AI access.
+
+## Problem
+
+1. **"Let AI view all machines" also opens every machine to the people.** Every permission includes `view`, so the rule it adds lets everyone in the connect group see every machine in the console too. The confirmation speaks only of their assistants.
+2. **An assistant can ask for more than its person may do.** `ai-commands` does not need `run-commands`, so it can ask to run a command on a machine where its person may not. Someone else must still approve it.
+3. **The panel is hard to follow.** It counts machines for the group, not for a person, and says 0 until an admin finds Access rules.
+
+## Design
+
+1. **The person's own access is the limit,** checked on every call: an assistant sees a machine only where its person has `view`, and asks to run commands only where its person has `run-commands`. An admin's assistant is limited by the admin's access, which is every machine; signed in as a member, by the member's.
+2. **One choice replaces the two buttons:** "What may assistants reach?"
+   - **Only machines I choose with access rules** (as today; the default for existing servers).
+   - **The machines each person can already see**, read-only.
+   - **The machines each person can already see, and ask to run commands where that person may.** Each command still needs approval.
+3. The last two add no access rules and give no person anything new.
+4. The panel lists each person who may connect, with the number of machines their assistant can see and ask about.
+5. Rules made by the old buttons stay, since removing one could take away access people rely on. The panel names them: "This rule also lets {group} see every machine", with a link.
+
+## Acceptance criteria
+
+| #   | Criterion                                                                                                                    | Test                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| M58 | An assistant never sees a machine its person cannot, in any mode, for members and admins.                                    | access and MCP tool tests       |
+| M59 | `run_command` is refused where the person lacks `run-commands`, when asked, when approved and when the machine's turn comes. | assistant-runs and runner tests |
+| M60 | Changing the choice adds or changes no access rule, asks who is there, and is audited.                                       | route test                      |
+| M61 | The panel shows each person's real numbers, from the check the tools use.                                                    | component and service tests     |
+| M62 | An upgrade keeps the present behaviour, apart from M59.                                                                      | service test                    |
+
+## Open questions
+
+1. Approve the design? Recommended.
+2. The default for new servers? Recommended: only machines chosen with rules, so nothing opens by itself.
+
+## As built
+
+- The choice is the setting `mcp.reach` (`services/access/ai-reach.ts`), changed and audited in `services/oauth/mcp-settings.ts`. The limit itself is in the one access check, `services/access/access.ts`, so every tool, approval and run uses it.
+- An existing server keeps "only machines I choose with access rules". The one change on upgrade: someone with AI commands but no Run commands can no longer have an assistant ask (M59).

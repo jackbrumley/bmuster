@@ -6,7 +6,7 @@ use crate::bundle;
 use crate::layout::{self, bundle_version, check_bundle, Layout};
 use crate::releases::{self, current_version, point_current, releases_dir, CURRENT};
 use crate::updater::files;
-use crate::{address, config, data_privacy, platform};
+use crate::{address, config, data_privacy, platform, preflight};
 use anyhow::{bail, Context as _, Result};
 use std::fs;
 use std::path::Path;
@@ -86,8 +86,13 @@ pub fn install(target: &Layout, port: Option<u16>, no_service: bool) -> Result<(
     if !no_service {
         platform::require_admin()?;
     }
-    let source = layout::own_dir()?;
-    check_bundle(&source)?;
+    install_from(&layout::own_dir()?, target, port, no_service)
+}
+
+fn install_from(source: &Path, target: &Layout, port: Option<u16>, no_service: bool) -> Result<()> {
+    check_bundle(source)?;
+    // A release this computer cannot run changes nothing (I21).
+    preflight::check(source).context("nothing was installed")?;
     // Before anything changes, and before the settings' secrets are written.
     #[cfg(windows)]
     if !no_service {
@@ -99,7 +104,7 @@ pub fn install(target: &Layout, port: Option<u16>, no_service: bool) -> Result<(
     if !no_service && platform::stop_service()? {
         println!("Stopped the running server for the upgrade.");
     }
-    let version = place_program(&source, &target.program)?;
+    let version = place_program(source, &target.program)?;
     // The installer is the source of truth: an update it interrupted is over.
     files::remove(&target.switch_record())?;
     println!(
@@ -277,6 +282,22 @@ mod tests {
         assert!(place_program(&first, &other).is_err());
         assert!(check_program(&other).is_err());
         assert_eq!(fs::read(other.join("notes.txt")).unwrap(), b"mine");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_bundle_that_cannot_run_installs_nothing() {
+        let root = scratch("install-preflight");
+        // Its Node is not a program, so it cannot start.
+        let bundle = fake_bundle_named(&root, "bundle", "1.0.0");
+        let target = Layout {
+            program: root.join("opt"),
+            data: root.join("data"),
+        };
+        let error = install_from(&bundle, &target, None, true).unwrap_err();
+        assert!(format!("{error:#}").contains("nothing was installed"));
+        assert!(!target.program.exists());
+        assert!(!target.data.exists());
         fs::remove_dir_all(&root).unwrap();
     }
 

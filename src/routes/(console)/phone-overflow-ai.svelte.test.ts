@@ -160,10 +160,9 @@ const PAGES: readonly PhonePage[] = [
 						now: NOW,
 						aiAccess: {
 							kind: 'group',
-							canView: 1234,
-							canAsk: 567,
-							viewsAll: false,
-							asksAll: false
+							reach: 'ask',
+							people: [{ userId: USER_GROUP_ID, name: LONG_GROUP, canView: 1234, canAsk: 567 }],
+							allMachinesRule: { kind: 'rule', groupName: LONG_GROUP }
 						},
 						unattended: true,
 						settings: {

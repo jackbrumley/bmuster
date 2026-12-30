@@ -61,6 +61,7 @@ function dataFor(machine: Machine) {
 		approvals: { kind: 'hidden' as const },
 		securityAlerts: [],
 		unknownProxy: null,
+		hosting: null,
 		signedIn: true as const,
 		now: NOW,
 		machine,

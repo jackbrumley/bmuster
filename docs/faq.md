@@ -156,6 +156,20 @@ For a proxy in Docker, trust its network's range (such as `172.18.0.0/16`), beca
 
 Passwords are hashed (Argon2id). Secrets are encrypted with the key in `server.env`: single sign-on client secrets, the email password, two-factor secrets and the server's signing key. Recovery codes and AI assistants' tokens are stored only as hashes. For everything else in the database, use disk encryption (LUKS on Linux, BitLocker on Windows).
 
+### Which versions of Windows does BMuster support?
+
+The agent needs 64-bit Windows 10 version 1607 or Windows Server 2016, or later. Terminal needs Windows 10 version 1809 or Windows Server 2019; everything else works without it. The Windows server needs Windows 10 version 1803 or Windows Server 2019, or later.
+
+### The agent install command does not work on my computer.
+
+Copy the whole command from **Add machine → Command** and paste it into **Command Prompt** or **PowerShell**, opened with **Run as administrator**. It says what it is doing, and why if it stops.
+
+If the command itself cannot run (an old or locked-down computer), open **If the command does not work: download the agent file** below it. Download the agent, copy it to the computer, and run the command shown there in the same folder. If that ends without a word, this Windows is older than BMuster supports.
+
+### After a change to local network mode the site shows 502 Bad Gateway.
+
+BMuster and your reverse proxy disagree on http or https. With local network mode **off**, BMuster serves http, so the proxy must forward with http. With it **on**, BMuster serves https with its own certificate, so the proxy must forward with https. In Nginx Proxy Manager, that is the **Scheme** of the proxy host. The server's log says which one it serves when it starts.
+
 ### Windows Defender blocked the agent on a new machine.
 
 The Windows agent is new, unsigned software that controls the screen, so some machines' Defender settings block it. The install line then stops with a message pointing to **Windows Security → Protection history**. Code signing is being arranged (see the [code signing policy](/code-signing-policy)); until then, you can report the file to Microsoft as a false positive, or allow it in Protection history.

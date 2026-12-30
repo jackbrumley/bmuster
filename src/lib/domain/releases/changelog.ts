@@ -15,6 +15,41 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.7.1',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'Install the server on a minimal Debian 13 with the one-line command: it starts, with no extra packages',
+				'On an Android phone, more than 12 hours after signing in, open a desktop: the question about who you are shows on top of full screen',
+				'Open Add machine and go through each of the three ways: Enrolment code, Command and Deployment tool',
+				'On an older Windows, such as Server 2016, paste the command into Command Prompt as administrator: the agent installs. Desktop, files and commands work, and Terminal says which Windows it needs',
+				'Run the downloaded agent with a wrong code over an agent that works: it says why it stopped, and the old agent stays online',
+				'Make two security changes one after the other: BMuster asks for your code once',
+				'Turn local network mode off, or on: it says what to change on your proxy, and every page shows the restart command until you restart',
+				'As a member, connect an AI assistant: it lists only machines you can see, and asks to run commands only where you have Run commands',
+				'As someone invited who has never signed in, press Continue with Microsoft 365: Microsoft asks who you are, and then BMuster opens',
+				'Edit a sign-in provider on a small screen: the title and the buttons stay in view while the settings scroll. Save closes it and says it is saved. Delete is red and asks first',
+				'After updating, open Settings → AI assistants and check what assistants may reach. People with AI commands but not Run commands can no longer have an assistant ask'
+			]
+		},
+		changes: [
+			'The server installs and starts on minimal Linux systems, and checks that it can run there before it changes anything',
+			'Signing in with Microsoft 365, Authentik or another provider works again: it stopped with error 500 before it reached the provider',
+			'The question about who you are is no longer hidden behind full screen on phones',
+			'Add machine asks how you want to install the agent, then shows only the steps for that way',
+			'The Windows command works in Command Prompt and PowerShell, and on older Windows that has TLS 1.2 off',
+			'The Windows agent installs on Windows 10 version 1607 and Server 2016. Terminal needs version 1809 or Server 2019',
+			'Installers and agent commands say each step, why they stopped and what to do next. A failed reinstall leaves the old agent working',
+			'An AI assistant never reaches more than the person it acts for, and one setting chooses what assistants may reach',
+			'An authenticator code or password covers further security changes for 10 minutes, and a used code says that it was used',
+			'BMuster says what to change on your proxy before you turn local network mode on or off, and shows the restart command until you restart',
+			'When an update takes more than five minutes, the page shows how to look at the server',
+			'Adding a person who cannot see any machine yet says so',
+			'Every pop-up keeps its title and its buttons in view while the content scrolls, and messages such as Saved show over it',
+			'Saving a changed sign-in provider closes it and says that it is saved'
+		]
+	},
+	{
 		version: '0.7.0',
 		testing: {
 			kind: 'steps',

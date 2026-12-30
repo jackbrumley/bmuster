@@ -157,6 +157,7 @@ async function openTab(
 				approvals: { kind: 'hidden' },
 				securityAlerts: [],
 				unknownProxy: null,
+				hosting: null,
 				signedIn: true,
 				now,
 				machine,

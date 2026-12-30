@@ -25,6 +25,10 @@ impl Service for Installed<'_> {
         crate::platform::start_service()
     }
 
+    fn check(&self, release: &Path) -> Result<()> {
+        crate::preflight::check(release)
+    }
+
     fn refresh(&self, release: &Path) -> Result<()> {
         refresh_with(release, self.layout, false)
     }
@@ -144,6 +148,9 @@ mod scratch {
         }
         fn start(&self) -> Result<()> {
             self.run("start")
+        }
+        fn check(&self, release: &Path) -> Result<()> {
+            crate::preflight::check(release)
         }
         fn refresh(&self, release: &Path) -> Result<()> {
             refresh_with(release, self.layout, true)

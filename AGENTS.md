@@ -212,6 +212,7 @@ The design is in `docs/access-and-sign-in.md`.
 
 - **Feedback:** toasts for results, `confirmAction` for anything destructive. Never `alert()` or `confirm()`.
 - **Waiting:** `LoadingVeil` over the block that is loading, `RadarSpinner` (small) inside a busy button or row. Never a page's own "Loading…" text or spinner.
+- **Modals:** always `src/lib/ui/modal.svelte`. The title, the close button and the footer stay in view; only the body scrolls, so nothing inside it has its own scroll area. After saving a change, close the modal and show a toast. Delete is a `danger` button.
 - **Records:** a data table, then a view modal, then an edit modal (Save and Cancel in the footer).
 - **Forms** validate with the same zod schema the server uses; field errors sit under their field.
 - **Buttons** always have `type`. Icon-only buttons have `aria-label`.

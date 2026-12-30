@@ -13,8 +13,11 @@ import { eventFor } from '#tests/helpers/route-event.ts';
 
 /**
  * Proving who you are again (SPEC-RECHECK part A), through the routes: opening something after 12
- * hours, and every security change, whatever the last check.
+ * hours, and every security change, unless an answer was typed in the last 10 minutes.
  */
+
+/** Paths with forward slashes on Windows too. */
+const filesLike = (pattern: string) => globSync(pattern).map((file) => file.replaceAll('\\', '/'));
 
 const HOUR = 3_600_000;
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -204,7 +207,7 @@ const CHANGES: { folder: string; method: string; body?: unknown }[] = [
 	{ folder: 'settings', method: 'PATCH', body: { key: 'notASetting', value: true } },
 	{ folder: 'settings/trusted-proxies', method: 'POST', body: { proxy: '10.0.0.2' } },
 	{ folder: 'settings/trusted-proxies', method: 'DELETE', body: { proxy: '10.0.0.2' } },
-	{ folder: 'mcp/ai-access', method: 'POST' },
+	{ folder: 'mcp/ai-access', method: 'PUT' },
 	{ folder: 'mcp/settings', method: 'PUT' },
 	{ folder: 'mcp/approvers', method: 'PUT' },
 	{ folder: 'mcp/unattended', method: 'PUT', body: { allowed: true } },
@@ -244,7 +247,7 @@ const FORM_PAGES: Record<string, string> = {
 	setup: 'Nobody is signed in: it makes the first admin.'
 };
 
-describe('RC3: every security change asks every time', () => {
+describe('RC3, RC11: every security change asks who is there', () => {
 	it.each(CHANGES)('RC3: $method $folder asks just after signing in', async (change) => {
 		const target = await person(PASSWORD, 0);
 		const who = await person(PASSWORD, 0);
@@ -259,7 +262,7 @@ describe('RC3: every security change asks every time', () => {
 	it('RC3: a new changing route in those folders is in the table, or exempt with a reason', async () => {
 		const asked = new Set(CHANGES.map((change) => `${change.folder} ${change.method}`));
 		const found: string[] = [];
-		for (const file of globSync('src/routes/api/**/+server.ts')) {
+		for (const file of filesLike('src/routes/api/**/+server.ts')) {
 			const folder = file.replace('src/routes/api/', '').replace('/+server.ts', '');
 			if (!SECURITY_FOLDERS.test(folder)) continue;
 			const module = (await ROUTES[`./${folder}/+server.ts`]?.()) ?? {};
@@ -271,7 +274,7 @@ describe('RC3: every security change asks every time', () => {
 	});
 
 	it('RC3: a new page that takes a form post is listed, with why it asks or not', () => {
-		const found = globSync('src/routes/**/+page.server.ts')
+		const found = filesLike('src/routes/**/+page.server.ts')
 			.filter((file) => /export const actions\b/.test(readFileSync(file, 'utf8')))
 			.map((file) => file.replace('src/routes/', '').replace('/+page.server.ts', ''));
 		expect(found.sort()).toEqual(Object.keys(FORM_PAGES).sort());
@@ -288,14 +291,27 @@ describe('RC3: every security change asks every time', () => {
 			});
 		expect(await disable('wrong')).toEqual(asks('password', 'with-request'));
 		expect((await disable(PASSWORD)).status).toBe(200);
-		// The answer is for that one change: the next asks again.
-		expect(
-			await call(who, 'users/[id=uuid]', 'PATCH', {
+	});
+
+	it('RC11: a typed answer covers the next changes for 10 minutes, in that browser only', async () => {
+		const target = await person(PASSWORD, 0);
+		const who = await person(PASSWORD, 0);
+		const change = (from: Who, action: 'disable' | 'enable', typed: object = {}) =>
+			call(from, 'users/[id=uuid]', 'PATCH', {
 				id: target.user.id,
 				query: '',
-				body: { action: 'enable' }
-			})
-		).toEqual(asks('password', 'with-request'));
+				body: { action, ...typed }
+			});
+		const typed = { recheck: { kind: 'password', password: PASSWORD } };
+		expect((await change(who, 'disable', typed)).status).toBe(200);
+		expect((await change(who, 'enable')).status).toBe(200);
+		expect((await change(who, 'disable')).status).toBe(200);
+		const elsewhere = startSession(database, who.user.id, true, CLIENT, Date.now());
+		expect(await change({ ...who, token: elsewhere.token }, 'enable')).toEqual(
+			asks('password', 'with-request')
+		);
+		vi.useFakeTimers({ now: Date.now() + 11 * 60_000, toFake: ['Date'] });
+		expect(await change(who, 'enable')).toEqual(asks('password', 'with-request'));
 	});
 
 	it('RC3: your own password and a general setting do not ask', async () => {

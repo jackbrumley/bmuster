@@ -36,6 +36,16 @@ pub struct Launcher {
 /// The app entry the service runs (scripts/release/app-entries.ts).
 const SERVER_ENTRY: &str = "server.js";
 
+/// The release's own Node, finding the libraries the release carries for it
+/// before the system's (SPEC-SERVER-INSTALL I19).
+pub fn node_command(release: &Path) -> Command {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut command = Command::new(node_in(release));
+    #[cfg(target_os = "linux")]
+    command.env("LD_LIBRARY_PATH", crate::layout::node_libraries_in(release));
+    command
+}
+
 /// The release's Node on one of its app entries, with the installed
 /// server's settings file, database and agent builds: what the service and
 /// the account-recovery commands share.
@@ -43,7 +53,7 @@ pub fn app_command(release: &Path, data: &Path, entry: &str) -> Command {
     let mut env_file = OsString::from("--env-file=");
     env_file.push(data.join(crate::layout::ENV_FILE));
     let app = release.join("app");
-    let mut command = Command::new(node_in(release));
+    let mut command = node_command(release);
     command
         .arg(env_file)
         .arg(app.join(entry))
@@ -246,6 +256,12 @@ mod tests {
             let expected = Path::new(value).as_os_str();
             assert!(envs.contains(&(OsStr::new(name), Some(expected))), "{name}");
         }
+        // I19: the release's own libraries, whatever the caller's environment says.
+        #[cfg(target_os = "linux")]
+        assert!(envs.contains(&(
+            OsStr::new("LD_LIBRARY_PATH"),
+            Some(OsStr::new("/opt/bmuster-server/releases/0.4.0/node/lib"))
+        )));
         assert!(envs.contains(&(
             OsStr::new("BMUSTER_LAUNCHER_TARGET"),
             Some(OsStr::new(TARGET))

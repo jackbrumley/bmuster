@@ -36,7 +36,7 @@ export async function addUser(input: {
 	email: string;
 	role: ConsoleRole;
 	signIn: SignInChoice;
-}): Promise<ApiResult<{ user: UserView; invitation: Invitation }>> {
+}): Promise<ApiResult<{ user: UserView; invitation: Invitation; seesMachines: boolean }>> {
 	return apiRequest({
 		method: 'POST',
 		url: '/api/users',

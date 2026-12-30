@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AI_REACHES } from '#lib/domain/mcp/mcp.ts';
 
 /** The console's requests and replies for AI assistants (SPEC-MCP M1, M10, M14). */
 
@@ -29,7 +30,7 @@ export const unattendedRequestSchema = z.object({ allowed: z.boolean() });
 
 export const unattendedReplySchema = z.object({ allowed: z.boolean() });
 
-/** POST /api/mcp/ai-access: one-tap AI access on All machines (SPEC-SAVED-COMMANDS SC25). */
-export const aiAccessRequestSchema = z.object({ level: z.enum(['view', 'commands']) });
+/** PUT /api/mcp/ai-access: what AI assistants may reach (SPEC-MCP M60). */
+export const aiAccessRequestSchema = z.object({ reach: z.enum(AI_REACHES) });
 
-export const aiAccessReplySchema = z.object({ granted: z.literal(true) });
+export const aiAccessReplySchema = z.object({ reach: z.enum(AI_REACHES) });

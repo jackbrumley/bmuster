@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Permission } from '#lib/domain/access/access.ts';
 import type { CleanupItemProgress } from '#lib/domain/storage/cleanup.ts';
 import { cleanUpStorageInput, getCleanupResultInput } from '#lib/schemas/mcp/storage-tools.ts';
 import { done, grantAccess } from '#tests/helpers/access.ts';
@@ -29,12 +30,7 @@ import {
 
 afterEach(disconnectFakeAgents);
 
-const ASKS: ['view', 'ai-view', 'ai-commands', 'files'] = [
-	'view',
-	'ai-view',
-	'ai-commands',
-	'files'
-];
+const ASKS: Permission[] = ['view', 'run-commands', 'ai-view', 'ai-commands', 'files'];
 
 const NONE = { kind: 'none' } as const;
 
@@ -79,14 +75,14 @@ describe('clean_up_storage asks (SPEC-MCP M53)', () => {
 	});
 
 	it('M53: needs AI commands and Files; only items the machine offers', async () => {
-		const viewer = await setUpStorageAssistant(['view', 'ai-view', 'files']);
+		const viewer = await setUpStorageAssistant(['view', 'run-commands', 'ai-view', 'files']);
 		const machine = { id: viewer.machineId, name: 'test-machine' };
 		expect(await requestCleanup(viewer.asking(), machine, ['old-var-tmp'], 'Full')).toMatchObject({
 			kind: 'refused',
 			message: expect.stringContaining('viewing only') as unknown
 		});
 		disconnectFakeAgents();
-		const noFiles = await setUpStorageAssistant(['view', 'ai-view', 'ai-commands']);
+		const noFiles = await setUpStorageAssistant(['view', 'run-commands', 'ai-view', 'ai-commands']);
 		expect(
 			await requestCleanup(
 				noFiles.asking(),

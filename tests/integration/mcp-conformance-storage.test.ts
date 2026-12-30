@@ -58,7 +58,7 @@ beforeAll(async () => {
 		name: 'Pat storage',
 		memberIds: [pat.id],
 		machineIds: [mint],
-		permissions: ['view', 'ai-view', 'ai-commands', 'files'],
+		permissions: ['view', 'run-commands', 'ai-view', 'ai-commands', 'files'],
 		consent: 'unattended'
 	});
 	enableMcp(database, admin.id, [pat.id]);

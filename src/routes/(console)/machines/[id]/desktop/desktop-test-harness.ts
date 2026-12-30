@@ -143,6 +143,7 @@ export function renderTab(grants: Grant[], machine = TEST_MACHINE) {
 				approvals: { kind: 'hidden' },
 				securityAlerts: [],
 				unknownProxy: null,
+				hosting: null,
 				signedIn: true,
 				now,
 				machine,

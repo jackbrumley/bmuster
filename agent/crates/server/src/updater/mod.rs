@@ -34,6 +34,8 @@ const POLL: Duration = Duration::from_millis(250);
 pub trait Service {
     fn stop(&self) -> Result<()>;
     fn start(&self) -> Result<()>;
+    /// Fails, saying why, when this computer cannot run the release in `release`.
+    fn check(&self, release: &Path) -> Result<()>;
     /// Lets the release in `release` write its own service definitions.
     fn refresh(&self, release: &Path) -> Result<()>;
 }
@@ -50,6 +52,24 @@ pub enum Outcome {
     RolledBack,
     /// Refused or failed; the status file says why.
     Failed,
+}
+
+impl Outcome {
+    /// What happened, for whoever ran `update` or reads its log.
+    pub fn sentence(&self) -> &'static str {
+        match self {
+            Self::NothingToDo => "nothing to do; no update was asked for.",
+            Self::Recovered => "an update that was interrupted has been put right.",
+            Self::UpToDate => "the newest release is already installed.",
+            Self::Healthy => "the new version is installed and running.",
+            Self::RolledBack => {
+                "the new version did not start properly, so the earlier version is running again."
+            }
+            Self::Failed => {
+                "the update did not happen, and the installed version was kept. The reason is above, and on the console's Updates page."
+            }
+        }
+    }
 }
 
 pub struct Updater<'a> {
@@ -150,7 +170,15 @@ impl Updater<'_> {
                 verified.version
             );
         }
-        download::stage(&self.layout.program, &verified, self.source)?;
+        let staged = download::stage(&self.layout.program, &verified, self.source)?;
+        // While the running server still runs (SPEC-SERVER-INSTALL I22).
+        if let Err(e) = self.service.check(&staged) {
+            std::fs::remove_dir_all(&staged)
+                .with_context(|| format!("could not remove {}", staged.display()))?;
+            return Err(e.context(format!(
+                "BMuster {latest} cannot run on this computer, so {installed} was kept"
+            )));
+        }
 
         status(
             Phase::Switching,

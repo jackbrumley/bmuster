@@ -61,6 +61,7 @@ function renderTab(notes: NoteView[]) {
 			approvals: { kind: 'hidden' },
 			securityAlerts: [],
 			unknownProxy: null,
+			hosting: null,
 			signedIn: true,
 			now: NOW,
 			machine: MACHINE,

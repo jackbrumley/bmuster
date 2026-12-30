@@ -1,5 +1,6 @@
 //! The machine's identity: its Ed25519 key, and what enrolment returned.
 
+use crate::advice::EnrolmentRefused;
 use crate::client::{Reply, Security, ServerUrl, TlsMode, Transport};
 use crate::inventory;
 use crate::paths::{
@@ -297,11 +298,13 @@ pub fn enrol(dir: &Path, options: &EnrolOptions<'_>) -> Result<Identity> {
     let reply: EnrolReply =
         match transport.exchange(|channel| channel.post(ENROL_PATH, &body, None, |_| {}))? {
             Reply::Ok(reply) => reply,
-            Reply::Refused(refusal) => bail!(
-                "the server refused enrolment: {} ({})",
-                refusal.message,
-                refusal.reason
-            ),
+            Reply::Refused(refusal) => {
+                return Err(EnrolmentRefused {
+                    reason: refusal.reason,
+                    message: refusal.message,
+                }
+                .into())
+            }
         };
     if reply.machine_id.trim().is_empty() {
         bail!("the server's enrolment reply has an empty machineId");
@@ -328,9 +331,122 @@ pub fn enrol(dir: &Path, options: &EnrolOptions<'_>) -> Result<Identity> {
     Ok(identity)
 }
 
+/// Where an install keeps the new identity until the earlier agent is gone.
+/// It is beside the data folder, so taking its place is one rename.
+#[cfg(any(target_os = "linux", windows, test))]
+pub fn installing_dir(data_dir: &Path) -> Result<std::path::PathBuf> {
+    let mut name = data_dir
+        .file_name()
+        .with_context(|| format!("{} has no name", data_dir.display()))?
+        .to_os_string();
+    name.push(".installing");
+    Ok(data_dir.with_file_name(name))
+}
+
+/// A machine that has joined, with its identity still beside the data
+/// folder. An install joins first and removes the earlier agent second, so
+/// a wrong address or a used code leaves a working agent as it was.
+#[cfg(any(target_os = "linux", windows, test))]
+pub struct Joined {
+    folder: std::path::PathBuf,
+}
+
+#[cfg(any(target_os = "linux", windows, test))]
+impl Joined {
+    /// `folder` is new, empty and private to the administrator.
+    pub fn enrol(folder: std::path::PathBuf, options: &EnrolOptions<'_>) -> Result<Self> {
+        // Made first, so a failure removes the folder too.
+        let joined = Self { folder };
+        enrol(&joined.folder, options)
+            .context("BMuster Agent was not installed, and nothing on this machine was changed")?;
+        Ok(joined)
+    }
+
+    /// The identity becomes the data folder, which must not exist any more.
+    pub fn save_as(self, data_dir: &Path) -> Result<()> {
+        fs::rename(&self.folder, data_dir).with_context(|| {
+            format!(
+                "could not move {} to {}",
+                self.folder.display(),
+                data_dir.display()
+            )
+        })
+    }
+}
+
+#[cfg(any(target_os = "linux", windows, test))]
+impl Drop for Joined {
+    fn drop(&mut self) {
+        if self.folder.exists() {
+            if let Err(e) = fs::remove_dir_all(&self.folder) {
+                log::warn!("Could not remove {}: {e}", self.folder.display());
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::relocate::tests::{fake_server, Seen};
+
+    fn join(url: &str, parent: &Path) -> Result<Joined> {
+        let folder = installing_dir(&parent.join("bmuster"))?;
+        prepare_data_dir(&folder)?;
+        Joined::enrol(
+            folder,
+            &EnrolOptions {
+                url,
+                code: "K7P-4QX-29M",
+                name: Some("desk"),
+                tls: TlsMode::Checked(ServerTrust::Public),
+            },
+        )
+    }
+
+    #[test]
+    fn a_refused_install_leaves_the_earlier_agent_alone() {
+        let parent = tempfile::tempdir().unwrap();
+        let earlier = parent.path().join("bmuster");
+        prepare_data_dir(&earlier).unwrap();
+        fs::write(earlier.join(IDENTITY_FILE), "earlier").unwrap();
+        let seen = Seen::default();
+        let url = fake_server(
+            "server",
+            409,
+            r#"{"reason":"used-code","message":"That join code has already been used."}"#,
+            &seen,
+        );
+        let error = join(&url, parent.path()).err().unwrap();
+        let text = format!("{error:#}");
+        assert!(
+            text.contains("nothing on this machine was changed"),
+            "{text}"
+        );
+        assert!(text.contains("already been used"), "{text}");
+        assert!(crate::advice::for_error(&error).is_some());
+        assert_eq!(
+            fs::read_to_string(earlier.join(IDENTITY_FILE)).unwrap(),
+            "earlier"
+        );
+        assert!(!installing_dir(&earlier).unwrap().exists());
+    }
+
+    #[test]
+    fn a_joined_machine_takes_the_place_of_the_earlier_one() {
+        let parent = tempfile::tempdir().unwrap();
+        let key = encode_public_key(&SigningKey::from_bytes(&[9; 32]).verifying_key());
+        let body =
+            format!(r#"{{"machineId":"m-1","serverPublicKey":"{key}","checkInSeconds":60}}"#);
+        let url = fake_server("server", 200, &body, &Seen::default());
+        let data_dir = parent.path().join("bmuster");
+        join(&url, parent.path())
+            .unwrap()
+            .save_as(&data_dir)
+            .unwrap();
+        assert_eq!(load(&data_dir).unwrap().machine_id, "m-1");
+        assert!(!installing_dir(&data_dir).unwrap().exists());
+    }
 
     #[test]
     fn codes_are_normalised() {

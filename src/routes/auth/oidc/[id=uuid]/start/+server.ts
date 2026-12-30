@@ -29,5 +29,6 @@ export const GET: RequestHandler = route.public(async ({ params, url, cookies })
 		error(result.status, result.message);
 	}
 	cookies.set(FLOW_COOKIE, result.flowCookie, flowCookieOptions());
-	redirect(303, result.authorizationUrl);
+	// SvelteKit refuses to leave this site unless the other one is named.
+	redirect(303, result.authorizationUrl, { external: [result.authorizationUrl.origin] });
 });

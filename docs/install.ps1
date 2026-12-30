@@ -1,8 +1,9 @@
 # BMuster server installer for Windows (docs/specs/SPEC-SERVER-INSTALL.md).
 #
-# In PowerShell as Administrator:
-#   irm https://bmuster.com/install.ps1 | iex
-# With options:
+# In Command Prompt or PowerShell, run as administrator (the first part turns on TLS 1.2 where an
+# older Windows PowerShell has it off):
+#   powershell -NoProfile -Command "if ([Net.ServicePointManager]::SecurityProtocol) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 }; irm https://bmuster.com/install.ps1 | iex"
+# With options, in Windows PowerShell as administrator:
 #   & ([scriptblock]::Create((irm https://bmuster.com/install.ps1))) -Port 443
 #
 # Downloads the newest release from GitHub, checks it against the release's
@@ -33,7 +34,10 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 # The progress bar makes Invoke-WebRequest many times slower in Windows PowerShell.
 $ProgressPreference = 'SilentlyContinue'
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+# Adds TLS 1.2 where Windows PowerShell has it off; where Windows chooses the versions (0), nothing changes.
+if ([Net.ServicePointManager]::SecurityProtocol) {
+	[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+}
 
 $Repo = 'jackbrumley/bmuster'
 $Asset = 'bmuster-server-windows-x64.zip'
@@ -72,7 +76,7 @@ if (-not $NoService) {
 	}
 }
 if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) {
-	Fail 'this installer needs curl.exe, which comes with Windows 10 (1803) and later'
+	Fail 'this installer needs curl.exe, which comes with Windows 10 version 1803, Windows Server 2019 and later. Nothing was installed'
 }
 
 if ($Prefix -eq '') { $Prefix = Join-Path $env:ProgramFiles 'BMuster Server' }

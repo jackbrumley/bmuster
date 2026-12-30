@@ -5,6 +5,7 @@ import {
 	type Grant,
 	type Permission
 } from '#lib/domain/access/access.ts';
+import type { AiReach } from '#lib/domain/mcp/mcp.ts';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import { storedPermissionsSchema } from '#lib/schemas/access/access.ts';
 import {
@@ -16,14 +17,19 @@ import {
 import type { Queryable } from '../../database/connection.ts';
 import { activeMachineNames, isActiveMachine } from '../machines/machine-views.ts';
 import { enabledAdmins } from '../users/users.ts';
+import { readAiReach } from './ai-reach.ts';
 
 /**
  * The one answer to "what may this person do on this machine" (SPEC-ACCESS
  * A5, AGENTS.md §11). Admins have every permission on every machine and
- * connect unattended, except `ai-view` and `ai-commands` (SPEC-MCP M3, M35): an AI assistant sees
- * a machine, or asks to run on it, only where a rule says so, admins included. A member has the union of every rule whose user group
+ * connect unattended. A member has the union of every rule whose user group
  * they are in and whose machine group holds the machine; a permission is
  * unattended when any rule giving it says so. Removed machines give nothing.
+ *
+ * `ai-view` and `ai-commands` say what an AI assistant may do as the person, and never go past
+ * the person's own `view` and `run-commands` (SPEC-MCP M58, M59), admins included. Within that,
+ * the admin's choice decides (ai-reach.ts): only where a rule opens the machine to AI (M3, M35),
+ * or wherever the person's own access reaches.
  */
 
 type MemberRule = {
@@ -33,11 +39,30 @@ type MemberRule = {
 	consent: Consent;
 };
 
-/** Permissions that come only from rules, for admins too (SPEC-MCP M3, M35). */
-const RULES_ONLY: readonly Permission[] = ['ai-view', 'ai-commands'];
+/** What an assistant may do, and the permission its person must hold for it (SPEC-MCP M58, M59). */
+const AI_LIMITS = [
+	{ ai: 'ai-view', own: 'view' },
+	{ ai: 'ai-commands', own: 'run-commands' }
+] as const satisfies readonly { ai: Permission; own: Permission }[];
+
+function aiLimitOf(permission: Permission): (typeof AI_LIMITS)[number] | undefined {
+	return AI_LIMITS.find((limit) => limit.ai === permission);
+}
+
+/** Where an AI permission comes from now: a rule, the person's own access, or nowhere. */
+function aiSource(reach: AiReach, ai: (typeof AI_LIMITS)[number]['ai']): 'rule' | 'own' | 'none' {
+	switch (reach) {
+		case 'rules':
+			return 'rule';
+		case 'view':
+			return ai === 'ai-view' ? 'own' : 'none';
+		case 'ask':
+			return 'own';
+	}
+}
 
 const ADMIN_DEFAULTS: Grant[] = PERMISSIONS.filter(
-	(permission) => !RULES_ONLY.includes(permission)
+	(permission) => aiLimitOf(permission) === undefined
 ).map((permission) => ({ permission, consent: 'unattended' }));
 
 /** Every rule that applies to this member, through any of their user groups. */
@@ -94,19 +119,39 @@ function rulesGrantsFor(database: Queryable, userId: string, machineId: string):
 }
 
 export function permissionsFor(database: Queryable, user: ConsoleUser, machineId: string): Grant[] {
-	switch (user.role) {
-		case 'admin': {
-			const fromRules = rulesGrantsFor(database, user.id, machineId).filter((grant) =>
-				RULES_ONLY.includes(grant.permission)
-			);
-			return PERMISSIONS.flatMap((permission) => [
-				...ADMIN_DEFAULTS.filter((grant) => grant.permission === permission),
-				...fromRules.filter((grant) => grant.permission === permission)
-			]);
+	const fromRules = rulesGrantsFor(database, user.id, machineId);
+	const own = user.role === 'admin' ? ADMIN_DEFAULTS : fromRules;
+	const reach = readAiReach(database);
+	return PERMISSIONS.flatMap((permission) => {
+		const limit = aiLimitOf(permission);
+		if (limit === undefined) {
+			return own.filter((grant) => grant.permission === permission);
 		}
-		case 'member':
-			return rulesGrantsFor(database, user.id, machineId);
+		return aiGrant(reach, limit, own, fromRules);
+	});
+}
+
+/** One AI permission: the person's own, and the rule's where rules decide; asks if either does. */
+function aiGrant(
+	reach: AiReach,
+	limit: (typeof AI_LIMITS)[number],
+	own: readonly Grant[],
+	fromRules: readonly Grant[]
+): Grant[] {
+	const mine = own.find((grant) => grant.permission === limit.own);
+	const source = aiSource(reach, limit.ai);
+	if (mine === undefined || source === 'none') {
+		return [];
 	}
+	if (source === 'own') {
+		return [{ permission: limit.ai, consent: mine.consent }];
+	}
+	const rule = fromRules.find((grant) => grant.permission === limit.ai);
+	if (rule === undefined) {
+		return [];
+	}
+	const asks = mine.consent === 'ask' || rule.consent === 'ask';
+	return [{ permission: limit.ai, consent: asks ? 'ask' : 'unattended' }];
 }
 
 /**
@@ -142,6 +187,17 @@ export function asksFirstMessage(where: string): string {
 	return `Your access to ${where} asks the person at the screen first, and BMuster cannot ask yet. Ask an admin to make the rule unattended, or wait for consent prompts.`;
 }
 
+/** Why an assistant that sees this machine may not ask to change it (M38, M59). */
+export function viewingOnlyReason(
+	database: Queryable,
+	user: ConsoleUser,
+	machine: { id: string; name: string }
+): string {
+	return machineIdsWith(database, user, 'run-commands').has(machine.id)
+		? `${machine.name} is open to AI for viewing only. An admin can let AI ask to run commands there.`
+		: `The person you act as does not hold the Run commands permission on ${machine.name}, so you cannot ask to run anything there. An admin can give it to them.`;
+}
+
 /** Those of `machineIds` where the person holds what is needed, but a rule asks first. */
 export function askingFirst(
 	database: Queryable,
@@ -157,6 +213,20 @@ export function askingFirst(
 /** True when the person may see the machine at all (`view`). Others get 404, not 403 (A6). */
 export function canSeeMachine(database: Queryable, user: ConsoleUser, machineId: string): boolean {
 	return permissionsFor(database, user, machineId).some((grant) => grant.permission === 'view');
+}
+
+/**
+ * Whether any access rule lets the person see machines, even in a group that is still empty. For
+ * telling an admin that someone new sees nothing yet (SPEC-ADMIN-GUIDANCE AG6), not for access.
+ */
+export function hasMachineAccess(
+	database: Queryable,
+	person: { id: string; role: ConsoleUser['role'] }
+): boolean {
+	return (
+		person.role === 'admin' ||
+		rulesFor(database, person.id).some((rule) => rule.permissions.includes('view'))
+	);
 }
 
 /** Every machine the person may see (`view`): the Machines list, Activity and join-code status. */
@@ -192,17 +262,38 @@ export function commandGroupIdsFor(
  * Every machine on which the person holds `permission`: `view` for the Machines list,
  * `run-commands` for the Machines page's select mode (SPEC-COMMANDS C5), `ai-view` for what an AI
  * assistant may see (SPEC-MCP M37) and `ai-commands` for where it may ask to run commands (M17),
- * which admins hold only through rules.
+ * both within the person's own access (M58, M59), as in permissionsFor.
  */
 export function machineIdsWith(
 	database: Queryable,
 	user: ConsoleUser,
 	permission: Permission
 ): Set<string> {
-	const active = activeMachineNames(database);
-	if (user.role === 'admin' && !RULES_ONLY.includes(permission)) {
-		return new Set(active.keys());
+	const limit = aiLimitOf(permission);
+	if (limit === undefined) {
+		return user.role === 'admin'
+			? new Set(activeMachineNames(database).keys())
+			: machineIdsFromRules(database, user, permission);
 	}
+	switch (aiSource(readAiReach(database), limit.ai)) {
+		case 'none':
+			return new Set();
+		case 'own':
+			return machineIdsWith(database, user, limit.own);
+		case 'rule':
+			return machineIdsFromRules(database, user, limit.ai).intersection(
+				machineIdsWith(database, user, limit.own)
+			);
+	}
+}
+
+/** Every machine a rule of theirs gives this permission on. */
+function machineIdsFromRules(
+	database: Queryable,
+	user: ConsoleUser,
+	permission: Permission
+): Set<string> {
+	const active = activeMachineNames(database);
 	const rules = rulesFor(database, user.id).filter((rule) => rule.permissions.includes(permission));
 	if (rules.some((rule) => rule.allMachines)) {
 		return new Set(active.keys());

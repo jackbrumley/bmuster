@@ -1,6 +1,7 @@
 import { createUserRequestSchema } from '#lib/schemas/users/users.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
+import { hasMachineAccess } from '#lib/server/services/access/access.ts';
 import { rechecked } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { wakeEmailWorker } from '#lib/server/services/email/email-worker.ts';
@@ -34,6 +35,13 @@ export const POST: RequestHandler = route.admin(
 			return Response.json({ message: result.message }, { status: result.status });
 		}
 		wakeEmailWorker();
-		return Response.json({ user: result.user, invitation: result.invitation }, { status: 201 });
+		return Response.json(
+			{
+				user: result.user,
+				invitation: result.invitation,
+				seesMachines: hasMachineAccess(database, result.user)
+			},
+			{ status: 201 }
+		);
 	})
 );

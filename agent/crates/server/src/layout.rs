@@ -93,6 +93,12 @@ pub fn node_in(program: &Path) -> PathBuf {
     }
 }
 
+/// The shared libraries a Linux release carries for its Node (I18).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn node_libraries_in(program: &Path) -> PathBuf {
+    program.join("node").join("lib")
+}
+
 /// `/opt/bmuster-server`, or `C:\Program Files\BMuster Server`.
 pub fn default_program_dir() -> Result<PathBuf> {
     #[cfg(windows)]

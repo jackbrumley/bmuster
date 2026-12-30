@@ -118,12 +118,12 @@ use windows_sys::Win32::System::JobObjects::{
 #[cfg(windows)]
 pub struct Job(HANDLE);
 
-// SAFETY: a job handle may be used from any thread.
 #[cfg(windows)]
+// SAFETY: a job handle may be used from any thread.
 unsafe impl Send for Job {}
+#[cfg(windows)]
 // SAFETY: as above; `&Job` only assigns to and terminates the job, which
 // Windows synchronises.
-#[cfg(windows)]
 unsafe impl Sync for Job {}
 
 #[cfg(windows)]

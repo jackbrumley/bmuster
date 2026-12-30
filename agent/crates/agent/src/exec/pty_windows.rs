@@ -9,6 +9,7 @@
 //! reason MeshCentral hosts ConPTY in a child process), so it runs on its own
 //! thread while the session's reader keeps reading to the end.
 
+use super::conpty::ConPty;
 use super::placement::Placement;
 use super::spawn::Launch;
 use super::tree::Job;
@@ -21,9 +22,7 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::FromRawHandle as _;
 use std::sync::Mutex;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::System::Console::{
-    ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON,
-};
+use windows_sys::Win32::System::Console::{COORD, HPCON};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
@@ -35,6 +34,7 @@ use windows_sys::Win32::System::Threading::{
 
 /// The pseudo console, its shell's job, and the shell's process handle.
 pub struct Pty {
+    api: ConPty,
     /// `None` once closed.
     console: Mutex<Option<HPCON>>,
     job: Job,
@@ -160,13 +160,13 @@ impl Pty {
     pub fn spawn(launch: &Launch, placement: Placement, size: PtySize) -> Result<Spawned> {
         // Windows sessions always run in the agent's process.
         let Placement::InProcess = placement;
+        let api = ConPty::load()?;
         let (input_read, input_write) = pipe()?;
         let (output_read, output_write) = pipe()?;
         let mut console: HPCON = 0;
         // SAFETY: the pipe handles are open; ConPTY duplicates the ones it keeps.
-        let result = unsafe {
-            CreatePseudoConsole(coord(size), input_read.0, output_write.0, 0, &mut console)
-        };
+        let result =
+            unsafe { (api.create)(coord(size), input_read.0, output_write.0, 0, &mut console) };
         if result != 0 {
             bail!("could not create a pseudo console (HRESULT {result:#x})");
         }
@@ -174,6 +174,7 @@ impl Pty {
         drop(input_read);
         drop(output_write);
         let pty = Pty {
+            api,
             console: Mutex::new(Some(console)),
             job: Job::new()?,
         };
@@ -284,7 +285,7 @@ impl Pty {
         let console = self.console.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(console) = *console {
             // SAFETY: the console is open while it is in the mutex.
-            let result = unsafe { ResizePseudoConsole(console, coord(size)) };
+            let result = unsafe { (self.api.resize)(console, coord(size)) };
             if result != 0 {
                 bail!("could not resize the console (HRESULT {result:#x})");
             }
@@ -302,11 +303,12 @@ impl Pty {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(console) = console {
+            let close = self.api.close;
             let closing = std::thread::Builder::new()
                 .name("close-console".into())
                 .spawn(move || {
                     // SAFETY: taken out of the mutex, so closed exactly once.
-                    unsafe { ClosePseudoConsole(console) };
+                    unsafe { close(console) };
                 });
             if let Err(e) = closing {
                 log::warn!("Could not close the pseudo console: {e}");

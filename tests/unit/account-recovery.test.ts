@@ -122,7 +122,7 @@ describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 
 describe('the release bundle carries the account recovery entry (SPEC-SERVER-INSTALL I15)', () => {
 	it('names the file the launcher runs', () => {
-		expect(Object.keys(APP_ENTRIES)).toEqual(['server', 'account-recovery']);
+		expect(Object.keys(APP_ENTRIES)).toEqual(['server', 'account-recovery', 'bundle-check']);
 		const launcher = readFileSync('agent/crates/server/src/recovery.rs', 'utf8');
 		expect(launcher).toContain('pub const ENTRY: &str = "account-recovery.js";');
 	});

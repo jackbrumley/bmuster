@@ -7,7 +7,7 @@
 BMuster only runs from source: clone, `npm install`, `npm run build`, write `.env`, keep `node server.ts` running. Visitors to bmuster.com should install the **server** with one command, on a Raspberry Pi, a VM or a Windows box, and then hand out agents from Add machine, which already works.
 
 - Linux: `curl -fsSL https://bmuster.com/install.sh | sudo sh`
-- Windows (PowerShell as Administrator): `irm https://bmuster.com/install.ps1 | iex`
+- Windows (Command Prompt or PowerShell as administrator): `irm https://bmuster.com/install.ps1 | iex`, started with `powershell -Command` after turning TLS 1.2 on (SPEC-OLDER-WINDOWS)
 
 bmuster.com is GitHub Pages served from `main` `/docs`, so `docs/install.sh` and `docs/install.ps1` are served at those addresses. They are a different thing from the server's own `/install.sh` and `/install.ps1`, which install the **agent** from a running server.
 
@@ -19,7 +19,7 @@ bmuster.com is GitHub Pages served from `main` `/docs`, so `docs/install.sh` and
 - **Why not one compiled file:** `better-sqlite3` is a native module, so Node single-executable apps or `bun --compile` would break it or force a driver swap.
 - **Pinned Node:** the version in `.node-version` (26.13.0, inside `engines` `>=26`). The packaging script downloads the official build from nodejs.org and checks it against nodejs.org's `SHASUMS256.txt`.
 - **Launcher:** `bmuster-server`, a Rust crate in the `agent/` workspace. It runs the bundled Node on the server entry with the right environment, and is the service. The systemd and Windows service plumbing it shares with the agent lives in a new library crate, `bmuster-service`, used by both binaries.
-- **glibc floor:** Linux builds (launcher and agents) are linked against glibc 2.31 with `cargo zigbuild`, so they run on Debian 11+, Ubuntu 20.04+ and Raspberry Pi OS (bullseye and bookworm, 64-bit), not only on the build runner's newer glibc. Node 26 itself needs glibc 2.28; the `better-sqlite3` and `@node-rs/argon2` prebuilds need less.
+- **glibc floor:** Linux builds (launcher and agents) are linked against glibc 2.31 with `cargo zigbuild`, so agents run on Debian 11+, Ubuntu 20.04+ and Raspberry Pi OS (bullseye and bookworm, 64-bit), not only on the build runner's newer glibc. The server needs glibc 2.33, because the `better-sqlite3` prebuild does: Debian 12+, Ubuntu 22.04+ and Raspberry Pi OS bookworm (see the addition at the end).
 - **Default: local network mode on port 8443.** See section 6.
 
 ## 3. Acceptance criteria
@@ -145,3 +145,43 @@ A fresh install listens on **8443** in **local network mode** (`BMUSTER_LOCAL_NE
 ## 12. Open questions
 
 None.
+
+---
+
+# Addition: the server starts on a minimal Linux (0.7.1)
+
+**Status:** `IMPLEMENTED (v0.7.1)`; I20 and I23 run in the release workflow · approved 2026-12-30 (Jack: "yes go ahead on those fixes").
+
+## Problem
+
+The 0.7.0 server installed on a minimal Debian 13 machine and never started: `libatomic.so.1: cannot open shared object file`. The official Node 26 build links to that library, and minimal systems do not have it. The release's install test passed because GitHub's runner does.
+
+Checked on 2026-12-30 with the x64 release in containers: Node fails without the library on Debian 11 and 13, Ubuntu 26.04, Fedora 45, Rocky Linux 9 and openSUSE Leap 15.6, and starts on all six with a copy of it. On Debian 11 `better-sqlite3` then fails: its prebuilt binary needs glibc 2.33.
+
+## Design
+
+1. **The release carries the library.** Linux archives hold `node/lib/libatomic.so.1` for their architecture, with its licence (GPLv3 with the GCC Runtime Library Exception). The packaging script takes it from a pinned Debian package and checks its SHA-256. It must not need a newer glibc than the floor.
+2. **The launcher points Node at it:** `app_command` sets `LD_LIBRARY_PATH` to the release's `node/lib` on Linux, so the service and the account-recovery commands both get it.
+3. **Check before changing anything.** `bmuster-server install` first runs the bundle's own Node, opens an in-memory database and makes one password hash. The root updater does the same with a staged release before it stops the running server. A failure prints the system's own error and changes nothing. For a missing library it adds the install command for Debian/Ubuntu, Fedora/Rocky and openSUSE.
+4. **The server's glibc floor is 2.33.** This replaces "Debian 11+, Ubuntu 20.04+" in section 2 for the server: Debian 12+, Ubuntu 22.04+, Raspberry Pi OS bookworm. Agents keep 2.31.
+5. **The log hint uses `sudo`:** `sudo journalctl -u bmuster-server -e`. Without it an ordinary account sees no entries.
+
+## Acceptance criteria
+
+| #   | Criterion                                                                                                                                                       | Test                                             |
+| :-- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------- |
+| I18 | Linux archives hold the library and its licence; a wrong SHA-256 stops packaging.                                                                               | release script test "I18"                        |
+| I19 | The service and account recovery start Node with the release's `node/lib` first.                                                                                | Rust `launcher` test "I19"                       |
+| I20 | The installed, hardened service has loaded the release's copy, not the system's.                                                                                | release workflow: `/proc/<pid>/maps`             |
+| I21 | A bundle that cannot run stops `install` before any file, user or unit is made, with the real error.                                                            | Rust `install` test "I21"                        |
+| I22 | A staged release that cannot run leaves the old server running.                                                                                                 | Rust `updater` test "I22"                        |
+| I23 | The archive starts and answers `/readyz` on minimal images without the library: Debian 12 and 13, Ubuntu 22.04 and 26.04, Fedora, Rocky Linux 9; x64 and arm64. | release workflow, one job per image, in parallel |
+
+## Security notes
+
+- The library runs inside the server, so it is pinned by hash and covered by the release signature like every other file in the archive.
+- `LD_LIBRARY_PATH` names a folder only root can write.
+
+## Open questions
+
+None. Debian 11 and Ubuntu 20.04 are dropped for the server (point 4); supporting them would mean building `better-sqlite3` ourselves.

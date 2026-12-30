@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { updateWaitLine } from './update-wait.ts';
+import { updateOverdue, updateWaitLine } from './update-wait.ts';
 
 describe('the update countdown (SPEC-SERVER-UPDATES SU14)', () => {
 	it('SU14: counts down the usual minute, then says it is taking longer', () => {
@@ -9,5 +9,10 @@ describe('the update countdown (SPEC-SERVER-UPDATES SU14)', () => {
 		expect(updateWaitLine(60_000)).toBe('Taking a little longer than usual');
 		expect(updateWaitLine(300_000)).toBe('Taking a little longer than usual');
 		expect(updateWaitLine(-5)).toBe('About 60 seconds left');
+	});
+
+	it('AG5: five minutes is too long', () => {
+		expect(updateOverdue(299_999)).toBe(false);
+		expect(updateOverdue(300_000)).toBe(true);
 	});
 });

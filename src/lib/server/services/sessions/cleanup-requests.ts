@@ -15,6 +15,7 @@ import {
 	askingFirst,
 	asksFirstMessage,
 	permissionsFor,
+	viewingOnlyReason,
 	visibleMachineIds
 } from '../access/access.ts';
 import { recordAudit } from '../audit/audit.ts';
@@ -164,7 +165,7 @@ function askRefusal(
 ): string | undefined {
 	const { database, principal } = context;
 	if (!holds(database, principal.user, machine.id, 'ai-commands')) {
-		return `${machine.name} is open to AI for viewing only; a clean-up needs AI commands there. Nothing was asked.`;
+		return `${viewingOnlyReason(database, principal.user, machine)} Nothing was asked.`;
 	}
 	if (!holds(database, principal.user, machine.id, 'files')) {
 		return `A clean-up needs the Files permission on ${machine.name}, which you do not hold. Ask an admin for it. Nothing was asked.`;
@@ -408,7 +409,7 @@ function requesterRefusal(
 	) {
 		return refused(
 			403,
-			`${requester.name} no longer has AI commands and Files on ${request.machineName}.`
+			`An assistant may no longer ask to clean up as ${requester.name} on ${request.machineName}. It needs AI commands to be allowed there, and ${requester.name} to hold Run commands and Files.`
 		);
 	}
 	return asksFirst(context.database, person, request.machineId, ['ai-commands', 'files'])

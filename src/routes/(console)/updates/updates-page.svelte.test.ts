@@ -113,6 +113,7 @@ function renderPage(overrides: Partial<Data>) {
 			approvals: { kind: 'hidden' },
 			securityAlerts: [],
 			unknownProxy: null,
+			hosting: null,
 			signedIn: true,
 			now: NOW,
 			server: {
@@ -295,6 +296,46 @@ describe('Updates page (SPEC-AGENT-UPDATES)', () => {
 			.toBeVisible();
 		await expect.element(screen.getByText('Update check returned HTTP 504.')).toBeVisible();
 		await expect.element(screen.getByText('No newer release found')).not.toBeInTheDocument();
+	});
+
+	it('AG2, AG5: names the waiting change first, and after five minutes how to look at the server', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn<typeof globalThis.fetch>((input) =>
+				Promise.resolve(
+					input === '/api/server-updates/install'
+						? Response.json(
+								{ requestedAtIso: '2026-11-08T10:05:00.000Z', view: SERVER_RELEASE },
+								{ status: 202 }
+							)
+						: new Response('bad gateway', { status: 502 })
+				)
+			)
+		);
+		await render(ConfirmDialog);
+		const screen = await renderPage({
+			server: SERVER_RELEASE,
+			hosting: {
+				arrival: { kind: 'proxy', address: '192.0.2.7' },
+				commands: { restart: 'restart-it', status: 'status-of-it', log: 'log-of-it' },
+				waiting: 'to-http'
+			}
+		});
+		await screen.getByRole('button', { name: 'Update now' }).click();
+		const dialog = screen.getByRole('dialog', { name: 'Update BMuster to 0.3.2?' });
+		await expect.element(dialog.getByText(/also applies a waiting change/)).toBeVisible();
+		await dialog.getByRole('button', { name: 'Update now' }).click();
+		await expect.element(screen.getByText(/seconds left/)).toBeVisible();
+		await expect.element(screen.getByText('status-of-it')).not.toBeInTheDocument();
+
+		const later = Date.now() + 5 * 60_000;
+		const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+		try {
+			await expect.element(screen.getByText('status-of-it')).toBeVisible();
+			await expect.element(screen.getByText('log-of-it')).toBeVisible();
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it('keeps the update page loaded through temporary proxy failures', async () => {

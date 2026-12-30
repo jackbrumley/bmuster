@@ -46,6 +46,7 @@ function layoutData(role: 'admin' | 'member') {
 		approvals: { kind: 'hidden' as const },
 		securityAlerts: [],
 		unknownProxy: null,
+		hosting: null,
 		signedIn: true,
 		now: NOW,
 		machine: OUT_OF_DATE,

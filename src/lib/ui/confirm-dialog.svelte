@@ -4,6 +4,7 @@
 	import TextField from './text-field.svelte';
 	import type { RecheckRequest } from '#lib/schemas/auth/recheck.ts';
 	import { confirmation } from './confirm-action.svelte.ts';
+	import { showOnTop } from './dialog-on-top.ts';
 
 	/** Shows the question `confirmAction()` asks. Mounted once, in the console frame. */
 	let dialog = $state<HTMLDialogElement | undefined>(undefined);
@@ -12,16 +13,10 @@
 		confirmation.current.kind === 'asking' ? confirmation.current : undefined
 	);
 
-	$effect(() => {
-		if (dialog === undefined) {
-			return;
-		}
-		if (asking !== undefined && !dialog.open) {
-			dialog.showModal();
-		} else if (asking === undefined && dialog.open) {
-			dialog.close();
-		}
-	});
+	/** Apart from what is asked, so one question replacing another leaves the dialog open. */
+	const open = $derived(asking !== undefined);
+
+	$effect(() => (dialog !== undefined && open ? showOnTop(dialog) : undefined));
 
 	let typedText = $state('');
 	let typedError = $state<string | undefined>(undefined);
@@ -99,62 +94,64 @@
 			}}
 		>
 			<h2 id="confirm-title">{asking.options.title}</h2>
-			<p>{asking.options.message}</p>
-			{#if asking.typed.kind === 'text'}
-				<div class="typed">
-					<CopyField value={asking.typed.text} label="name" />
-					<TextField
-						label="Type the name above to confirm"
-						name="confirm-name"
-						type="text"
-						autocomplete="off"
-						autocapitalize="off"
-						required={true}
-						error={typedError}
-						bind:value={typedText}
-					/>
-				</div>
-			{:else if asking.typed.kind === 'count'}
-				<div class="typed">
-					<TextField
-						label="Type {asking.typed.count}, the number of machines, to confirm"
-						name="confirm-count"
-						type="text"
-						autocomplete="off"
-						autocapitalize="off"
-						required={true}
-						error={typedError}
-						bind:value={typedText}
-					/>
-				</div>
-			{/if}
-			{#if asking.recheck === 'password'}
-				<div class="typed">
-					<TextField
-						label="Your password{asking.words.note}"
-						name="confirm-password"
-						type="password"
-						autocomplete="current-password"
-						autocapitalize="off"
-						required={true}
-						error={secretError ?? asking.words.error}
-						bind:value={secret}
-					/>
-				</div>
-			{:else if asking.recheck === 'code'}
-				<div class="typed">
-					<TextField
-						label="Code from your authenticator app{asking.words.note}"
-						name="confirm-code"
-						type="one-time-code"
-						autocomplete="one-time-code"
-						autocapitalize="off"
-						required={true}
-						error={secretError ?? asking.words.error}
-						bind:value={secret}
-					/>
-				</div>
-			{/if}
+			<div class="body">
+				<p>{asking.options.message}</p>
+				{#if asking.typed.kind === 'text'}
+					<div class="typed">
+						<CopyField value={asking.typed.text} label="name" />
+						<TextField
+							label="Type the name above to confirm"
+							name="confirm-name"
+							type="text"
+							autocomplete="off"
+							autocapitalize="off"
+							required={true}
+							error={typedError}
+							bind:value={typedText}
+						/>
+					</div>
+				{:else if asking.typed.kind === 'count'}
+					<div class="typed">
+						<TextField
+							label="Type {asking.typed.count}, the number of machines, to confirm"
+							name="confirm-count"
+							type="text"
+							autocomplete="off"
+							autocapitalize="off"
+							required={true}
+							error={typedError}
+							bind:value={typedText}
+						/>
+					</div>
+				{/if}
+				{#if asking.recheck === 'password'}
+					<div class="typed">
+						<TextField
+							label="Your password{asking.words.note}"
+							name="confirm-password"
+							type="password"
+							autocomplete="current-password"
+							autocapitalize="off"
+							required={true}
+							error={secretError ?? asking.words.error}
+							bind:value={secret}
+						/>
+					</div>
+				{:else if asking.recheck === 'code'}
+					<div class="typed">
+						<TextField
+							label="Code from your authenticator app{asking.words.note}"
+							name="confirm-code"
+							type="one-time-code"
+							autocomplete="one-time-code"
+							autocapitalize="off"
+							required={true}
+							error={secretError ?? asking.words.error}
+							bind:value={secret}
+						/>
+					</div>
+				{/if}
+			</div>
 			<div class="actions">
 				<Button
 					variant="secondary"
@@ -177,7 +174,9 @@
 <style>
 	.confirm {
 		width: min(26rem, calc(100vw - 32px));
-		padding: var(--space-6);
+		max-height: calc(100dvh - 32px);
+		padding: 0;
+		overflow: hidden;
 		border: 1px solid var(--border);
 		border-radius: var(--radius-modal);
 		background: var(--surface-overlay);
@@ -185,12 +184,33 @@
 		box-shadow: var(--shadow-popover);
 	}
 
+	/* Only while open: a closed dialog must stay hidden. */
+	.confirm[open] {
+		display: flex;
+	}
+
+	/* As in every modal, the title and the buttons stay and what is between them scrolls. */
+	form {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.body {
+		min-height: 0;
+		padding: 0 var(--space-6);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
 	.confirm::backdrop {
 		background: var(--shadow-tint);
 	}
 
 	h2 {
-		margin-bottom: var(--space-2);
+		flex-shrink: 0;
+		padding: var(--space-6) var(--space-6) var(--space-2);
 		font-size: var(--text-lg);
 		font-weight: var(--weight-bold);
 	}
@@ -210,7 +230,9 @@
 
 	.actions {
 		display: flex;
+		flex-shrink: 0;
 		justify-content: flex-end;
 		gap: var(--space-2);
+		padding: 0 var(--space-6) var(--space-6);
 	}
 </style>

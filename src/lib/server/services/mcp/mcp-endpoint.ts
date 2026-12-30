@@ -103,7 +103,7 @@ function bmusterMcpServer(context: McpRequestContext): McpServer {
 		{ name: 'BMuster', version: __BMUSTER_VERSION__ },
 		{
 			instructions:
-				"BMuster manages computers. You act as the signed-in person. You see only the machines an access rule opens to AI: AI can view lets you read them; AI commands also lets you ask to run commands there. Commands you ask for with run_command wait for a person to approve them in BMuster; nothing runs until they do. Saved commands (list_saved_commands, run_saved_command) are scripts an admin wrote. Only the saved commands an admin marked as allowed to run without approval run at once; every other saved command waits for a person to approve it, like run_command. Read the approval of each command in list_saved_commands; never assume the answer for one command holds for another. Prefer a saved command when one does the job. For disk space questions (what fills a drive, the biggest folders or files), use get_storage rather than running du, find, Get-ChildItem or similar: it reads the scan BMuster keeps of each drive, needs no approval, and needs the Files permission as well as AI can view. clean_up_storage clears only BMuster's fixed list of safe items (temporary files, caches, crash dumps and the like) and always waits for a person to approve it; deleting anything else is an ordinary command through run_command, approved like any other."
+				"BMuster manages computers. You act as the signed-in person. You never see a machine that person cannot, and an admin may narrow it further: AI can view lets you read a machine; AI commands also lets you ask to run commands there, where the person holds Run commands. Commands you ask for with run_command wait for a person to approve them in BMuster; nothing runs until they do. Saved commands (list_saved_commands, run_saved_command) are scripts an admin wrote. Only the saved commands an admin marked as allowed to run without approval run at once; every other saved command waits for a person to approve it, like run_command. Read the approval of each command in list_saved_commands; never assume the answer for one command holds for another. Prefer a saved command when one does the job. For disk space questions (what fills a drive, the biggest folders or files), use get_storage rather than running du, find, Get-ChildItem or similar: it reads the scan BMuster keeps of each drive, needs no approval, and needs the Files permission as well as AI can view. clean_up_storage clears only BMuster's fixed list of safe items (temporary files, caches, crash dumps and the like) and always waits for a person to approve it; deleting anything else is an ordinary command through run_command, approved like any other."
 		}
 	);
 	server.registerTool(
@@ -111,7 +111,7 @@ function bmusterMcpServer(context: McpRequestContext): McpServer {
 		{
 			title: 'List machines',
 			description:
-				'Lists the machines you may see in BMuster: name, host name, system, status and shells. Only machines an access rule opens to AI (AI can view, or AI commands, which includes it).',
+				'Lists the machines you may see in BMuster: name, host name, system, status and shells. Only machines the person can see that are open to AI (AI can view, or AI commands, which includes it).',
 			inputSchema: listMachinesInput,
 			outputSchema: listMachinesOutput,
 			annotations: READ_ONLY
@@ -141,7 +141,7 @@ function bmusterMcpServer(context: McpRequestContext): McpServer {
 		{
 			title: 'Ask to run a command',
 			description:
-				'Asks to run one command on 1 to 10 machines. Needs AI commands on every machine: a machine open to AI for viewing only refuses the call, and the person must ask an admin to grant AI commands. A person must approve it in BMuster first: nothing runs until they do, and they may edit or deny it. Commands run as root (Linux) or SYSTEM (Windows), with no input. Keep commands read-only unless the person asked for a change, and never interactive. Waits up to 45 seconds; if the run has not ended by then, call get_command_result with the runId until it has.',
+				'Asks to run one command on 1 to 10 machines. Needs AI commands, and the person’s own Run commands, on every machine: one open to AI for viewing only refuses the call, and the reply says what an admin must allow. A person must approve it in BMuster first: nothing runs until they do, and they may edit or deny it. Commands run as root (Linux) or SYSTEM (Windows), with no input. Keep commands read-only unless the person asked for a change, and never interactive. Waits up to 45 seconds; if the run has not ended by then, call get_command_result with the runId until it has.',
 			inputSchema: runCommandInput,
 			outputSchema: commandResultOutput,
 			annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
@@ -231,7 +231,7 @@ function bmusterMcpServer(context: McpRequestContext): McpServer {
 		{
 			title: 'Ask to clean up safe items',
 			description:
-				"Asks to clean up some of BMuster's fixed safe items on one machine, by their ids from get_storage (temporary files, update downloads, package caches, crash dumps, Recycle Bins and the like). Only that list: to delete anything else, ask with run_command, approved like any command. A person must approve it in BMuster first; nothing is deleted until they do, and they may deny it. Needs AI commands and the Files permission on the machine. Waits up to 45 seconds; if it has not ended by then, call get_cleanup_result with the requestId until it has. The result says what each item freed.",
+				"Asks to clean up some of BMuster's fixed safe items on one machine, by their ids from get_storage (temporary files, update downloads, package caches, crash dumps, Recycle Bins and the like). Only that list: to delete anything else, ask with run_command, approved like any command. A person must approve it in BMuster first; nothing is deleted until they do, and they may deny it. Needs AI commands, and the person's own Run commands and Files permissions, on the machine. Waits up to 45 seconds; if it has not ended by then, call get_cleanup_result with the requestId until it has. The result says what each item freed.",
 			inputSchema: cleanUpStorageInput,
 			outputSchema: cleanupResultOutput,
 			annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }

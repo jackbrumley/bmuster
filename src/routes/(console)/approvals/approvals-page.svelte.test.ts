@@ -50,6 +50,7 @@ function data(approvals: ApprovalSummary[]) {
 		approvals: { kind: 'shown' as const, pending: approvals.length },
 		securityAlerts: [],
 		unknownProxy: null,
+		hosting: null,
 		signedIn: true,
 		now: NOW,
 		requests: approvals

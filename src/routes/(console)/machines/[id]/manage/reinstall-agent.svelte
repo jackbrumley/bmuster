@@ -6,6 +6,7 @@
 		oneLineInstallCommand,
 		type AgentDownload
 	} from '#lib/domain/machines/agent-release.ts';
+	import type { Hosting } from '#lib/domain/settings/hosting.ts';
 	import type { Machine } from '#lib/domain/machines/machine.ts';
 	import { installPin, type LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
 	import { createJoinCodeReplySchema } from '#lib/schemas/machines/join-codes.ts';
@@ -15,6 +16,7 @@
 	import RadarSpinner from '#lib/ui/radar-spinner.svelte';
 	import { apiRequest } from '#lib/utils/api-client.ts';
 	import { formatBytes } from '#lib/utils/format.ts';
+	import AddressCheck from '../../../add/address-check.svelte';
 	import CertificatePin from '../../../add/certificate-pin.svelte';
 	import JoinCodeStatus from '../../../add/join-code-status.svelte';
 	import type { CodeState } from '../../../add/join-code.ts';
@@ -29,12 +31,14 @@
 		machine,
 		origin,
 		downloads,
-		localTls
+		localTls,
+		hosting
 	}: {
 		machine: Machine;
 		origin: string;
 		downloads: AgentDownload[];
 		localTls: LocalTlsStatus;
+		hosting: Hosting | null;
 	} = $props();
 
 	let code = $state<CodeState>({ kind: 'none' });
@@ -117,6 +121,7 @@
 			/>
 		</div>
 
+		<AddressCheck {origin} {hosting} {localTls} />
 		{#if localTls.on}
 			<CertificatePin {localTls} />
 		{/if}
@@ -124,7 +129,7 @@
 		<div class="step">
 			<p class="label">
 				{os === 'windows'
-					? 'On the machine, in PowerShell as administrator'
+					? 'On the machine, in Command Prompt or PowerShell as administrator'
 					: 'On the machine, in a terminal'}
 			</p>
 			<CopyField

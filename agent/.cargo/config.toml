@@ -1,0 +1,5 @@
+# The Windows programs carry the Visual C++ runtime. VCRUNTIME140.dll is not
+# part of Windows, so a clean computer could not start them without it
+# (SPEC-OLDER-WINDOWS OW2).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -10,7 +10,7 @@
 
 <PageHeader
 	title="Add a machine"
-	summary="Give the person at the computer an enrolment code, or install the agent manually."
+	summary="Choose how the agent gets onto the computer, then follow the steps."
 	actions={undefined}
 />
 
@@ -19,5 +19,6 @@
 	downloads={data.downloads}
 	devServer={dev}
 	localTls={data.localTls}
+	hosting={data.hosting}
 	machineGroups={data.machineGroups}
 />

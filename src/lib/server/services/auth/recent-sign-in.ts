@@ -6,10 +6,11 @@ import { recordAudit } from '../audit/audit.ts';
 import { findUserById } from '../users/users.ts';
 import { verifyPassword } from './passwords.ts';
 import { hashSessionToken } from './sessions.ts';
-import { clearSignInFailures } from './sign-in-limits.ts';
+import { clearSignInFailures, forgetAttempt } from './sign-in-limits.ts';
 import {
 	beginAttempt,
 	isTwoFactorOn,
+	isUsedCode,
 	recordRefusedAttempt,
 	verifySecondFactor,
 	type AttemptContext
@@ -29,20 +30,40 @@ import {
 const WRONG_PASSWORD = 'That password is not right.';
 const WRONG_CODE =
 	'That code is not right. Type the 6-digit code your authenticator app shows now. Lost your phone? Sign out, then sign in with a recovery code.';
+const USED_CODE = 'You have already used that code. Wait for your app to show the next one.';
 export const SIGN_IN_AGAIN =
 	'You signed in more than 10 minutes ago. Sign out and sign in again, then run it.';
 
-/** When this session last proved who is at the browser; undefined for an unknown session. */
-function lastCheckAt(database: Queryable, token: string): number | undefined {
-	const row = database
+/** When this session signed in, and last had an answer typed; undefined for an unknown session. */
+function checksOf(database: Queryable, token: string) {
+	return database
 		.select({ createdAt: consoleSessions.createdAt, reconfirmedAt: consoleSessions.reconfirmedAt })
 		.from(consoleSessions)
 		.where(eq(consoleSessions.idHash, hashSessionToken(token)))
 		.get();
+}
+
+/** When this session last proved who is at the browser; undefined for an unknown session. */
+function lastCheckAt(database: Queryable, token: string): number | undefined {
+	const row = checksOf(database, token);
 	if (row === undefined) {
 		return undefined;
 	}
 	return Math.max(row.createdAt.getTime(), row.reconfirmedAt?.getTime() ?? 0);
+}
+
+/**
+ * Whether a right password or code was typed in this session within `withinMs`. Signing in alone
+ * does not count (SPEC-RECHECK RC12).
+ */
+export function answeredWithin(
+	database: Queryable,
+	token: string,
+	withinMs: number,
+	now: number
+): boolean {
+	const at = checksOf(database, token)?.reconfirmedAt?.getTime();
+	return at !== undefined && now - at <= withinMs;
 }
 
 /** Whether the session behind `token` checked who it is within `withinMs`, and if not, how it can. */
@@ -81,7 +102,7 @@ export type Recheck = { kind: 'password'; password: string } | { kind: 'code'; c
 /**
  * Checks it is still the person, for this session: the password, or with two-factor on an
  * authenticator code. A wrong answer counts against their email and address (pauses after 5
- * and 20); a right one clears their failures and makes the session recent.
+ * and 20); a code already used is refused without counting; a right one clears their failures and makes the session recent.
  */
 export async function reconfirmSignIn(
 	database: AppDatabase,
@@ -109,6 +130,15 @@ export async function reconfirmSignIn(
 			recheck.kind === 'code' &&
 			verifySecondFactor(database, secretsKey, user.id, recheck.code, 'code-only', now).kind ===
 				'code';
+		if (
+			!right &&
+			recheck.kind === 'code' &&
+			isUsedCode(database, secretsKey, user.id, recheck.code, now)
+		) {
+			// Whoever typed it had the right code, so it is not a guess to count (RC13).
+			forgetAttempt(database, attempted.id);
+			return { kind: 'refused', status: 403, message: USED_CODE };
+		}
 		if (!right) {
 			recordRefusedAttempt(database, user, trying, 'wrong-code', now);
 			return { kind: 'refused', status: 403, message: WRONG_CODE };

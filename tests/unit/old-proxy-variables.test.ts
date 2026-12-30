@@ -140,7 +140,9 @@ describe('PX8: the server starts with them set', () => {
 		expect(await forged.text()).toBe('127.0.0.1');
 	});
 
-	it('PX8: a server without them says nothing about them', async () => {
-		expect((await started({})).log).not.toContain('ADDRESS_HEADER');
+	it('PX8, AG3: a server without them says nothing about them, and how a proxy must reach it', async () => {
+		const { log } = await started({});
+		expect(log).not.toContain('ADDRESS_HEADER');
+		expect(log).toMatch(/Serving http on port \d+\. .* forward to it with http, not https\./);
 	});
 });

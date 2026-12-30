@@ -63,6 +63,7 @@ function renderPage(commands: CommandSelection = ALLOWED) {
 			approvals: { kind: 'hidden' },
 			securityAlerts: [],
 			unknownProxy: null,
+			hosting: null,
 			signedIn: true,
 			now: NOW,
 			rollout: { kind: 'none' },

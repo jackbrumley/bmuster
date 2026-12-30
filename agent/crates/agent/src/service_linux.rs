@@ -6,7 +6,7 @@
 //! minutes, `bmuster-agent-rescue.service` runs the rescue copy's `rescue`.
 
 use crate::client::TlsMode;
-use crate::identity::{self, EnrolOptions};
+use crate::identity::{self, EnrolOptions, Joined};
 use crate::paths;
 use crate::{rescue, updates};
 use anyhow::{bail, Context as _, Result};
@@ -189,6 +189,23 @@ pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) ->
     require_root()?;
     require_systemd()?;
     let data_dir = paths::default_data_dir()?;
+    // Join first: a wrong address or a used code must not cost this machine
+    // the agent it has.
+    let joining = identity::installing_dir(&data_dir)?;
+    if joining.exists() {
+        fs::remove_dir_all(&joining)
+            .with_context(|| format!("could not clear {}", joining.display()))?;
+    }
+    private_folder(&joining)?;
+    let joined = Joined::enrol(
+        joining,
+        &EnrolOptions {
+            url,
+            code,
+            name,
+            tls: TlsMode::Checked(trust),
+        },
+    )?;
     // A fresh install replaces any earlier agent completely (service, program,
     // identity), so a half-finished or old install never gets in the way.
     let staged = if UNIT.exists() || Path::new(INSTALL_DIR).exists() || data_dir.exists() {
@@ -206,15 +223,7 @@ pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) ->
     copy_binary(staged.as_ref().map(StagedProgram::program).as_deref())?;
     drop(staged);
     log::info!("Copied the agent to {BINARY} (the rescue copy)");
-    identity::enrol(
-        &data_dir,
-        &EnrolOptions {
-            url,
-            code,
-            name,
-            tls: TlsMode::Checked(trust),
-        },
-    )?;
+    joined.save_as(&data_dir)?;
     let bytes = fs::read(BINARY).with_context(|| format!("could not read {BINARY}"))?;
     updates::seed_current(&updates::Layout::new(&data_dir), &bytes, updates::VERSION)?;
     rescue::record_version(&data_dir, updates::VERSION)?;

@@ -152,6 +152,11 @@ jobs:
         with:
           node-version-file: .node-version
 
+      # An older Windows starts none of a program that names something it lacks (SPEC-OLDER-WINDOWS OW2).
+      - name: Check what the programs need to start (Windows)
+        if: runner.os == 'Windows'
+        run: node scripts/windows-start-check.ts binaries/${{ matrix.target }}/*.exe
+
       - name: Sign the agent
         env:
           BMUSTER_RELEASE_SIGNING_KEY: ${{ secrets.BMUSTER_RELEASE_SIGNING_KEY }}
@@ -300,6 +305,14 @@ jobs:
           systemctl is-enabled bmuster-server-recover.service
           test -f /etc/systemd/system/bmuster-server-update.service
 
+      # SPEC-SERVER-INSTALL I20: under the hardened unit too, Node uses the
+      # library the release carries. This runner has one of its own.
+      - name: The service runs with the release's own library
+        run: |
+          pid="$(pgrep -u bmuster-server -f 'app/server.js')"
+          sudo grep -o '/.*libatomic.*' "/proc/$pid/maps" | sort -u | tee maps.txt
+          test "$(cat maps.txt)" = "/opt/bmuster-server/releases/$(cat /opt/bmuster-server/current/VERSION)/node/lib/libatomic.so.1"
+
       # SPEC-SERVER-INSTALL I15: the recovery commands reach the database as
       # the service user; an unknown email changes nothing and exits 1.
       - name: Account recovery runs as root, refuses anyone else
@@ -336,6 +349,47 @@ jobs:
           test ! -e /etc/systemd/system/bmuster-server-update.service
           test ! -e /etc/systemd/system/bmuster-server-recover.service
           ! id bmuster-server
+
+  # The server starts on Linux systems with only their base packages, which
+  # GitHub's own runners are not (SPEC-SERVER-INSTALL I23).
+  minimal-linux-test:
+    name: Minimal Linux (${{ matrix.image }}, ${{ matrix.arch }})
+    needs: sums
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:12-slim
+          - debian:13-slim
+          - ubuntu:22.04
+          - ubuntu:26.04
+          - fedora:latest
+          - rockylinux/rockylinux:9-minimal
+        arch: [x64, arm64]
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Install and start the server
+        run: |
+          mkdir bundle
+          tar -xzf "release/bmuster-app-${{ matrix.target }}.tar.gz" -C bundle
+          docker run --rm -v "$PWD/bundle:/bundle:ro" \
+            -v "$PWD/scripts/release/minimal-linux-test.sh:/test.sh:ro" \
+            "${{ matrix.image }}" sh /test.sh
 
   # The root updater end to end without root: two installs in scratch
   # folders, a release folder signed with a throwaway key, A to B, then a
@@ -411,7 +465,15 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [check, install-test-linux, install-test-windows, update-test-linux, windows-tests]
+    needs:
+      [
+        check,
+        install-test-linux,
+        minimal-linux-test,
+        install-test-windows,
+        update-test-linux,
+        windows-tests
+      ]
     if: github.event_name == 'push' && needs.check.outputs.kind == 'release'
     runs-on: ubuntu-24.04
     permissions:

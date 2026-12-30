@@ -5,6 +5,7 @@ import type * as SafeFetch from '#lib/server/services/oauth/safe-fetch.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { auditEntries, oauthGrants, serverLogRecords } from '#lib/server/database/schema.ts';
 import { FORM_ACTION_HEADER } from '#lib/server/hooks/security-headers.ts';
+import { recheckRefusal } from '#lib/server/services/auth/recheck.ts';
 import { SESSION_COOKIE, startSession } from '#lib/server/services/auth/sessions.ts';
 import { stopStoringServerLogs, storeServerLogs } from '#lib/server/services/logs/server-log.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
@@ -21,6 +22,7 @@ import {
 	thrown,
 	type EventOptions
 } from '#tests/helpers/mcp.ts';
+import { SECRETS_KEY } from '#tests/helpers/email.ts';
 import { addTestUser, CLIENT, PASSWORD } from '#tests/helpers/people.ts';
 import { codeFor, turnOnTwoFactor } from '#tests/helpers/two-factor.ts';
 import { actions, load } from '../../src/routes/oauth/authorize/+page.server.ts';
@@ -198,6 +200,25 @@ describe('RC3: allowing an AI assistant asks every time', () => {
 			status: 429,
 			data: { kind: 'paused' }
 		});
+		expect(grantsOf(who)).toEqual([]);
+	});
+
+	it('RC14: an answer typed for something else a moment ago does not cover it', async () => {
+		const who = await person(PASSWORD, 0);
+		const asking = {
+			database,
+			secretsKey: SECRETS_KEY,
+			user: who.user,
+			sessionToken: who.token,
+			ip: CLIENT.ip,
+			now: Date.now()
+		};
+		const typed = { kind: 'password' as const, password: PASSWORD };
+		expect(await recheckRefusal(asking, 'change', typed)).toBeUndefined();
+		expect(await recheckRefusal(asking, 'change', { kind: 'none' })).toBeUndefined();
+		const query = request();
+		expect(await show(who, query)).toMatchObject({ value: { proof: { kind: 'password' } } });
+		expect(await press(who, 'allow', query, {})).toMatchObject({ kind: 'refused', status: 403 });
 		expect(grantsOf(who)).toEqual([]);
 	});
 

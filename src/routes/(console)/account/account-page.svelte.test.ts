@@ -53,6 +53,7 @@ function renderAccount(grants: GrantView[]) {
 			approvals: { kind: 'hidden' },
 			securityAlerts: [],
 			unknownProxy: null,
+			hosting: null,
 			signedIn: true,
 			now: NOW,
 			signIn: ['Password'],

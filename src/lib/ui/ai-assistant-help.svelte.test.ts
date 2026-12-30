@@ -15,7 +15,7 @@ describe('Connect an AI assistant help', () => {
 			.toBeVisible();
 		await expect.element(screen.getByText('https://bmuster.example.com/mcp')).toBeVisible();
 		await expect
-			.element(screen.getByText(/only\s+the\s+machines\s+an\s+access\s+rule\s+opens\s+to\s+AI/))
+			.element(screen.getByText(/never\s+reaches\s+a\s+machine\s+you\s+cannot\s+see/))
 			.toBeVisible();
 		await expect
 			.element(

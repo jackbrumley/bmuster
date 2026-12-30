@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { confirmation } from '#lib/ui/confirm-action.svelte.ts';
 import { CONSOLE } from '../../phone-overflow-harness.ts';
+import type { AiAccessView } from '#lib/domain/mcp/mcp.ts';
 import AiAssistantsPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: () => Promise.resolve(), goto: vi.fn() }));
@@ -36,7 +37,7 @@ describe('Settings → AI assistants (SPEC-MCP M41)', () => {
 				serverUrl: 'https://bmuster.example.com/mcp'
 			}
 		});
-		const step = screen.getByText(/Then add an access rule/);
+		const step = screen.getByText(/Then choose what assistants may reach/);
 		await expect.element(step).toBeVisible();
 		const text = step.element().textContent;
 		expect(text).toContain('AI can view');
@@ -47,12 +48,7 @@ describe('Settings → AI assistants (SPEC-MCP M41)', () => {
 	});
 });
 
-function renderPage(
-	aiAccess:
-		| { kind: 'no-group' }
-		| { kind: 'group'; canView: number; canAsk: number; viewsAll: boolean; asksAll: boolean },
-	unattended: boolean
-) {
+function renderPage(aiAccess: AiAccessView, unattended: boolean) {
 	return render(AiAssistantsPage, {
 		params: {},
 		form: undefined,
@@ -78,7 +74,7 @@ function stubSends() {
 		vi.fn((url: string, init: RequestInit) => {
 			sent.push({ url, body: JSON.parse(typeof init.body === 'string' ? init.body : 'null') });
 			return Promise.resolve(
-				Response.json(url.endsWith('/ai-access') ? { granted: true } : { allowed: false })
+				Response.json(url.endsWith('/ai-access') ? { reach: 'ask' } : { allowed: false })
 			);
 		})
 	);
@@ -93,46 +89,58 @@ async function confirmYes(): Promise<string> {
 	return current.options.title;
 }
 
-describe('what AI can reach (SPEC-SAVED-COMMANDS SC24, SC25)', () => {
-	it('SC24: says how many machines AI can see and can ask to run commands on', async () => {
+const PAT = { userId: GROUP_ID, name: 'Pat', canView: 12, canAsk: 1 };
+
+describe('what AI can reach (SPEC-MCP M60, M61)', () => {
+	it('M61: lists each person with what their assistant reaches, and names a rule on All machines', async () => {
 		const screen = await renderPage(
-			{ kind: 'group', canView: 12, canAsk: 1, viewsAll: false, asksAll: false },
+			{
+				kind: 'group',
+				reach: 'rules',
+				people: [PAT],
+				allMachinesRule: { kind: 'rule', groupName: 'IT' }
+			},
 			true
 		);
+		const list = screen.getByRole('list', { name: 'What each person’s assistant reaches' });
+		await expect.element(list.getByText('Pat')).toBeVisible();
 		await expect
-			.element(screen.getByText('AI can see 12 machines; AI can ask to run commands on 1 machine.'))
+			.element(list.getByText('Can see 12 machines, can ask to run commands on 1 machine'))
 			.toBeVisible();
+		await expect.element(screen.getByText('An access rule opens every machine')).toBeVisible();
 	});
 
-	it('SC25: each button confirms, then asks the server for the rule; buttons hide once a rule gives it', async () => {
+	it('M60: opening it up is confirmed, then sent; closing it is sent at once', async () => {
 		confirmation.current = { kind: 'none' };
 		const sent = stubSends();
-		const screen = await renderPage(
-			{ kind: 'group', canView: 1, canAsk: 0, viewsAll: false, asksAll: false },
+		const rules = await renderPage(
+			{ kind: 'group', reach: 'rules', people: [PAT], allMachinesRule: { kind: 'none' } },
 			true
 		);
-		await screen.getByRole('button', { name: 'Let AI view all machines' }).click();
-		expect(await confirmYes()).toBe('Let AI view all machines?');
-		await expect.poll(() => sent).toEqual([{ url: '/api/mcp/ai-access', body: { level: 'view' } }]);
-		await screen.getByRole('button', { name: '…and ask to run commands on all machines' }).click();
-		expect(await confirmYes()).toBe('Let AI ask to run commands on all machines?');
+		expect(rules.getByText('An access rule opens every machine').query()).toBeNull();
+		await rules
+			.getByRole('button', { name: 'Machines each person can see, and ask to run commands' })
+			.click();
+		expect(await confirmYes()).toBe(
+			'Let assistants ask to run commands wherever their person may?'
+		);
+		await expect.poll(() => sent).toEqual([{ url: '/api/mcp/ai-access', body: { reach: 'ask' } }]);
+		await rules.unmount();
+
+		const open = await renderPage(
+			{ kind: 'group', reach: 'ask', people: [PAT], allMachinesRule: { kind: 'none' } },
+			true
+		);
+		await open.getByRole('button', { name: 'Only machines I choose with access rules' }).click();
 		await expect.poll(() => sent.length).toBe(2);
-		expect(sent[1]).toEqual({ url: '/api/mcp/ai-access', body: { level: 'commands' } });
-		await screen.unmount();
+		expect(sent[1]).toEqual({ url: '/api/mcp/ai-access', body: { reach: 'rules' } });
+	});
 
-		const both = await renderPage(
-			{ kind: 'group', canView: 3, canAsk: 3, viewsAll: true, asksAll: true },
-			true
-		);
-		await expect.element(both.getByText(/AI can see 3 machines/)).toBeVisible();
-		expect(both.getByRole('button', { name: 'Let AI view all machines' }).query()).toBeNull();
-		await both.unmount();
-
-		const none = await renderPage({ kind: 'no-group' }, true);
+	it('M60: nothing to choose until a group may connect', async () => {
+		const screen = await renderPage({ kind: 'no-group' }, true);
 		await expect
-			.element(none.getByText('Choose who may connect an AI assistant first.'))
+			.element(screen.getByText('Choose who may connect an AI assistant first.'))
 			.toBeVisible();
-		expect(none.getByRole('button', { name: 'Let AI view all machines' }).query()).toBeNull();
 	});
 });
 

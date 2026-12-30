@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import type { Arrival } from '#lib/domain/settings/hosting.ts';
 import type { LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import LocalNetworkMode from './local-network-mode.svelte';
@@ -12,11 +13,13 @@ const ON: LocalTlsStatus = {
 	served: { kind: 'pin', pin: PIN, fingerprint: 'AB:CD' }
 };
 
-async function renderSetting(localTls: LocalTlsStatus) {
+const DIRECT: Arrival = { kind: 'direct', host: '192.168.1.20:8443' };
+
+async function renderSetting(localTls: LocalTlsStatus, arrival: Arrival = DIRECT) {
 	const save = vi.fn((_on: boolean) => Promise.resolve());
 	const renew = vi.fn(() => Promise.resolve());
 	await render(ConfirmDialog);
-	const screen = await render(LocalNetworkMode, { localTls, save, renew });
+	const screen = await render(LocalNetworkMode, { localTls, arrival, save, renew });
 	return { screen, save, renew };
 }
 
@@ -66,6 +69,19 @@ describe('Local network mode setting', () => {
 		expect(save).not.toHaveBeenCalled();
 
 		await screen.getByRole('button', { name: 'Off' }).click();
+		await screen.getByRole('checkbox', { name: 'I have a reverse proxy ready' }).click();
+		await screen.getByRole('button', { name: 'Turn off' }).click();
+		expect(save).toHaveBeenCalledExactlyOnceWith(false);
+	});
+
+	it('AG1: through a proxy, turning it off says what to change there and needs a tick', async () => {
+		const { screen, save } = await renderSetting(ON, { kind: 'proxy', address: '192.0.2.7' });
+		await screen.getByRole('button', { name: 'Off' }).click();
+		await expect.element(screen.getByText(/a proxy at 192\.0\.2\.7/)).toBeVisible();
+		await expect.element(screen.getByText(/502 Bad Gateway/)).toBeVisible();
+		await screen.getByRole('button', { name: 'Turn off' }).click();
+		expect(save).not.toHaveBeenCalled();
+		await screen.getByRole('checkbox', { name: 'I know what to change on the proxy' }).click();
 		await screen.getByRole('button', { name: 'Turn off' }).click();
 		expect(save).toHaveBeenCalledExactlyOnceWith(false);
 	});

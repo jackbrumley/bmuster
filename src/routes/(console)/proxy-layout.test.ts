@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { database } from '#lib/server/database/app-database.ts';
 import {
 	saveTrustedProxies,
@@ -17,6 +17,10 @@ const TRAEFIK = '172.18.0.2';
 const NPM = '198.51.100.7';
 const CLIENT = '203.0.113.9';
 
+beforeAll(() => {
+	registerServedCertificate({ kind: 'plain' });
+});
+
 afterEach(() => {
 	for (const proxy of trustedProxies(database)) {
 		saveTrustedProxies(database, 'test', { kind: 'remove', proxy }, () => undefined, Date.now());
@@ -33,20 +37,37 @@ async function person(role: 'admin' | 'member') {
 	);
 }
 
-async function noticeFor(
-	role: 'admin' | 'member',
-	forwardedFor: string | null,
-	trusted: string[]
-): Promise<unknown> {
+async function layoutFor(role: 'admin' | 'member', forwardedFor: string | null, trusted: string[]) {
 	const user = await person(role);
 	for (const proxy of trusted) {
 		saveTrustedProxies(database, user.id, { kind: 'add', proxy }, () => undefined, Date.now());
 	}
-	const data = await arriving({ connection: TRAEFIK, forwardedFor }, { user, form: {} }, (event) =>
+	return arriving({ connection: TRAEFIK, forwardedFor }, { user, form: {} }, (event) =>
 		layoutLoad(event as Parameters<typeof layoutLoad>[0])
 	);
-	return data?.['unknownProxy'];
 }
+
+async function noticeFor(...asked: Parameters<typeof layoutFor>): Promise<unknown> {
+	return (await layoutFor(...asked))?.['unknownProxy'];
+}
+
+describe('AG2: how the server is reached, for admins only (SPEC-ADMIN-GUIDANCE)', () => {
+	it('AG2: names the proxy, trusted or not, and nothing waits when the setting is applied', async () => {
+		for (const trusted of [[], [TRAEFIK]]) {
+			expect((await layoutFor('admin', CLIENT, trusted))?.['hosting']).toMatchObject({
+				arrival: { kind: 'proxy', address: TRAEFIK },
+				waiting: null
+			});
+		}
+	});
+
+	it('AG2: a direct visitor has no proxy, and a member gets nothing', async () => {
+		expect((await layoutFor('admin', null, []))?.['hosting']).toMatchObject({
+			arrival: { kind: 'direct' }
+		});
+		expect((await layoutFor('member', CLIENT, []))?.['hosting']).toBeNull();
+	});
+});
 
 describe('PX5: the console notices an unknown proxy', () => {
 	it('PX5: an admin sees the proxy and the address it would give them', async () => {

@@ -9,9 +9,10 @@ import {
 	MINUTE,
 	setUpAssistantRuns
 } from '#tests/helpers/assistant-runs.ts';
-import { NOW } from '#tests/helpers/people.ts';
+import { changedBy, NOW } from '#tests/helpers/people.ts';
 import { getCommandResultTool, resultText, runCommandTool } from '../mcp/command-tools.ts';
 import { endGrant } from '../oauth/grants.ts';
+import { writeApproverSettings } from '../oauth/mcp-settings.ts';
 import { closeRunsCutByRestart } from './command-retention.ts';
 import { deleteRule, updateRule } from '../access/rules.ts';
 import { findRun, machinesOf, settlePending } from './command-runs.ts';
@@ -134,9 +135,17 @@ describe('both permissions, checked twice (SPEC-MCP M18)', () => {
 	});
 
 	it('M18: approving needs run-commands for the approver on every machine', async () => {
-		const { database, assistantOf, tools, consoleAs, people } = await setUpAssistantRuns();
-		const kim = await assistantOf('kim');
-		const asked = await runCommandTool(tools(kim), ask({ machines: ['mint'] }));
+		const { database, assistantOf, tools, consoleAs, people, rules, clock } =
+			await setUpAssistantRuns();
+		// Kim may decide, and sees mint, but does not hold Run commands there.
+		writeApproverSettings(
+			database,
+			changedBy(people.admin.id),
+			{ mode: 'group-only', groupId: rules.kimAi.userGroupId },
+			clock.now
+		);
+		const pat = await assistantOf('pat');
+		const asked = await runCommandTool(tools(pat), ask({ machines: ['mint'] }));
 		const runId = asked.kind === 'ok' ? asked.output.runId : '';
 		expect(await approveRun(consoleAs('kim'), runId, asAsked('uptime', 60_000, 1))).toMatchObject({
 			kind: 'refused',
@@ -145,6 +154,18 @@ describe('both permissions, checked twice (SPEC-MCP M18)', () => {
 		});
 		expect(findRun(database, runId)?.status).toBe('pending-approval');
 		expect(people.kim.role).toBe('member');
+	});
+
+	it('M59: an assistant cannot ask where its person lacks Run commands, whatever the AI rule says', async () => {
+		const { database, assistantOf, tools } = await setUpAssistantRuns();
+		const kim = await assistantOf('kim');
+		expect(await runCommandTool(tools(kim), ask({ machines: ['mint'] }))).toEqual({
+			kind: 'error',
+			message: expect.stringContaining(
+				'does not hold the Run commands permission on mint'
+			) as unknown
+		});
+		expect(machinesOf(database, [])).toEqual([]);
 	});
 
 	it('M18: a disconnected assistant’s request cannot be approved', async () => {
@@ -210,7 +231,7 @@ describe('both permissions, checked twice (SPEC-MCP M18)', () => {
 		runner.begin(takenAway, '192.0.2.9');
 		expect(machinesOf(database, [takenAway])[0]).toMatchObject({
 			status: 'skipped',
-			skipReason: 'AI commands was taken away before its turn.'
+			skipReason: 'AI commands, or the person’s Run commands, was taken away before its turn.'
 		});
 		expect(mintTickets).toEqual([]);
 	});
@@ -230,7 +251,7 @@ describe('AI can view is not enough to ask (SPEC-MCP M38)', () => {
 		const tickets = connect(machine.payroll);
 		const pat = await assistantOf('pat');
 		const viewOnly =
-			'payroll is open to AI for viewing only; ask the person to grant AI commands. Nothing was asked.';
+			'payroll is open to AI for viewing only. An admin can let AI ask to run commands there. Nothing was asked.';
 		expect(await runCommandTool(tools(pat), ask({ machines: ['mint', 'payroll'] }))).toEqual({
 			kind: 'error',
 			message: viewOnly
@@ -274,12 +295,13 @@ describe('AI can view is not enough to ask (SPEC-MCP M38)', () => {
 		expect(await approveRun(consoleAs('pat'), pending, asAsked('uptime', 60_000, 1))).toEqual({
 			kind: 'refused',
 			status: 403,
-			message: 'pat no longer has AI commands on mint.'
+			message:
+				'An assistant may no longer ask to run commands as pat on mint. It needs AI commands to be allowed there, and pat to hold Run commands.'
 		});
 		runner.begin(running, '192.0.2.9');
 		expect(machinesOf(database, [running])[0]).toMatchObject({
 			status: 'skipped',
-			skipReason: 'AI commands was taken away before its turn.'
+			skipReason: 'AI commands, or the person’s Run commands, was taken away before its turn.'
 		});
 		expect(mintTickets).toEqual([]);
 	});

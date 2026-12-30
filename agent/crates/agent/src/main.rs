@@ -1,6 +1,7 @@
 //! `bmuster-agent`: enrols a machine with a BMuster server, checks in, and
 //! keeps a live socket open. See `docs/specs/SPEC-ENROLMENT.md`.
 
+mod advice;
 mod checks;
 mod client;
 #[cfg(target_os = "linux")]
@@ -352,6 +353,9 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(e) => {
             log::error!("{e:#}");
+            if let Some(next) = advice::for_error(&e) {
+                log::error!("What to do: {next}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -414,7 +418,14 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Install(join) => {
+            log::info!(
+                "Installing BMuster Agent {} on this machine.",
+                updates::VERSION
+            );
             platform::install(&join.url, &join.code, join.name.as_deref(), join.trust())?;
+            log::info!(
+                "Finished. This machine appears on the console's Machines page within a minute."
+            );
             Ok(ExitCode::SUCCESS)
         }
         Command::Enrol {

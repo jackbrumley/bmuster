@@ -97,6 +97,31 @@ describe('the recent sign-in check with two-factor on (SPEC-TWO-FACTOR TF13)', (
 		expect(paused).toMatchObject({ kind: 'refused', status: 429 });
 	});
 
+	it('RC13: a used code says so and never pauses anyone; a wrong one still counts', async () => {
+		const { database, user, token } = await signedInWithTwoFactor();
+		const used = codeFor(database, user.id, LATER);
+		const type = (code: string) =>
+			reconfirmSignIn(
+				database,
+				SECRETS_KEY,
+				{ token, userId: user.id, recheck: { kind: 'code', code }, ip: CLIENT.ip },
+				LATER
+			);
+		expect(await type(used)).toEqual({ kind: 'confirmed' });
+		for (let attempt = 0; attempt < EMAIL_LIMIT.failures + 1; attempt += 1) {
+			expect(await type(used)).toEqual({
+				kind: 'refused',
+				status: 403,
+				message: 'You have already used that code. Wait for your app to show the next one.'
+			});
+		}
+		const wrong = used === '000000' ? '111111' : '000000';
+		for (let attempt = 0; attempt < EMAIL_LIMIT.failures; attempt += 1) {
+			expect(await type(wrong)).toMatchObject({ kind: 'refused', status: 403 });
+		}
+		expect(await type(wrong)).toMatchObject({ kind: 'refused', status: 429 });
+	});
+
 	it('still asks for the password without two-factor', async () => {
 		const database = testDatabase();
 		const user = await addTestUser(database, {

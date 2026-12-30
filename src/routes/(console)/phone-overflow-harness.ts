@@ -28,6 +28,16 @@ export const CONSOLE = {
 		proxy: '2001:db8:ffff:ffff:ffff:ffff:ffff:fffe',
 		client: '2001:db8:ffff:ffff:ffff:ffff:ffff:ffff'
 	},
+	// A waiting restart, with the longest address and command (SPEC-ADMIN-GUIDANCE).
+	hosting: {
+		arrival: { kind: 'proxy' as const, address: '2001:db8:ffff:ffff:ffff:ffff:ffff:fffe' },
+		commands: {
+			restart: 'sudo systemctl restart bmuster-server',
+			status: 'sudo systemctl status bmuster-server',
+			log: 'sudo journalctl -u bmuster-server -n 50'
+		},
+		waiting: 'to-http' as const
+	},
 	signedIn: true
 };
 const GRANTS: Grant[] = PERMISSIONS.map((permission) => ({ permission, consent: 'unattended' }));

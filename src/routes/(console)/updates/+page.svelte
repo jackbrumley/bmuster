@@ -23,12 +23,14 @@
 	import { showToast } from '#lib/ui/toast.svelte.ts';
 	import { apiRequest } from '#lib/utils/api-client.ts';
 	import { formatRelative } from '#lib/utils/format.ts';
+	import CopyField from '#lib/ui/copy-field.svelte';
+	import { waitingChange, type Hosting } from '#lib/domain/settings/hosting.ts';
 	import ReleaseNotes from './release-notes.svelte';
 	import TestChannelPanel from './test-channel-panel.svelte';
 	import UpdateMachines from './update-machines.svelte';
 	import { startServerRestartMonitor, type RestartProgress } from './server-restart-monitor.ts';
 	import { reloadPage } from './reload-page.ts';
-	import { updateWaitLine } from '#lib/domain/releases/update-wait.ts';
+	import { updateOverdue, updateWaitLine } from '#lib/domain/releases/update-wait.ts';
 	import type { PageProps } from './$types';
 
 	/**
@@ -138,7 +140,29 @@
 		showToast(paused ? 'The roll-out is paused.' : 'The roll-out goes on.', 'success');
 		await refreshAll();
 	}
+
+	/** What the restart also applies, for the Update now confirmation (SPEC-ADMIN-GUIDANCE AG2). */
+	function waitingText(hosting: Hosting | null): string | null {
+		if (hosting === null) {
+			return null;
+		}
+		return hosting.waiting === null ? null : waitingChange(hosting.waiting, hosting.arrival);
+	}
 </script>
+
+{#snippet tooLong()}
+	{#if data.hosting !== null}
+		<Notice tone="warning" title="This is taking too long">
+			<p>
+				Look at the server itself. This page keeps trying, and reloads if BMuster comes back. To see
+				whether BMuster is running:
+			</p>
+			<CopyField value={data.hosting.commands.status} label="status command" />
+			<p>To see its log:</p>
+			<CopyField value={data.hosting.commands.log} label="log command" />
+		</Notice>
+	{/if}
+{/snippet}
 
 {#if restart.kind === 'restarting'}
 	<!-- What is happening, what to do and about how long, while the server updates (SU14):
@@ -148,6 +172,9 @@
 		detail="{updateWaitLine(
 			nowMs - restart.startedMs
 		)}. This page reloads by itself when BMuster is back. {restart.detail}."
+		children={data.hosting !== null && updateOverdue(nowMs - restart.startedMs)
+			? tooLong
+			: undefined}
 	/>
 {:else}
 	<PageHeader
@@ -156,7 +183,11 @@
 		actions={undefined}
 	/>
 
-	<ServerUpdatePanel view={data.server} onRestarting={onServerRestarting} />
+	<ServerUpdatePanel
+		view={data.server}
+		waiting={waitingText(data.hosting)}
+		onRestarting={onServerRestarting}
+	/>
 
 	<Panel heading="Release notes" actions={undefined} tone="normal" padding="normal">
 		<ReleaseNotes release={latest} />

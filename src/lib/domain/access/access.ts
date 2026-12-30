@@ -5,8 +5,8 @@
  * An access rule joins one user group to one machine group with a set of
  * permissions. A person's permissions on a machine are the union of every
  * rule that matches them both; there are no deny rules. Admins have every
- * permission on every machine except `ai-view` and `ai-commands`, which come only from rules
- * (SPEC-MCP M3, M35).
+ * permission on every machine except `ai-view` and `ai-commands`: those come from rules, or from
+ * the admin's choice of what assistants may reach (SPEC-MCP M58–M62).
  */
 
 /** Every permission, in the order the console lists them. A new one is added here only. */
@@ -72,7 +72,7 @@ export function permissionAbout(permission: Permission): string {
 		case 'ai-view':
 			return 'An AI assistant acting as the person can see the machine, but cannot ask to run anything.';
 		case 'ai-commands':
-			return 'The assistant can also ask to run commands there; each waits for a person to approve it.';
+			return 'The assistant can also ask to run commands there, if the person holds Run commands too. Each waits for a person to approve it.';
 	}
 }
 

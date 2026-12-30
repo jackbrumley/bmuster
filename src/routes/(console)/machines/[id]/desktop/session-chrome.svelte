@@ -1,5 +1,4 @@
 <script lang="ts">
-	import ToastHost from '#lib/ui/toast-host.svelte';
 	import FloatingChrome from './floating-chrome.svelte';
 	import GestureHint from './gesture-hint.svelte';
 	import PhoneToolbar from './phone-toolbar.svelte';
@@ -20,8 +19,7 @@
 		layout,
 		moved,
 		refused,
-		hint,
-		toasts
+		hint
 	}: {
 		chrome: SessionChrome;
 		layout: ChromeLayout;
@@ -30,8 +28,6 @@
 		refused: string | undefined;
 		/** The first-time gestures hint, while it is due; undefined otherwise. */
 		hint: (() => void) | undefined;
-		/** The browser's own full screen holds the screen: the toasts must show inside it. */
-		toasts: boolean;
 	} = $props();
 </script>
 
@@ -70,9 +66,6 @@
 		</div>
 	{/if}
 	<FloatingChrome {chrome} form={layout.form} exit={layout.exit} />
-	{#if toasts}
-		<ToastHost />
-	{/if}
 {/if}
 
 <style>

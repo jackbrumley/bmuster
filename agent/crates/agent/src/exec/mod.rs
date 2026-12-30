@@ -8,6 +8,8 @@
 pub mod channel;
 #[cfg(target_os = "linux")]
 pub mod connect;
+#[cfg(windows)]
+mod conpty;
 #[cfg(target_os = "linux")]
 pub mod host;
 pub mod pipe;

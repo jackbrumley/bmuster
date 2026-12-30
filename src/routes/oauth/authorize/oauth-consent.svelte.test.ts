@@ -27,7 +27,7 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 		await expect.element(screen.getByText(/Its details come from/)).toBeVisible();
 		await expect.element(screen.getByText(/Afterwards you go back to/)).toBeVisible();
 		await expect
-			.element(screen.getByText(/See the machines an access rule opens to AI/))
+			.element(screen.getByText(/See the machines open to AI, of those you can see yourself/))
 			.toBeVisible();
 		await expect
 			.element(
@@ -61,12 +61,16 @@ describe('the consent screen (SPEC-MCP M7)', () => {
 		await expect
 			.element(
 				screen.getByText(
-					/See the machines an access rule opens to AI \(AI can view or AI commands\)/
+					/See the machines open to AI, of those you can see yourself \(AI can view or AI commands\)/
 				)
 			)
 			.toBeVisible();
 		await expect
-			.element(screen.getByText(/Ask to run commands on the machines where you have AI commands/))
+			.element(
+				screen.getByText(
+					/Ask to run commands on the machines where you have Run commands and AI commands/
+				)
+			)
 			.toBeVisible();
 	});
 

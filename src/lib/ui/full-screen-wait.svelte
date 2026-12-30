@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import LoadingVeil from './loading-veil.svelte';
 
 	/**
@@ -9,15 +10,21 @@
 	 */
 	let {
 		title,
-		detail
+		detail,
+		children
 	}: {
 		title: string;
 		detail: string | undefined;
+		/** Under the card, for a wait that takes too long; undefined for none. */
+		children: Snippet | undefined;
 	} = $props();
 </script>
 
 <div class="screen">
 	<LoadingVeil active={true} {title} {detail} children={undefined} />
+	{#if children !== undefined}
+		<div class="below">{@render children()}</div>
+	{/if}
 </div>
 
 <style>
@@ -33,5 +40,12 @@
 		align-content: center;
 		padding: var(--page-gutter);
 		background: var(--surface);
+		overflow-y: auto;
+	}
+
+	.below {
+		width: 100%;
+		max-width: 560px;
+		margin: var(--space-4) auto 0;
 	}
 </style>

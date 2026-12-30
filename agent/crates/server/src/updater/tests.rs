@@ -46,6 +46,8 @@ impl Source for FakeSource {
 struct FakeService {
     layout: Layout,
     broken: Vec<String>,
+    /// Versions this computer cannot run at all.
+    unusable: Vec<String>,
     calls: RefCell<Vec<String>>,
 }
 
@@ -63,6 +65,13 @@ impl Service for FakeService {
                 let ready = serde_json::json!({ "nonce": switch.nonce, "version": running });
                 fs::write(self.layout.ready_file(), ready.to_string())?;
             }
+        }
+        Ok(())
+    }
+    fn check(&self, release: &Path) -> Result<()> {
+        let name = release.file_name().unwrap().to_string_lossy().into_owned();
+        if self.unusable.contains(&name) {
+            bail!("libexample.so.1 is missing");
         }
         Ok(())
     }
@@ -113,6 +122,7 @@ fn make_rig(name: &str, rollback: &[&str], broken: &[&str]) -> Rig {
         service: FakeService {
             layout: layout.clone(),
             broken: broken.iter().map(|v| v.to_string()).collect(),
+            unusable: vec![],
             calls: RefCell::new(vec![]),
         },
         keys: vec![key().verifying_key()],
@@ -268,6 +278,21 @@ fn refused_releases_change_nothing() {
     rig.request();
     assert_eq!(rig.updater().update().unwrap(), Outcome::UpToDate);
     assert_eq!(rig.source.opened.borrow().len(), 0);
+}
+
+/// SPEC-SERVER-INSTALL I22: the old server is never even stopped.
+#[test]
+fn a_release_this_computer_cannot_run_changes_nothing() {
+    let mut rig = make_rig("updater-unusable", &[OLD], &[]);
+    rig.service.unusable = vec![NEW.into()];
+    rig.request();
+    assert_eq!(rig.updater().update().unwrap(), Outcome::Failed);
+    assert_eq!(rig.current(), OLD);
+    assert!(rig.calls().is_empty());
+    assert!(!release_dir(&rig.layout.program, NEW).exists());
+    let message = rig.status().message;
+    assert!(message.contains("cannot run on this computer"), "{message}");
+    assert!(message.contains("libexample.so.1"), "{message}");
 }
 
 #[test]

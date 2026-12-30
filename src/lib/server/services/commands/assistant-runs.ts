@@ -21,6 +21,7 @@ import {
 	asksFirstMessage,
 	machineIdsWith,
 	permissionsFor,
+	viewingOnlyReason,
 	visibleMachineIds
 } from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
@@ -128,7 +129,7 @@ export function resolveMachines(
 		}
 		if (!allowed.has(only)) {
 			return refuse(
-				`${names.get(only) ?? name} is open to AI for viewing only; ask the person to grant AI commands. Nothing was asked.`
+				`${viewingOnlyReason(context.database, context.principal.user, { id: only, name: names.get(only) ?? name })} Nothing was asked.`
 			);
 		}
 		ids.push(only);
@@ -402,7 +403,7 @@ function requesterRefusal(
 		return {
 			kind: 'refused',
 			status: 403,
-			message: `${requester.name} no longer has AI commands on ${namesOf(names, lacking)}.`
+			message: `An assistant may no longer ask to run commands as ${requester.name} on ${namesOf(names, lacking)}. It needs AI commands to be allowed there, and ${requester.name} to hold Run commands.`
 		};
 	}
 	const asking = askingFirst(context.database, toConsoleUser(requester), machineIds, [

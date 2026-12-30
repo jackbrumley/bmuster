@@ -11,6 +11,7 @@
  *   C          signed by another key: refused, nothing changes
  *   D          never ready, declares B compatible: rolled back to B
  *   E          never ready, declares nothing: stopped, with a database copy
+ *   F          cannot run on this computer: refused before the server is stopped
  *
  * The `scratch-test` build reads its releases from a folder and drives the service with a script
  * instead of systemd; the signature, version, size, hash and archive checks are the release
@@ -103,7 +104,7 @@ setInterval(() => {}, 1000);
 }
 
 /** An unpacked bundle of `version`, as release-server.ts lays one out. */
-function bundle(version: string, broken: boolean): string {
+function bundle(version: string, broken: boolean, unusable = false): string {
 	const dir = join(scratch, 'bundles', version);
 	mkdirSync(join(dir, 'node', 'bin'), { recursive: true });
 	mkdirSync(join(dir, 'app'), { recursive: true });
@@ -113,6 +114,7 @@ function bundle(version: string, broken: boolean): string {
 	copyFileSync(process.execPath, join(dir, 'node', 'bin', 'node'));
 	chmodSync(join(dir, 'node', 'bin', 'node'), 0o755);
 	writeFileSync(join(dir, 'app', 'server.js'), appSource(version, broken));
+	writeFileSync(join(dir, 'app', 'bundle-check.js'), unusable ? 'process.exit(1);\n' : '');
 	writeFileSync(join(dir, 'app', 'package.json'), JSON.stringify({ version }));
 	writeFileSync(join(dir, 'VERSION'), `${version}\n`);
 	writeFileSync(join(dir, 'LICENSE'), 'AGPL-3.0-only\n');
@@ -122,9 +124,9 @@ function bundle(version: string, broken: boolean): string {
 /** Publishes a bundle in the release folder with its signed manifest. */
 function publish(
 	version: string,
-	options: { broken: boolean; rollbackFrom: string[]; signer: KeyObject }
+	options: { broken: boolean; rollbackFrom: string[]; signer: KeyObject; unusable?: boolean }
 ): void {
-	const dir = bundle(version, options.broken);
+	const dir = bundle(version, options.broken, options.unusable);
 	const folder = join(source, `v${version}`);
 	mkdirSync(folder, { recursive: true });
 	const archive = join(folder, `bmuster-app-${target}.tar.gz`);
@@ -297,6 +299,23 @@ check(
 	readFileSync(join(data, 'bmuster.db'), 'utf8') === 'the database',
 	'the database was never replaced'
 );
+
+// A release this computer cannot run is refused while the old one runs (SPEC-SERVER-INSTALL I22).
+spawnSync('ln', ['-sfn', 'releases/0.90.1', join(prefix, 'current')]);
+spawnSync(service, ['start']);
+check(readyVersion() === '0.90.1' && running(), 'B runs again');
+publish('0.90.5', {
+	broken: false,
+	rollbackFrom: ['0.90.1'],
+	signer: releaseKey.privateKey,
+	unusable: true
+});
+result = update();
+check(result.status !== 0 && current() === 'releases/0.90.1', 'unusable F: refused');
+check(running(), 'unusable F: B was never stopped');
+check(status().message.includes('cannot run on this computer'), 'unusable F: says why');
+check(!existsSync(join(prefix, 'releases', '0.90.5')), 'unusable F: nothing is left behind');
+spawnSync(service, ['stop']);
 
 // A power cut part-way through a rollback: boot-time recovery finishes it.
 writeFileSync(

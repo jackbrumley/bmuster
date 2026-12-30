@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { UserView } from '#lib/domain/users/user.ts';
+import { toasts } from '#lib/ui/toast.svelte.ts';
+import { QUIET_CONSOLE } from '#tests/helpers/quiet-console.ts';
 import UsersPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: vi.fn(() => Promise.resolve()) }));
@@ -46,14 +48,7 @@ function show(myPassword: boolean) {
 		form: undefined,
 		data: {
 			user: { id: ME, name: 'Ada', email: 'ada@example.com', role: 'admin' },
-			localNetworkMode: false,
-			serverUpdate: null,
-			runCommands: false,
-			assistant: { kind: 'none' },
-			approvals: { kind: 'hidden' },
-			securityAlerts: [],
-			unknownProxy: null,
-			signedIn: true,
+			...QUIET_CONSOLE,
 			now: NOW,
 			me: ME,
 			users: [person(ME, 'Ada', myPassword), person(BEA, 'Bea', true)],
@@ -122,5 +117,39 @@ describe('passwords on the Users page (SPEC-PHONE-SESSIONS part G)', () => {
 					body: { action: 'set-password', password: 'a brand new password' }
 				}
 			]);
+	});
+});
+
+describe('adding a person (SPEC-ADMIN-GUIDANCE AG6)', () => {
+	it.each([
+		{ seesMachines: false, told: true },
+		{ seesMachines: true, told: false }
+	])('AG6: with access $seesMachines, says they see no machines: $told', async (asked) => {
+		toasts.list = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(() =>
+				Promise.resolve(
+					Response.json(
+						{
+							user: person(BEA, 'Bea', false),
+							invitation: { kind: 'none' },
+							seesMachines: asked.seesMachines
+						},
+						{ status: 201 }
+					)
+				)
+			)
+		);
+		const screen = await show(true);
+		await screen.getByRole('button', { name: 'Add user' }).click();
+		const dialog = screen.getByRole('dialog');
+		await dialog.getByLabelText('Name').fill('Bea');
+		await dialog.getByLabelText('Email').fill('bea@example.com');
+		await dialog.getByRole('button', { name: 'Add user' }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(toasts.list.some(({ message }) => message.includes('sees no machines'))).toBe(
+			asked.told
+		);
 	});
 });

@@ -9,7 +9,7 @@
 //! run `versions\current` itself.)
 
 use crate::client::TlsMode;
-use crate::identity::{self, EnrolOptions};
+use crate::identity::{self, EnrolOptions, Joined};
 use crate::launcher::{Ended, Launcher};
 use crate::paths;
 use crate::sessions::windows_desktop::sas;
@@ -54,6 +54,25 @@ pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) ->
     // Before anything is removed, so whoever installs can look at it first.
     service::refuse_foreign_dir(&data_dir)?;
     service::refuse_foreign_dir(&crate::tray::status::directory()?)?;
+    // Join first: a wrong address or a used code must not cost this machine
+    // the agent it has. Only SYSTEM and Administrators may read the folder
+    // (it holds the key).
+    let joining = identity::installing_dir(&data_dir)?;
+    service::refuse_foreign_dir(&joining)?;
+    if joining.exists() {
+        std::fs::remove_dir_all(&joining)
+            .with_context(|| format!("could not clear {}", joining.display()))?;
+    }
+    service::create_restricted_dir(&joining, &[])?;
+    let joined = Joined::enrol(
+        joining,
+        &EnrolOptions {
+            url,
+            code,
+            name,
+            tls: TlsMode::Checked(trust),
+        },
+    )?;
     // A fresh install replaces any earlier agent completely (service, program,
     // identity), so a half-finished or old install never gets in the way.
     if service::exists(SERVICE_NAME) || install_dir()?.exists() || data_dir.exists() {
@@ -73,17 +92,7 @@ pub fn install(url: &str, code: &str, name: Option<&str>, trust: ServerTrust) ->
     }
     log::info!("Copied the agent to {}", binary.display());
 
-    // Only SYSTEM and Administrators may read the data folder (it holds the key).
-    service::create_restricted_dir(&data_dir, &[])?;
-    identity::enrol(
-        &data_dir,
-        &EnrolOptions {
-            url,
-            code,
-            name,
-            tls: TlsMode::Checked(trust),
-        },
-    )?;
+    joined.save_as(&data_dir)?;
 
     // Ctrl+Alt+Del from the console needs the SoftwareSASGeneration policy
     // to allow services; uninstall puts back what was there.

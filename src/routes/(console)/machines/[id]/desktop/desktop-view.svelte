@@ -455,7 +455,6 @@
 		{moved}
 		refused={dropRefused && files.kind === 'none' ? files.refusal : undefined}
 		hint={showHint && !phone ? putHintAway : undefined}
-		toasts={false}
 	/>
 	{#if chrome.choosing}
 		{@render start(begin)}
@@ -504,7 +503,6 @@
 			{moved}
 			refused={dropRefused && files.kind === 'none' ? files.refusal : undefined}
 			hint={showHint ? putHintAway : undefined}
-			toasts={screenMode.browser}
 		/>
 	{/if}
 </div>
@@ -560,7 +558,7 @@
 		border-radius: 0;
 	}
 
-	/* Over the console's own frame (z-index 10), under the toasts (30). */
+	/* Over the console's own frame (z-index 10), under the toasts. */
 	.stage.filling {
 		position: fixed;
 		top: 0;

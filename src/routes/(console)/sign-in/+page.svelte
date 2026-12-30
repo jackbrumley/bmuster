@@ -154,10 +154,18 @@
 			problem = result.message;
 			return;
 		}
-		showToast(`${result.data.provider.name} is saved.`, 'success');
+		const saved = result.data.provider;
 		clientSecret = '';
+		if (panel.kind === 'edit') {
+			showToast(`${saved.name} is saved.`, 'success');
+			close();
+			await refreshAll();
+			return;
+		}
+		// A new one stays open: only now is there a redirect URI to register.
+		showToast(`${saved.name} is saved. Register its redirect URI with the provider.`, 'success');
 		await refreshAll();
-		openEdit(result.data.provider);
+		openEdit(saved);
 	}
 
 	async function remove(provider: IdentityProviderView): Promise<void> {
@@ -176,10 +184,11 @@
 			body: undefined,
 			reply: deletedReplySchema
 		});
-		showToast(
-			result.ok ? `${provider.name} is deleted.` : result.message,
-			result.ok ? 'success' : 'error'
-		);
+		if (!result.ok) {
+			showToast(result.message, 'error');
+			return;
+		}
+		showToast(`${provider.name} is deleted.`, 'success');
 		close();
 		await refreshAll();
 	}
@@ -320,12 +329,7 @@
 		{#if editing !== undefined}
 			{@const provider = editing}
 			<span class="spacer">
-				<Button
-					variant="secondary"
-					size="compact"
-					type="button"
-					onclick={() => void remove(provider)}
-				>
+				<Button variant="danger" size="compact" type="button" onclick={() => void remove(provider)}>
 					Delete
 				</Button>
 			</span>

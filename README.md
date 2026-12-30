@@ -29,11 +29,13 @@ Install the server on a Raspberry Pi, a virtual machine or a spare PC.
 curl -fsSL https://bmuster.com/install.sh | sudo sh
 ```
 
-**Windows** (PowerShell, run as administrator)
+**Windows** (Command Prompt or PowerShell, run as administrator)
 
 ```powershell
-irm https://bmuster.com/install.ps1 | iex
+powershell -NoProfile -Command "if ([Net.ServicePointManager]::SecurityProtocol) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 }; irm https://bmuster.com/install.ps1 | iex"
 ```
+
+The Windows server needs 64-bit Windows 10 version 1803 or Windows Server 2019, or later. The Windows agent needs 64-bit Windows 10 version 1607 or Windows Server 2016, or later; Terminal needs version 1809 or Server 2019.
 
 It installs BMuster as a service and shows the address to open. Create your admin account there, then add machines from the server's **Add machine** page: it gives a one-line command with a join code to run on each computer. The server and agents update themselves from signed releases.
 

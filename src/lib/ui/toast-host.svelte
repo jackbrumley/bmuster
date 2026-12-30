@@ -1,9 +1,27 @@
 <script lang="ts">
 	import { IconAlertTriangle, IconCircleCheck } from '@tabler/icons-svelte-runes';
 	import { toasts } from './toast.svelte.ts';
+
+	/**
+	 * Shows the toasts. The browser draws an open modal and full screen over the whole page, so the
+	 * host is a popover, opened again for each new toast: what opened last is drawn on top.
+	 */
+	let host = $state<HTMLDivElement | undefined>(undefined);
+	const newest = $derived(toasts.list.at(-1)?.id);
+
+	$effect(() => {
+		if (host === undefined || newest === undefined) {
+			return;
+		}
+		const shown = host;
+		shown.showPopover();
+		return () => {
+			shown.hidePopover();
+		};
+	});
 </script>
 
-<div class="host" aria-live="polite">
+<div bind:this={host} class="host" popover="manual" aria-live="polite">
 	{#each toasts.list as toast (toast.id)}
 		<p
 			class="toast"
@@ -22,13 +40,21 @@
 
 <style>
 	.host {
+		/* Over the browser's own popover look; laid out while closed too, so it is always announced. */
 		position: fixed;
+		top: auto;
+		right: auto;
 		left: 50%;
 		bottom: calc(var(--tabbar-height) + var(--space-4) + var(--safe-bottom));
 		z-index: 30;
 		display: grid;
 		gap: var(--space-2);
 		width: min(26rem, calc(100vw - 32px));
+		margin: 0;
+		padding: 0;
+		overflow: visible;
+		border: 0;
+		background: none;
 		transform: translateX(-50%);
 		pointer-events: none;
 	}

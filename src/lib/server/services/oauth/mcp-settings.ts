@@ -1,9 +1,15 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { APPROVER_MODES } from '#lib/domain/commands/assistant-runs.ts';
-import type { ApproverSettingsView, McpSettingsView } from '#lib/domain/mcp/mcp.ts';
+import {
+	aiReachLabel,
+	type AiReach,
+	type ApproverSettingsView,
+	type McpSettingsView
+} from '#lib/domain/mcp/mcp.ts';
 import { settings, userGroupMembers, userGroups, users } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
+import { AI_REACH_KEY, readAiReach } from '../access/ai-reach.ts';
 import { recordAudit } from '../audit/audit.ts';
 import { alertAdmins, type ChangedBy } from '../notifications/security-alerts.ts';
 
@@ -330,35 +336,82 @@ export function writeUnattendedAllowed(
 	allowed: boolean,
 	now: number
 ): void {
+	const onOff = (on: boolean): string => (on ? 'on' : 'off');
 	database.transaction((transaction) => {
-		const before = unattendedAllowed(transaction);
-		// Choosing the default is a choice too: kept, so a later default never overrides it.
-		if (before === allowed && stored(transaction, UNATTENDED_KEY) !== undefined) {
-			return;
-		}
-		const value = JSON.stringify(allowed);
-		transaction
-			.insert(settings)
-			.values({ key: UNATTENDED_KEY, value, updatedAt: new Date(now), updatedBy: by.userId })
-			.onConflictDoUpdate({
-				target: settings.key,
-				set: { value, updatedAt: new Date(now), updatedBy: by.userId }
-			})
-			.run();
-		if (before === allowed) {
-			return;
-		}
-		recordAudit(
+		writeChoice(
 			transaction,
+			by,
 			{
-				actor: { kind: 'user', userId: by.userId },
-				kind: 'setting-changed',
-				target: UNATTENDED_LABEL,
-				machineId: null,
-				detail: { from: before ? 'on' : 'off', to: allowed ? 'on' : 'off' }
+				key: UNATTENDED_KEY,
+				label: UNATTENDED_LABEL,
+				before: unattendedAllowed(transaction),
+				next: allowed,
+				inWords: onOff
 			},
 			now
 		);
-		alertChanged(transaction, [UNATTENDED_LABEL], by, now);
 	});
+}
+
+const REACH_LABEL = 'What AI assistants may reach';
+
+/** What assistants may reach, for an admin (SPEC-MCP M60): no access rule is added or changed. */
+export function writeAiReach(
+	database: AppDatabase,
+	by: ChangedBy,
+	reach: AiReach,
+	now: number
+): void {
+	database.transaction((transaction) => {
+		writeChoice(
+			transaction,
+			by,
+			{
+				key: AI_REACH_KEY,
+				label: REACH_LABEL,
+				before: readAiReach(transaction),
+				next: reach,
+				inWords: aiReachLabel
+			},
+			now
+		);
+	});
+}
+
+/** Saves one choice, audited and told to the admins when it changes. */
+function writeChoice<T extends string | boolean>(
+	transaction: Queryable,
+	by: ChangedBy,
+	choice: { key: string; label: string; before: T; next: T; inWords: (value: T) => string },
+	now: number
+): void {
+	const { key, label, before, next, inWords } = choice;
+	// Choosing the default is a choice too: kept, so a later default never overrides it.
+	if (before === next && stored(transaction, key) !== undefined) {
+		return;
+	}
+	const value = JSON.stringify(next);
+	transaction
+		.insert(settings)
+		.values({ key, value, updatedAt: new Date(now), updatedBy: by.userId })
+		.onConflictDoUpdate({
+			target: settings.key,
+			set: { value, updatedAt: new Date(now), updatedBy: by.userId }
+		})
+		.run();
+	if (before === next) {
+		return;
+	}
+	recordAudit(
+		transaction,
+		{
+			actor: { kind: 'user', userId: by.userId },
+			kind: 'setting-changed',
+			target: label,
+			machineId: null,
+			detail: { from: inWords(before), to: inWords(next) }
+		},
+		now
+	);
+	alertChanged(transaction, [label], by, now);
 }

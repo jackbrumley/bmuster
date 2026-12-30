@@ -230,7 +230,7 @@ while [ $tries -lt 90 ]; do
 	sleep 1
 done
 if [ "$ready" = false ]; then
-	fail "the server did not become ready on port ${listen_port}; see: journalctl -u bmuster-server -e"
+	fail "the server did not become ready on port ${listen_port}; see: sudo journalctl -u bmuster-server -e"
 fi
 
 address="$("$prefix/current/bmuster-server" status --prefix "$prefix" --data-dir "$data_dir" | sed -n 's/^Address:[[:space:]]*//p')"
@@ -245,7 +245,7 @@ if [ -n "$code" ]; then
 	echo "  Setup code:  ${code}   (asked for once, on the setup page)"
 else
 	echo "  No setup code was printed, so this server is already set up: sign in."
-	echo "  To look for one: journalctl -u bmuster-server | grep 'setup code' | tail -n 1"
+	echo "  To look for one: sudo journalctl -u bmuster-server | grep 'setup code' | tail -n 1"
 fi
 echo
 case "$address" in
@@ -258,5 +258,5 @@ esac
 echo "  If a firewall runs on this machine, allow TCP port ${listen_port}."
 echo "  Updates:     automatic and signed; the console's Updates page has Update now."
 echo "  Status:      sudo ${prefix}/current/bmuster-server status"
-echo "  Log:         journalctl -u bmuster-server -f"
+echo "  Log:         sudo journalctl -u bmuster-server -f"
 echo "  Uninstall:   sudo ${prefix}/current/bmuster-server uninstall  (add --purge to delete the data)"

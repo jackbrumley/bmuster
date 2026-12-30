@@ -5,7 +5,8 @@
  * I1, section 5) in dist/release/: the SvelteKit build, server.ts and the
  * account-recovery entry bundled (scripts/release/app-entries.ts),
  * production node_modules, the migrations, the Node runtime pinned in
- * .node-version (checked against nodejs.org's SHASUMS256.txt), the agent
+ * .node-version (checked against nodejs.org's SHASUMS256.txt) with the
+ * library a minimal Linux lacks (scripts/release/node-libraries.ts), the agent
  * builds and the bmuster-server launcher and updater.
  *
  * The bundle is bmuster-app-<target>.tar.gz, its files at the top level: the
@@ -42,6 +43,7 @@ import { AGENT_TARGETS, type AgentTarget } from '../src/lib/domain/machines/agen
 import { isPrereleaseVersion } from '../src/lib/domain/machines/agent-version.ts';
 import { AGENT_MANIFEST, agentVersion, binaryName, hostTarget } from './agent-build.ts';
 import { bundleAppEntries } from './release/app-entries.ts';
+import { addNodeLibraries } from './release/node-libraries.ts';
 
 function fail(message: string): never {
 	console.error(`release:server: ${message}`);
@@ -204,6 +206,7 @@ async function addNode(): Promise<void> {
 		mkdirSync(join(nodeDir, 'bin'), { recursive: true });
 		copyFileSync(join(unpacked, 'bin', 'node'), join(nodeDir, 'bin', 'node'));
 		chmodSync(join(nodeDir, 'bin', 'node'), 0o755);
+		await addNodeLibraries(platform, join(nodeDir, 'lib'));
 	}
 	copyFileSync(join(unpacked, 'LICENSE'), join(nodeDir, 'LICENSE'));
 	rmSync(unpacked, { recursive: true, force: true });

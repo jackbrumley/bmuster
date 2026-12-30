@@ -15,6 +15,7 @@ import { toConsoleUser } from '../users/users.ts';
 import {
 	activityScopeFor,
 	canSeeMachine,
+	hasMachineAccess,
 	machineIdsWith,
 	permissionsFor,
 	visibleMachineIds
@@ -53,6 +54,21 @@ describe('the access service (A5)', () => {
 		const { database, pat, office } = await setUp();
 		expect(permissionsFor(database, pat, office)).toEqual([]);
 		expect(canSeeMachine(database, pat, office)).toBe(false);
+	});
+
+	it('AG6: tells whether any rule reaches someone, for the notice about a new person', async () => {
+		const { database, admin, pat, office } = await setUp();
+		expect(hasMachineAccess(database, admin)).toBe(true);
+		expect(hasMachineAccess(database, pat)).toBe(false);
+		grantAccess(database, {
+			adminId: admin.id,
+			name: 'Helpdesk',
+			memberIds: [pat.id],
+			machineIds: [office],
+			permissions: ['view'],
+			consent: 'ask'
+		});
+		expect(hasMachineAccess(database, pat)).toBe(true);
 	});
 
 	it('A5: a member has the union of every matching rule; unattended if any rule giving it says so', async () => {
@@ -370,11 +386,12 @@ describe('AI can view (SPEC-MCP M35, M36)', () => {
 			name: 'AI helpers',
 			memberIds: [pat.id, admin.id],
 			machineIds: [server],
-			permissions: ['view', 'ai-commands'],
+			permissions: ['view', 'run-commands', 'ai-commands'],
 			consent: 'ask'
 		});
 		expect(permissionsFor(database, pat, server)).toEqual([
 			{ permission: 'view', consent: 'ask' },
+			{ permission: 'run-commands', consent: 'ask' },
 			{ permission: 'ai-view', consent: 'ask' },
 			{ permission: 'ai-commands', consent: 'ask' }
 		]);

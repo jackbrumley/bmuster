@@ -386,7 +386,7 @@ describe('MCP conformance (SPEC-MCP 14.1)', () => {
 		const described = Object.fromEntries(tools.map((tool) => [tool.name, tool.description]));
 		expect(described['list_machines']).toContain('AI can view');
 		expect(described['get_machine']).toContain('AI can view');
-		expect(described['run_command']).toContain('AI commands on every machine');
+		expect(described['run_command']).toContain('AI commands');
 		// SPEC-SAVED-COMMANDS SC31: only the saved commands an admin allowed skip approval.
 		expect(instructions).toContain(
 			'Only the saved commands an admin marked as allowed to run without approval run at once; every other saved command waits for a person'

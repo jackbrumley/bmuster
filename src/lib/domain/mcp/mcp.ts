@@ -37,9 +37,9 @@ export function isMcpScope(scope: string): scope is McpScope {
 export function scopeLabel(scope: McpScope): string {
 	switch (scope) {
 		case 'machines:read':
-			return 'See the machines an access rule opens to AI (AI can view or AI commands): names, systems, status, disks and recent activity.';
+			return 'See the machines open to AI, of those you can see yourself (AI can view or AI commands): names, systems, status, disks and recent activity.';
 		case 'commands:run':
-			return 'Ask to run commands on the machines where you have AI commands. Each one waits for a person to approve it in BMuster.';
+			return 'Ask to run commands on the machines where you have Run commands and AI commands. Each one waits for a person to approve it in BMuster.';
 		case 'offline_access':
 			return 'Stay connected until you disconnect it, or for 30 days.';
 	}
@@ -107,10 +107,38 @@ export function mcpServerUrl(origin: string): string {
 }
 
 /**
- * What the group who may connect an assistant can reach (SPEC-SAVED-COMMANDS SC24, SC25): how many
- * machines its rules open to AI can view and to AI commands, and whether its rule on All machines
- * already gives each (the one-tap buttons hide then). `no-group` while nobody may connect.
+ * What assistants may reach (SPEC-MCP M58–M62), always within what their person may do:
+ * `rules`, only machines an access rule opens to AI; `view`, every machine the person sees, to
+ * read; `ask`, also asking to run commands wherever the person holds Run commands.
+ */
+export const AI_REACHES = ['rules', 'view', 'ask'] as const;
+
+export type AiReach = (typeof AI_REACHES)[number];
+
+export function aiReachLabel(reach: AiReach): string {
+	switch (reach) {
+		case 'rules':
+			return 'Only machines I choose with access rules';
+		case 'view':
+			return 'Machines each person can see, read only';
+		case 'ask':
+			return 'Machines each person can see, and ask to run commands';
+	}
+}
+
+/** One person who may connect an assistant, and how many machines it reaches as them (M61). */
+type AiPersonReach = { userId: string; name: string; canView: number; canAsk: number };
+
+/**
+ * What assistants reach now, on Settings → AI assistants. `allMachinesRule`: the connect group's
+ * rule that opens All machines to AI, which also shows its people every machine. `no-group` while
+ * nobody may connect.
  */
 export type AiAccessView =
 	| { kind: 'no-group' }
-	| { kind: 'group'; canView: number; canAsk: number; viewsAll: boolean; asksAll: boolean };
+	| {
+			kind: 'group';
+			reach: AiReach;
+			people: AiPersonReach[];
+			allMachinesRule: { kind: 'none' } | { kind: 'rule'; groupName: string };
+	  };

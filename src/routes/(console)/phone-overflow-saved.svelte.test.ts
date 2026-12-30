@@ -212,7 +212,7 @@ const PAGES: readonly PhonePage[] = [
 	},
 	{
 		name: 'SC26: Settings → AI assistants, with what AI can reach',
-		ready: '…and ask to run commands on all machines',
+		ready: 'What may assistants reach?',
 		open: () =>
 			render(
 				AiAssistantsPage,
@@ -230,10 +230,11 @@ const PAGES: readonly PhonePage[] = [
 						approvers: { mode: 'requester', group: { kind: 'none' } },
 						aiAccess: {
 							kind: 'group',
-							canView: 123456,
-							canAsk: 7890,
-							viewsAll: false,
-							asksAll: false
+							reach: 'ask',
+							people: [
+								{ userId: MACHINE_GROUP_ID, name: LONG_GROUP, canView: 123456, canAsk: 7890 }
+							],
+							allMachinesRule: { kind: 'rule', groupName: LONG_GROUP }
 						},
 						unattended: true,
 						grants: [],

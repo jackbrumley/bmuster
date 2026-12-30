@@ -173,6 +173,26 @@ function matchingStep(
 	return undefined;
 }
 
+/**
+ * Whether a refused code was right, but its step or a later one is already used (SPEC-RECHECK
+ * RC13): only to say so. It never lets anyone in.
+ */
+export function isUsedCode(
+	database: Queryable,
+	secretsKey: Buffer,
+	userId: string,
+	typed: string,
+	now: number
+): boolean {
+	const row = authenticatorOf(database, userId);
+	if (row === undefined || row.lastUsedStep === null) {
+		return false;
+	}
+	const secret = openSecret(row.secretSealed, secretsKey);
+	const step = matchingStep(secret, typed.replace(/\s/g, ''), null, now);
+	return step !== undefined && step <= row.lastUsedStep;
+}
+
 /** Checks an authenticator code against the person's key (pending or on) and uses up its step. */
 function useAuthenticatorCode(
 	database: Queryable,

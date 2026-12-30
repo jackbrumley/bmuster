@@ -194,7 +194,7 @@ export function createCommandRunner(deps: RunnerDeps) {
 		}
 		switch (useOf(permissionsFor(database, toConsoleUser(requester), machineId), ['ai-commands'])) {
 			case 'missing':
-				return 'AI commands was taken away before its turn.';
+				return 'AI commands, or the person’s Run commands, was taken away before its turn.';
 			case 'asks-first':
 				return ASKS_FIRST;
 			case 'allowed':

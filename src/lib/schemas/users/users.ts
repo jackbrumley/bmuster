@@ -67,7 +67,9 @@ const invitationSchema = z.discriminatedUnion('kind', [
 /** POST /api/users: the new user, and how they hear about it. */
 export const createUserReplySchema = z.object({
 	user: userViewSchema,
-	invitation: invitationSchema
+	invitation: invitationSchema,
+	/** Whether any access rule reaches them, or they are an admin (SPEC-ADMIN-GUIDANCE AG6). */
+	seesMachines: z.boolean()
 });
 
 /** POST /api/users/<id>/invitation: a fresh invitation (earlier links stop working). */

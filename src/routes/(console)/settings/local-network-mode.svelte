@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { IconRefresh } from '@tabler/icons-svelte-runes';
 	import { SETTING_DEFINITIONS } from '#lib/domain/settings/settings-definitions.ts';
+	import { localModeAdvice, type Arrival } from '#lib/domain/settings/hosting.ts';
 	import type { LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
 	import Button from '#lib/ui/button.svelte';
 	import Checkbox from '#lib/ui/checkbox.svelte';
@@ -12,15 +13,19 @@
 	/**
 	 * Local network mode (SPEC-INSTALL-OPTIONS L1, L2, L7). Turning it on asks
 	 * the admin to read what it means and tick "I understand"; turning it off
-	 * is confirmed. `save` sends the change and refreshes the page; the change
+	 * says what to change on the proxy, or that this address stops working, and
+	 * needs a tick too (SPEC-ADMIN-GUIDANCE AG1). `save` sends the change and refreshes the page; the change
 	 * applies when BMuster restarts. `renew` makes a new certificate.
 	 */
 	let {
 		localTls,
+		arrival,
 		save,
 		renew
 	}: {
 		localTls: LocalTlsStatus;
+		/** How this admin reached the server, for what the change means to them. */
+		arrival: Arrival;
 		save: (on: boolean) => Promise<void>;
 		renew: () => Promise<void>;
 	} = $props();
@@ -31,39 +36,36 @@
 		{ value: 'off', label: 'Off' }
 	] as const;
 
-	let asking = $state(false);
+	let asking = $state<'on' | 'off' | null>(null);
 	let understood = $state(false);
 	let mustTick = $state(false);
 
-	async function pick(picked: 'on' | 'off'): Promise<void> {
-		const on = picked === 'on';
-		if (on === localTls.on) {
+	const advice = $derived(localModeAdvice(asking === 'on', arrival));
+	const tick = $derived(
+		arrival.kind === 'proxy'
+			? 'I know what to change on the proxy'
+			: asking === 'on'
+				? 'I understand'
+				: 'I have a reverse proxy ready'
+	);
+
+	function pick(picked: 'on' | 'off'): void {
+		if ((picked === 'on') === localTls.on) {
 			return;
 		}
-		if (on) {
-			understood = false;
-			mustTick = false;
-			asking = true;
-			return;
-		}
-		const yes = await confirmAction({
-			title: 'Turn off local network mode?',
-			message:
-				'After a restart BMuster serves plain HTTP again, for a reverse proxy with a publicly trusted certificate to sit in front. Connected agents are told to expect that certificate; agents that cannot reach it lose contact.',
-			confirmLabel: 'Turn off'
-		});
-		if (yes) {
-			await save(false);
-		}
+		understood = false;
+		mustTick = false;
+		asking = picked;
 	}
 
-	async function turnOn(): Promise<void> {
+	async function change(): Promise<void> {
+		const on = asking === 'on';
 		if (!understood) {
 			mustTick = true;
 			return;
 		}
-		asking = false;
-		await save(true);
+		asking = null;
+		await save(on);
 	}
 
 	async function askRenew(): Promise<void> {
@@ -87,7 +89,7 @@
 	<SegmentedControl
 		label={definition.label}
 		options={ON_OFF}
-		bind:value={() => (localTls.on ? 'on' : 'off'), (picked: 'on' | 'off') => void pick(picked)}
+		bind:value={() => (localTls.on ? 'on' : 'off'), pick}
 	/>
 
 	{#if localTls.restartNeeded}
@@ -119,29 +121,40 @@
 </div>
 
 <Modal
-	open={asking}
-	title="Turn on local network mode?"
+	open={asking !== null}
+	title={asking === 'on' ? 'Turn on local network mode?' : 'Turn off local network mode?'}
 	onclose={() => {
-		asking = false;
+		asking = null;
 	}}
 >
 	<ul class="points">
-		<li>BMuster serves HTTPS itself, with a certificate it makes. No reverse proxy is needed.</li>
-		<li>
-			Browsers warn about that certificate the first time. Check its fingerprint, then accept it.
-		</li>
-		<li>
-			Use this only on a network you control. Never expose this server to the internet in this mode.
-		</li>
-		<li>
-			Agents trust only this server's certificate: install commands carry its pin, and agents refuse
-			anything else.
-		</li>
+		{#if asking === 'on'}
+			<li>BMuster serves HTTPS itself, with a certificate it makes. No reverse proxy is needed.</li>
+			<li>
+				Browsers warn about that certificate the first time. Check its fingerprint, then accept it.
+			</li>
+			<li>
+				Use this only on a network you control. Never expose this server to the internet in this
+				mode.
+			</li>
+			<li>
+				Agents trust only this server's certificate: install commands carry its pin, and agents
+				refuse anything else.
+			</li>
+		{:else}
+			<li>
+				BMuster serves plain http again, for a reverse proxy with a publicly trusted certificate in
+				front. Connected agents are told to expect that certificate.
+			</li>
+		{/if}
+		{#each advice as point (point)}
+			<li>{point}</li>
+		{/each}
 	</ul>
 	<p class="note">It takes effect when BMuster restarts.</p>
 	<Checkbox
-		label="I understand"
-		error={mustTick ? 'Tick “I understand” to turn it on.' : undefined}
+		label={tick}
+		error={mustTick ? `Tick “${tick}” to turn it ${asking === 'on' ? 'on' : 'off'}.` : undefined}
 		bind:checked={understood}
 	/>
 	{#snippet footer()}
@@ -150,7 +163,7 @@
 			size="compact"
 			type="button"
 			onclick={() => {
-				asking = false;
+				asking = null;
 			}}
 		>
 			Cancel
@@ -160,10 +173,10 @@
 			size="compact"
 			type="button"
 			onclick={() => {
-				void turnOn();
+				void change();
 			}}
 		>
-			Turn on
+			{asking === 'on' ? 'Turn on' : 'Turn off'}
 		</Button>
 	{/snippet}
 </Modal>

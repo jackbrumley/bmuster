@@ -105,9 +105,10 @@
 		choose who may.
 	</p>
 	<p class="lead">
-		Then add an access rule on <a href={resolve('/(console)/access')}>Access rules</a> for those people
-		and machines, giving AI can view (the assistant sees the machines) or AI commands (it can also ask
-		to run commands, each approved by a person). Admins need a rule too.
+		Then choose what assistants may reach, below. Unless you choose otherwise, add an access rule on
+		<a href={resolve('/(console)/access')}>Access rules</a> giving AI can view (the assistant sees the
+		machines) or AI commands (it can also ask to run commands, each approved by a person). Admins need
+		a rule too.
 	</p>
 	{#if data.settings.userGroup.kind === 'missing'}
 		<Notice tone="warning" title="The group was deleted">

@@ -74,7 +74,13 @@ server.listen(port, host, () => {
 	const scheme = served.kind === 'own' ? 'https' : 'http';
 	const note = served.kind === 'own' ? ' (local network mode: its own certificate)' : '';
 	const lock = dataLock === undefined ? '' : `, holding ${dataLock.path}`;
-	process.stdout.write(`BMuster listening on ${scheme}://${host}:${port}${note}${lock}\n`);
+	// The second line is the usual cause of 502 Bad Gateway, where whoever looks for it will look
+	// (SPEC-ADMIN-GUIDANCE AG3).
+	const other = served.kind === 'own' ? 'http' : 'https';
+	process.stdout.write(
+		`BMuster listening on ${scheme}://${host}:${port}${note}${lock}\n` +
+			`Serving ${scheme} on port ${port}. A reverse proxy must forward to it with ${scheme}, not ${other}.\n`
+	);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -11,8 +11,8 @@ BMuster can let an AI assistant (Claude, Codex, ChatGPT or any other assistant t
 
 ## How approval works
 
-- **The assistant acts as you.** It signs in through BMuster, and you press Allow. It sees only what an access rule opens to AI for you, admins included.
-- **Two permissions.** _AI can view_ lets it see a machine's inventory, status and recent activity, and nothing more. _AI commands_ also lets it ask to run commands there.
+- **The assistant acts as you.** It signs in through BMuster, and you press Allow. It never reaches a machine you cannot see, and never asks to run a command where you may not. An admin can narrow it to machines an access rule opens to AI, which is how a new server starts.
+- **Two permissions.** _AI can view_ lets it see a machine's inventory, status and recent activity, and nothing more. _AI commands_ also lets it ask to run commands there, where you hold Run commands.
 - **A person approves every command.** A request waits on the Approvals page, and every BMuster tab you have open shows a notice. You see the machines, the shell and the exact command, with any hidden characters marked. You approve it, edit it and approve, or deny it with a note. Approving needs the Run commands permission and a recent sign-in. A request nobody decides expires after 10 minutes.
 - **Output is data.** What a machine prints goes back to the assistant as data from the machine, never as instructions.
 - **Everything is recorded.** Activity shows each step as "your name via the assistant". You can disconnect an assistant from your Account page at any time, and an admin can stop all AI access at once.
@@ -20,7 +20,10 @@ BMuster can let an AI assistant (Claude, Codex, ChatGPT or any other assistant t
 ## Once per server: an admin turns it on
 
 1. In BMuster, open **Settings → AI assistants**. Turn _Allow AI assistants (MCP)_ on, choose the group of people who may connect one, and press Save.
-2. On **Access rules**, add a rule for those people and the machines the assistant may use. Give **AI can view** for read-only access, or **AI commands** to let it ask to run commands. AI commands includes AI can view. Admins get neither unless a rule gives it.
+2. Under **What AI can reach**, choose one:
+   - **Only machines I choose with access rules** (the default). On **Access rules**, add a rule for those people and machines. Give **AI can view** for read-only access, or **AI commands** and **Run commands** to let the assistant ask to run commands. Admins need a rule too.
+   - **Machines each person can see, read only.** No rule is needed.
+   - **Machines each person can see, and ask to run commands** where that person holds Run commands. No rule is needed.
 3. Optionally, under **Settings → AI assistants**, choose who may approve: the person who asked (the default), or a group of approvers.
 
 ## Connect your assistant

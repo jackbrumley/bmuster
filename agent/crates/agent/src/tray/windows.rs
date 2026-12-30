@@ -4,6 +4,7 @@ use super::windows_sessions::{
     icon_call, replaced, FileId, IconCall, IconEvent, ICON_RETRY, MUTEX_NAME, RUN_KEY, RUN_VALUE,
 };
 use anyhow::{bail, Context as _, Result};
+use bmuster_desktop::winsession::dpi;
 use std::cell::Cell;
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
@@ -29,9 +30,6 @@ use windows::Win32::Storage::FileSystem::{
     FILE_GENERIC_READ, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE,
-};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -546,10 +544,7 @@ pub fn run() -> Result<()> {
         windows_sys::Win32::System::Console::FreeConsole();
     }
     // Real pixels, so the icon is made at the notification area's own size.
-    // SAFETY: a process-wide setting with a constant argument, made before any
-    // window.
-    if let Err(error) = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) }
-    {
+    if let Err(error) = dpi::set_process_awareness(dpi::Awareness::System) {
         log::debug!("Tray DPI awareness: {error}");
     }
     let program = std::env::current_exe().context("could not find this program's path")?;

@@ -117,6 +117,12 @@
 		}
 		close();
 		told(result.data.user.name, result.data.invitation);
+		if (!result.data.seesMachines) {
+			showToast(
+				`${result.data.user.name} can now sign in, but sees no machines until you add them to a group.`,
+				'success'
+			);
+		}
 		await refreshAll();
 	}
 

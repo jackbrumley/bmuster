@@ -60,6 +60,7 @@ function props() {
 			approvals: { kind: 'hidden' as const },
 			securityAlerts: [],
 			unknownProxy: null,
+			hosting: null,
 			signedIn: true,
 			now: Date.parse('2026-11-07T12:00:00.000Z'),
 			machine: MACHINE,

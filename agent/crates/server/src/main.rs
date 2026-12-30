@@ -9,6 +9,7 @@ mod data_privacy;
 mod install;
 mod launcher;
 mod layout;
+mod preflight;
 mod recovery;
 mod releases;
 #[cfg(target_os = "linux")]
@@ -227,7 +228,7 @@ fn update(target: &Layout, recover: bool) -> Result<ExitCode> {
     } else {
         updater.update()?
     };
-    println!("bmuster-server update: {outcome:?}");
+    println!("bmuster-server update: {}", outcome.sentence());
     Ok(match outcome {
         updater::Outcome::Failed => ExitCode::FAILURE,
         _ => ExitCode::SUCCESS,

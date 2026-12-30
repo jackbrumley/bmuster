@@ -279,7 +279,7 @@ pub fn service_state() -> String {
 
 /// Where Node's output goes, and how to find the setup code in it.
 pub fn log_hint(_layout: &Layout) -> String {
-    "journalctl -u bmuster-server (setup code: journalctl -u bmuster-server | grep 'setup code' | tail -n 1)".into()
+    "sudo journalctl -u bmuster-server (setup code: sudo journalctl -u bmuster-server | grep 'setup code' | tail -n 1)".into()
 }
 
 #[cfg(test)]

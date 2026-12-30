@@ -120,8 +120,6 @@
 
 	.choices {
 		display: grid;
-		max-height: 50dvh;
-		overflow-y: auto;
 	}
 
 	.problem {

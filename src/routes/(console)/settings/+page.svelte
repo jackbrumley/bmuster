@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import ListCard from '#lib/ui/list-card.svelte';
 	import ListRow from '#lib/ui/list-row.svelte';
 	import PageHeader from '#lib/ui/page-header.svelte';
@@ -118,6 +119,7 @@
 		{#if definition.control.kind === 'local-network-mode'}
 			<LocalNetworkMode
 				localTls={data.localTls}
+				arrival={data.hosting?.arrival ?? { kind: 'direct', host: page.url.host }}
 				save={async (on: boolean) => {
 					await save(
 						setting,

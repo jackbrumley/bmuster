@@ -49,6 +49,28 @@ describe('install scripts (A3)', () => {
 		expect(windows).toMatch(/^[ -~\t\n\r]*$/);
 	});
 
+	it('OW4: the Windows script refuses an unsupported Windows before it downloads anything', () => {
+		const windows = windowsInstallScript('https://bmuster.example.org');
+		const refused = windows.indexOf(
+			'BMuster needs 64-bit Windows 10 version 1607 or Windows Server 2016'
+		);
+		expect(refused).toBeGreaterThan(0);
+		expect(refused).toBeLessThan(windows.indexOf('Invoke-RestMethod'));
+	});
+
+	it('OW1: the Windows script adds TLS 1.2 only where Windows does not choose the versions', () => {
+		const windows = windowsInstallScript('https://bmuster.example.org');
+		expect(windows).toContain('if ([Net.ServicePointManager]::SecurityProtocol) {');
+		expect(windows.match(/-bor 3072/g)).toHaveLength(1);
+		expect(windows).not.toContain('Tls12');
+	});
+
+	it('explains the codes Windows gives a program it could not start', () => {
+		const windows = windowsInstallScript('https://bmuster.example.org');
+		expect(windows).toContain('-1073741511 { throw');
+		expect(windows).toContain('-1073741515 { throw');
+	});
+
 	it('A3a: the Windows script stops with a plain reason when an antivirus blocks the download', () => {
 		const windows = windowsInstallScript('https://bmuster.example.org');
 		// Stopped explicitly: Get-FileHash ignores the script's preference in Windows PowerShell 5.1.

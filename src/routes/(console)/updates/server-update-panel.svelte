@@ -16,9 +16,12 @@
 	import { updateOperationNotice } from '#lib/domain/releases/server-update-notice.ts';
 	let {
 		view,
+		waiting,
 		onRestarting
 	}: {
 		view: ServerUpdateView;
+		/** A change to how BMuster is served, which the restart applies too (SPEC-ADMIN-GUIDANCE). */
+		waiting: string | null;
 		onRestarting: (version: string, requestedAtIso: string) => void;
 	} = $props();
 	/** What happens if the new version does not start: declared in its signed manifest. */
@@ -63,7 +66,7 @@
 		if (
 			!(await confirmAction({
 				title: `Update BMuster to ${version}?`,
-				message: `The whole server is replaced (its launcher, Node and the console), so the console restarts and active sessions end; it may be unavailable for a minute or two. The new version must start within two minutes. ${ifItFails(view.release)} Machines receive the signed agent through their configured rollout, pins and update policy.`,
+				message: `The whole server is replaced (its launcher, Node and the console), so the console restarts and active sessions end; it may be unavailable for a minute or two. The new version must start within two minutes. ${ifItFails(view.release)} Machines receive the signed agent through their configured rollout, pins and update policy.${waiting === null ? '' : ` The restart also applies a waiting change: ${waiting}`}`,
 				confirmLabel: 'Update now'
 			}))
 		) {

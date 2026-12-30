@@ -3,6 +3,7 @@ import { render } from 'vitest-browser-svelte';
 import type { UserView } from '#lib/domain/users/user.ts';
 import { confirmation } from '#lib/ui/confirm-action.svelte.ts';
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
+import { QUIET_CONSOLE } from '#tests/helpers/quiet-console.ts';
 import UsersPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: vi.fn(() => Promise.resolve()) }));
@@ -45,14 +46,7 @@ function show() {
 		form: undefined,
 		data: {
 			user: { id: ME, name: 'Ada', email: 'ada@example.com', role: 'admin' },
-			localNetworkMode: false,
-			serverUpdate: null,
-			runCommands: false,
-			assistant: { kind: 'none' },
-			approvals: { kind: 'hidden' },
-			securityAlerts: [],
-			unknownProxy: null,
-			signedIn: true,
+			...QUIET_CONSOLE,
 			now: NOW,
 			me: ME,
 			users: [person(ME, 'Ada'), person(BEA, 'Bea')],

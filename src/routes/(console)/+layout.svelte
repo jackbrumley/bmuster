@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ProxyNotice from '#lib/shell/proxy-notice.svelte';
+	import RestartNotice from '#lib/shell/restart-notice.svelte';
 	import SecurityAlertsNotice from '#lib/shell/security-alerts-notice.svelte';
 	import ServerUpdateNotice from '#lib/shell/server-update-notice.svelte';
 	import ShellFrame from '#lib/shell/shell-frame.svelte';
@@ -16,6 +17,7 @@
 	approvals={data.approvals}
 >
 	<SecurityAlertsNotice alerts={data.securityAlerts} />
+	<RestartNotice hosting={data.hosting} />
 	<ProxyNotice unknown={data.unknownProxy} />
 	<ServerUpdateNotice initial={data.serverUpdate} />
 	{@render children()}
