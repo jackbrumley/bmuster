@@ -1,4 +1,4 @@
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, eq, isNull, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	providerMoved,
@@ -8,7 +8,7 @@ import {
 	type ProviderKind,
 	type SignInProvider
 } from '#lib/domain/auth/identity-provider.ts';
-import { identityProviders, userIdentities } from '../../database/schema.ts';
+import { identityProviders, userIdentities, users } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { openSecret, sealSecret } from '../../crypto/secret-box.ts';
 import { recordAudit } from '../audit/audit.ts';
@@ -115,6 +115,35 @@ export function providerForSignIn(
 		newPeople: row.newPeople,
 		enabled: row.enabled
 	};
+}
+
+/**
+ * Who could no longer sign in without each enabled provider (SPEC-ADMIN-SAFETY part 3), by
+ * provider id: enabled people linked to it, with no password and no other enabled provider.
+ */
+export function onlyWayIn(database: Queryable): Record<string, string[]> {
+	const links = database
+		.select({
+			providerId: userIdentities.providerId,
+			userId: users.id,
+			name: users.name
+		})
+		.from(userIdentities)
+		.innerJoin(users, eq(users.id, userIdentities.userId))
+		.innerJoin(identityProviders, eq(identityProviders.id, userIdentities.providerId))
+		.where(
+			and(eq(identityProviders.enabled, true), isNull(users.passwordHash), isNull(users.disabledAt))
+		)
+		.orderBy(asc(users.name))
+		.all();
+	const names: Record<string, string[]> = {};
+	for (const link of links) {
+		const another = links.some(
+			(other) => other.userId === link.userId && other.providerId !== link.providerId
+		);
+		names[link.providerId] = [...(names[link.providerId] ?? []), ...(another ? [] : [link.name])];
+	}
+	return names;
 }
 
 /** What the audit entry says about a provider; never the secret. */

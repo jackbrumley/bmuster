@@ -90,7 +90,7 @@ const CASES: Case[] = [
 			addUser(
 				database,
 				by,
-				{ name: 'Sam', email: 'sam@example.com', role: 'admin', password: null },
+				{ name: 'Sam', email: 'sam@example.com', role: 'admin', passwordHash: null },
 				LATER
 			),
 		summary: 'Sam was added as an admin.',
@@ -157,7 +157,10 @@ const CASES: Case[] = [
 				database,
 				SECRETS_KEY,
 				findUserById(database, pat.id) ?? pat,
-				{ password: PASSWORD, code: codeFor(database, pat.id, LATER) },
+				{
+					current: { kind: 'password', password: PASSWORD },
+					code: codeFor(database, pat.id, LATER)
+				},
 				'192.0.2.9',
 				LATER
 			),
@@ -307,10 +310,10 @@ describe('SH9: every admin is alerted once', () => {
 		changeEmailSettings(database, by, emailSettingsFor(2525), SECRETS_KEY, LATER);
 		setRole(database, by, pat.id, 'member', LATER);
 		setDetails(database, by, pat.id, { name: 'Patricia', email: pat.email }, LATER);
-		await addUser(
+		addUser(
 			database,
 			by,
-			{ name: 'Mo', email: 'mo@example.com', role: 'member', password: null },
+			{ name: 'Mo', email: 'mo@example.com', role: 'member', passwordHash: null },
 			LATER
 		);
 		expect(alertsOf(database)).toEqual([]);

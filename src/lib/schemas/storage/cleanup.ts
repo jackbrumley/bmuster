@@ -4,6 +4,7 @@
  * agent/crates/protocol/src/cleanup.rs; both must change together.
  */
 import { z } from 'zod';
+import { timestampMsSchema as ms } from '../time.ts';
 import { recheckSchema } from '../auth/recheck.ts';
 import {
 	CLEANUP_ITEM_IDS,
@@ -13,7 +14,6 @@ import {
 } from '#lib/domain/storage/cleanup.ts';
 
 const count = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
-const ms = z.int();
 
 export const cleanupItemIdSchema = z.enum(CLEANUP_ITEM_IDS);
 

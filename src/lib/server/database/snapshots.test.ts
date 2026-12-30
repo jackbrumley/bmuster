@@ -1,11 +1,13 @@
 import Database from 'better-sqlite3';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+	backupHealth,
 	delayUntilNext,
 	pruneSnapshots,
+	runSnapshot,
 	snapshotFolderFor,
 	snapshotName,
 	writeSnapshot
@@ -98,5 +100,61 @@ describe('database snapshots (SPEC-HOSTING H3)', () => {
 		expect(delayUntilNext(afternoon, 3, 0)).toBe(12 * 60 * 60_000);
 		const exactly = new Date(2026, 10, 7, 3, 0);
 		expect(delayUntilNext(exactly, 3, 0)).toBe(24 * 60 * 60_000);
+	});
+});
+
+describe('whether the nightly copies are being made (SPEC-ADMIN-SAFETY part 4)', () => {
+	const DAILY = { kind: 'daily', hour: 3, minute: 0, keep: 14 } as const;
+	const NOW = new Date('2026-11-20T09:00:00Z');
+	const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60_000);
+
+	it('AS8: a copy from last night is fine; one over two days old is missing', () => {
+		const data = scratchFolder();
+		const backups = join(data, 'backups');
+		mkdirSync(backups);
+		const copy = join(backups, 'bmuster-2026-11-20.db');
+		writeFileSync(copy, '');
+		const health = () => backupHealth(join(data, 'bmuster.db'), DAILY, hoursAgo(9000), NOW);
+		utimesSync(copy, hoursAgo(6), hoursAgo(6));
+		expect(health()).toEqual({ kind: 'fine', newestIso: hoursAgo(6).toISOString() });
+		utimesSync(copy, hoursAgo(50), hoursAgo(50));
+		expect(health()).toEqual({
+			kind: 'missing',
+			newestIso: hoursAgo(50).toISOString(),
+			folder: backups,
+			time: '03:00'
+		});
+	});
+
+	it('AS8: with no copy at all, a new server is fine and an older one is missing its copies', () => {
+		const path = join(scratchFolder(), 'bmuster.db');
+		expect(backupHealth(path, DAILY, hoursAgo(5), NOW)).toEqual({ kind: 'fine', newestIso: null });
+		expect(backupHealth(path, DAILY, hoursAgo(60), NOW)).toMatchObject({
+			kind: 'missing',
+			newestIso: null
+		});
+		expect(backupHealth(path, { kind: 'off' }, hoursAgo(60), NOW)).toEqual({ kind: 'off' });
+	});
+
+	it('AS8: a failed copy gives its reason until a good one is made', async () => {
+		const data = scratchFolder();
+		const path = join(data, 'bmuster.db');
+		const live = new Database(path);
+		const backups = join(data, 'backups');
+		// A file where the folder should be: every copy fails.
+		writeFileSync(backups, '');
+		const lines: string[] = [];
+		const run = () => runSnapshot(live, backups, 14, NOW, (line) => lines.push(line));
+		await run();
+		expect(lines[0]).toContain('failed');
+		expect(backupHealth(path, DAILY, NOW, NOW)).toMatchObject({
+			kind: 'failed',
+			atIso: NOW.toISOString(),
+			reason: expect.stringMatching(/EEXIST|ENOTDIR/) as unknown
+		});
+		rmSync(backups);
+		await run();
+		expect(backupHealth(path, DAILY, NOW, new Date())).toMatchObject({ kind: 'fine' });
+		live.close();
 	});
 });

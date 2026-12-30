@@ -1,6 +1,7 @@
-//! `bmuster-server reset-password` and `reset-two-factor`
-//! (SPEC-SERVER-INSTALL I15): the way back in when the last admin has lost
-//! their password or their authenticator. Both run the release's own
+//! `bmuster-server reset-password`, `reset-two-factor` (SPEC-SERVER-INSTALL
+//! I15) and `local-network-mode` (SPEC-ADMIN-SAFETY part 2): the way back in
+//! when the last admin has lost their password or their authenticator, or a
+//! proxy and this server disagree on http and https. They run the release's own
 //! `app/account-recovery.js` with the installed server's settings and data,
 //! the same code as `npm run admin:reset` and `two-factor:reset` in a
 //! checkout, which audits every change with actor system.
@@ -14,42 +15,68 @@
 
 use crate::launcher::app_command;
 use crate::layout;
+use crate::OnOff;
 use anyhow::{bail, Context as _, Result};
 use std::path::Path;
 use std::process::ExitCode;
 
-/// The app entry both commands run (scripts/release/app-entries.ts).
+/// The app entry the commands run (scripts/release/app-entries.ts).
 pub const ENTRY: &str = "account-recovery.js";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The restart command to print, as in the console (host-commands.ts).
+#[cfg(windows)]
+const RESTART: &str = "Restart-Service BMusterServer";
+#[cfg(not(windows))]
+const RESTART: &str = "sudo systemctl restart bmuster-server";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    ResetPassword,
-    ResetTwoFactor,
+    /// For the admin with this email.
+    ResetPassword(String),
+    /// For the account with this email.
+    ResetTwoFactor(String),
+    LocalNetworkMode(OnOff),
 }
 
 impl Action {
-    /// The command account-recovery.js takes, the same word as the launcher's.
-    fn name(self) -> &'static str {
+    /// What account-recovery.js takes: the launcher's own word, and its values.
+    fn arguments(&self) -> Vec<&str> {
         match self {
-            Action::ResetPassword => "reset-password",
-            Action::ResetTwoFactor => "reset-two-factor",
+            Action::ResetPassword(email) => vec!["reset-password", "--email", email],
+            Action::ResetTwoFactor(email) => vec!["reset-two-factor", "--email", email],
+            Action::LocalNetworkMode(mode) => vec![
+                "local-network-mode",
+                match mode {
+                    OnOff::On => "on",
+                    OnOff::Off => "off",
+                },
+                "--restart",
+                RESTART,
+            ],
         }
     }
 }
 
-/// Runs the action for `email` from this program's release, against `data`;
+/// Node takes NODE_OPTIONS from the settings file too, and with it any program
+/// to load. The service account can write that file, and here Node may run as an
+/// Administrator. A real variable wins over the file's, so this harmless one
+/// is what Node gets.
+const NODE_OPTIONS: &str = "--no-deprecation";
+
+/// Runs the action from this program's release, against `data`;
 /// the app's exit code (0 done, 1 refused) becomes ours.
-pub fn run(action: Action, email: &str, data: &Path) -> Result<ExitCode> {
+pub fn run(action: &Action, data: &Path) -> Result<ExitCode> {
     let release = layout::own_dir()?;
     let entry = release.join("app").join(ENTRY);
     if !entry.exists() {
         bail!(
-            "{} is missing; this release cannot reset accounts",
+            "{} is missing; this release cannot do that",
             entry.display()
         );
     }
     let mut command = app_command(&release, data, ENTRY);
-    command.arg(action.name()).arg("--email").arg(email);
+    command.args(action.arguments());
+    command.env("NODE_OPTIONS", NODE_OPTIONS);
     allow(&mut command, data)?;
     let env_file = data.join(layout::ENV_FILE);
     if !env_file.exists() {
@@ -145,10 +172,7 @@ mod tests {
         let release = Path::new("/opt/bmuster-server/current");
         let data = Path::new("/var/lib/bmuster-server");
         let mut command = app_command(release, data, ENTRY);
-        command
-            .arg(Action::ResetTwoFactor.name())
-            .arg("--email")
-            .arg("ada@example.com");
+        command.args(Action::ResetTwoFactor("ada@example.com".into()).arguments());
         let arguments: Vec<String> = command
             .get_args()
             .map(|argument| argument.to_string_lossy().into_owned())
@@ -163,7 +187,14 @@ mod tests {
                 "ada@example.com".into()
             ]
         );
-        assert_eq!(Action::ResetPassword.name(), "reset-password");
+        assert_eq!(
+            Action::ResetPassword("ada@example.com".into()).arguments()[0],
+            "reset-password"
+        );
+        assert_eq!(
+            Action::LocalNetworkMode(OnOff::Off).arguments(),
+            ["local-network-mode", "off", "--restart", RESTART]
+        );
         assert!(command
             .get_envs()
             .any(|(name, value)| name == "DATABASE_PATH"

@@ -238,3 +238,5 @@ Built as specified unless listed here. Version bump and changelog are left for t
 
 - Open question 3: host commands still need a source checkout.
 - Passkeys (section 10).
+
+**Since 0.8.0** (SPEC-ADMIN-SAFETY part 13) the setting "Also ask after a sign-in provider" asks for the code after a provider too, and someone with no password can set two-factor up. A pause is audited once, not once for each refused try (part 14).

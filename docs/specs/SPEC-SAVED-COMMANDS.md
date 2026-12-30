@@ -125,7 +125,7 @@ On a Windows 11 machine the Uptime starter printed "Invalid class" errors and bl
 
 ## 8. Security notes
 
-- **The riskiest part: unattended runs.** A tricked assistant can run any saved command with AI on, on any machine it may reach, with any value its types allow. Bounded by: admins choose which commands and label them honestly; values are typed and never script text; the person must hold `run-commands` and `ai-commands` on each machine; machine groups; one system and 10 machines per call; 60 an hour per grant; the server switch; Stop all AI access; every check again at each machine's turn; every run audited as pre-approved.
+- **The riskiest part: unattended runs.** A tricked assistant can run any saved command with AI on, on any machine it may reach, with any value its types allow. Bounded by: admins choose which commands and label them honestly; values are typed and never script text; the person must hold `run-commands` and `ai-commands` on each machine; machine groups; one system, and 10 machines per call without a person (more wait for approval, SPEC-ADMIN-SAFETY part 1); 60 an hour per grant; the server switch; Stop all AI access; every check again at each machine's turn; every run audited as pre-approved.
 - **Reads can still leak.** A read-only command's output goes to the AI provider; admins should switch AI on only for commands whose output may leave.
 - **"Reads only" is the admin's word, not a sandbox.** BMuster cannot prove a script reads only; the label is shown on every run so a wrong one is visible.
 - **No widening.** The ticket and agent are unchanged; an unattended ticket carries the person's own permissions, so the agent refuses it without `run-commands`.

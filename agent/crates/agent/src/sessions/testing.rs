@@ -1,7 +1,7 @@
 //! A WebSocket pair over loopback for the session tests: the agent's side is
 //! the same socket type the agent uses with a server, without TLS.
 
-use crate::socket::Socket;
+use crate::socket::{limited_to, Socket, SESSION_MESSAGE_BYTES};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 use tungstenite::stream::MaybeTlsStream;
@@ -18,9 +18,10 @@ pub fn socket_pair() -> (Socket, WebSocket<TcpStream>) {
         tungstenite::accept(tcp).unwrap()
     });
     let tcp = TcpStream::connect(address).unwrap();
-    let (client, _) = tungstenite::client(
+    let (client, _) = tungstenite::client::client_with_config(
         format!("ws://{address}/agent/v1/sessions/test"),
         MaybeTlsStream::Plain(tcp),
+        Some(limited_to(SESSION_MESSAGE_BYTES)),
     )
     .unwrap();
     (client, accepting.join().unwrap())
@@ -48,6 +49,11 @@ impl Server {
         self.socket
             .send(Message::Binary(bytes.to_vec().into()))
             .unwrap();
+    }
+
+    /// Sends what the agent may refuse to read.
+    pub fn try_send_bytes(&mut self, bytes: &[u8]) {
+        let _ = self.socket.send(Message::Binary(bytes.to_vec().into()));
     }
 
     pub fn send_text(&mut self, text: &str) {

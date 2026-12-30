@@ -2,6 +2,10 @@
 	import { IconRefresh } from '@tabler/icons-svelte-runes';
 	import { SETTING_DEFINITIONS } from '#lib/domain/settings/settings-definitions.ts';
 	import { localModeAdvice, type Arrival } from '#lib/domain/settings/hosting.ts';
+	import {
+		localModeMachineNotes,
+		type MachineAddress
+	} from '#lib/domain/machines/machine-address.ts';
 	import type { LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
 	import Button from '#lib/ui/button.svelte';
 	import Checkbox from '#lib/ui/checkbox.svelte';
@@ -20,12 +24,17 @@
 	let {
 		localTls,
 		arrival,
+		here,
+		machines,
 		save,
 		renew
 	}: {
 		localTls: LocalTlsStatus;
 		/** How this admin reached the server, for what the change means to them. */
 		arrival: Arrival;
+		/** The address in this admin's browser, and the ones machines use (SPEC-ADMIN-SAFETY part 9). */
+		here: string;
+		machines: MachineAddress[];
 		save: (on: boolean) => Promise<void>;
 		renew: () => Promise<void>;
 	} = $props();
@@ -40,7 +49,10 @@
 	let understood = $state(false);
 	let mustTick = $state(false);
 
-	const advice = $derived(localModeAdvice(asking === 'on', arrival));
+	const advice = $derived([
+		...localModeAdvice(asking === 'on', arrival),
+		...localModeMachineNotes(asking === 'on', arrival, here, machines)
+	]);
 	const tick = $derived(
 		arrival.kind === 'proxy'
 			? 'I know what to change on the proxy'

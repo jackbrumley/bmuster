@@ -44,12 +44,9 @@ Some settings need a matching change elsewhere, and BMuster does not say so. It 
 - **AG6** The reply to `POST /api/users` says `seesMachines`: an admin, or any rule that gives `view`, even for a group that is still empty.
 - Tests: `hosting.test.ts`, `host-commands.test.ts`, `restart-notice.svelte.test.ts`, `local-network-mode.svelte.test.ts`, `add-machine.svelte.test.ts`, `update-wait.test.ts`, `updates-page.svelte.test.ts`, `access.test.ts`, `old-proxy-variables.test.ts` (AG3).
 
-## Left for later, each needing its own spec
+## Left for later
 
-- A command on the server to change local network mode when nobody can sign in.
-- Recording the address each machine uses, to name the ones that would lose contact.
-- Checking a sign-in provider's address when it is saved.
-- Showing when a nightly database copy failed.
+All done in SPEC-ADMIN-SAFETY (0.8.0).
 
 ## Open questions
 

@@ -15,6 +15,7 @@ import { createServer, type RequestListener } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { acquireDataLock } from './src/lib/server/database/data-lock.ts';
 import { env } from './src/lib/server/env.ts';
+import { gated, HEADERS_TIMEOUT_MS } from './src/lib/server/http/request-gate.ts';
 import { dropOldProxyVariables } from './src/lib/server/old-proxy-variables.ts';
 import { attachSocketRoutes } from './src/lib/server/sockets/attach.ts';
 import { registeredSocketRoutes } from './src/lib/server/sockets/socket-registry.ts';
@@ -64,10 +65,14 @@ const host = process.env['HOST'] ?? '0.0.0.0';
 const port = Number.parseInt(process.env['PORT'] ?? '3000', 10);
 
 const served = servedCertificate();
+const limits = { headersTimeout: HEADERS_TIMEOUT_MS };
 const server =
 	served.kind === 'own'
-		? createSecureServer({ cert: served.certificatePem, key: served.privateKeyPem }, handler)
-		: createServer(handler);
+		? createSecureServer(
+				{ cert: served.certificatePem, key: served.privateKeyPem, ...limits },
+				gated(handler)
+			)
+		: createServer(limits, gated(handler));
 attachSocketRoutes(server, () => Promise.resolve(registeredSocketRoutes()), 'refuse');
 server.listen(port, host, () => {
 	publishReady(env.launcher);

@@ -201,6 +201,7 @@ impl DesktopSession {
         let input = match self.mode {
             Mode::Control => Some(InputController::new(
                 (platform.make_input)().map_err(|e| format!("Cannot control the screen: {e}"))?,
+                self.end.clone(),
             )),
             Mode::Watch => None,
         };

@@ -3,7 +3,9 @@ import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { rechecked } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
-import { addProvider, listProviders } from '#lib/server/services/auth/identity-providers.ts';
+import { listProviders } from '#lib/server/services/auth/identity-providers.ts';
+import { discoverProvider } from '#lib/server/services/auth/oidc-sign-in.ts';
+import { saveNewProvider } from '#lib/server/services/auth/save-provider.ts';
 import { invalidRequest, readJson } from '../replies.server.ts';
 import type { RequestHandler } from './$types';
 
@@ -19,13 +21,15 @@ export const POST: RequestHandler = route.admin(
 		if (!parsed.success) {
 			return invalidRequest(parsed.error);
 		}
-		const provider = addProvider(
+		const saved = await saveNewProvider(
 			database,
 			{ userId: user.id, ip: getClientAddress() },
 			parsed.data,
-			env.secretsKey,
+			{ secretsKey: env.secretsKey, discover: discoverProvider },
 			Date.now()
 		);
-		return Response.json({ provider }, { status: 201 });
+		return saved.kind === 'done'
+			? Response.json({ provider: saved.provider }, { status: 201 })
+			: Response.json({ message: saved.message }, { status: 400 });
 	})
 );

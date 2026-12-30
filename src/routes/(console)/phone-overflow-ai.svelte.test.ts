@@ -125,6 +125,7 @@ const PAGES: readonly PhonePage[] = [
 					data: {
 						...CONSOLE,
 						now: NOW,
+						hasPassword: true,
 						signIn: ['Password', LONG_GROUP],
 						connect: 'on',
 						serverUrl: `https://${LONG_HOSTNAME}/mcp`,

@@ -8,6 +8,7 @@
 	import TextField from '#lib/ui/text-field.svelte';
 	import { showToast } from '#lib/ui/toast.svelte.ts';
 	import { apiRequest } from '#lib/utils/api-client.ts';
+	import { consoleAddressNote, type MachineAddress } from '#lib/domain/machines/machine-address.ts';
 	import {
 		emailSettingsReplySchema,
 		updateEmailSettingsRequestSchema
@@ -17,6 +18,7 @@
 		emailServerMoved,
 		PASSWORD_NEEDED_AGAIN,
 		SMTP_SECURITY_OPTIONS,
+		type EmailDelivery,
 		type EmailReadiness,
 		type EmailSettingsView,
 		type SmtpSecurity
@@ -27,8 +29,19 @@
 	 * checked with the server's own schema first. The password is write-only:
 	 * the page shows only whether one is set, and an empty field keeps it.
 	 */
-	let { settings, readiness }: { settings: EmailSettingsView; readiness: EmailReadiness } =
-		$props();
+	let {
+		settings,
+		readiness,
+		delivery,
+		machines
+	}: {
+		settings: EmailSettingsView;
+		readiness: EmailReadiness;
+		/** Whether an email has been accepted with these settings (SPEC-ADMIN-SAFETY part 5). */
+		delivery: EmailDelivery;
+		/** Where each machine connects, for what a new console address does not change (part 9). */
+		machines: MachineAddress[];
+	} = $props();
 
 	type TextKey = 'fromName' | 'fromAddress' | 'consoleUrl' | 'smtpHost' | 'smtpUsername';
 
@@ -66,9 +79,29 @@
 			case 'incomplete':
 				return { tone: 'warning', text: `On, but missing: ${readiness.missing.join(', ')}.` };
 			case 'ready':
-				return { tone: 'success', text: 'On. Emails are sent through the server below.' };
+				return deliveryStatus(delivery);
 		}
 	});
+
+	function deliveryStatus(state: EmailDelivery): { tone: string; text: string } {
+		switch (state.kind) {
+			case 'untested':
+				return { tone: 'warning', text: 'On. Not tested yet. Send a test email below.' };
+			case 'failed':
+				return {
+					tone: 'warning',
+					text: `On, but the last email failed (${new Date(state.atIso).toLocaleString()}): ${state.error}`
+				};
+			case 'working':
+				return { tone: 'success', text: 'On. Emails are sent through the server below.' };
+		}
+	}
+
+	const addressNote = $derived(
+		text('consoleUrl') === settings.consoleUrl
+			? null
+			: consoleAddressNote(text('consoleUrl'), machines)
+	);
 
 	async function save(): Promise<void> {
 		const parsed = updateEmailSettingsRequestSchema.safeParse({
@@ -165,6 +198,9 @@
 	</div>
 
 	{@render field('consoleUrl', 'url', 'off')}
+	{#if addressNote !== null}
+		<p class="status warning" role="status">{addressNote}</p>
+	{/if}
 	{#if text('consoleUrl') === ''}
 		<div class="suggest">
 			<Button
@@ -293,6 +329,7 @@
 		padding: var(--space-2) var(--space-3);
 		border-radius: var(--radius-control);
 		font-size: var(--text-sm);
+		overflow-wrap: anywhere;
 	}
 
 	.status.muted {

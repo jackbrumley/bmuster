@@ -4,8 +4,10 @@ import { changedBy, addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/pe
 import { userIdentities } from '../../database/schema.ts';
 import { addProvider } from '../auth/identity-providers.ts';
 import { listAudit } from '../audit/audit.ts';
-import { setOwnPassword, type CurrentPassword } from '../auth/own-password.ts';
+import type { CurrentPassword } from '#lib/domain/auth/sign-in-check.ts';
+import { setOwnPassword } from '../auth/own-password.ts';
 import { createPasswordLink, findUsableLink } from '../auth/password-links.ts';
+import { hashPassword } from '../auth/passwords.ts';
 import { signInWithPassword } from '../auth/password-sign-in.ts';
 import { findSession, sessionCount, startSession } from '../auth/sessions.ts';
 import {
@@ -28,20 +30,25 @@ describe('users (S12)', () => {
 			role: 'admin',
 			password: PASSWORD
 		});
-		const invited = await addUser(
+		const invited = addUser(
 			database,
 			changedBy(admin.id),
-			{ name: 'Priya', email: 'Priya@Example.com', role: 'member', password: null },
+			{ name: 'Priya', email: 'Priya@Example.com', role: 'member', passwordHash: null },
 			NOW
 		);
 		expect(invited).toMatchObject({
 			kind: 'done',
 			user: { email: 'priya@example.com', hasPassword: false, role: 'member' }
 		});
-		const withPassword = await addUser(
+		const withPassword = addUser(
 			database,
 			changedBy(admin.id),
-			{ name: 'Tom', email: 'tom@example.com', role: 'admin', password: PASSWORD },
+			{
+				name: 'Tom',
+				email: 'tom@example.com',
+				role: 'admin',
+				passwordHash: await hashPassword(PASSWORD)
+			},
 			NOW
 		);
 		expect(withPassword).toMatchObject({
@@ -49,10 +56,10 @@ describe('users (S12)', () => {
 			user: { hasPassword: true, role: 'admin' }
 		});
 		expect(
-			await addUser(
+			addUser(
 				database,
 				changedBy(admin.id),
-				{ name: 'P2', email: 'priya@example.com', role: 'member', password: null },
+				{ name: 'P2', email: 'priya@example.com', role: 'member', passwordHash: null },
 				NOW
 			)
 		).toMatchObject({

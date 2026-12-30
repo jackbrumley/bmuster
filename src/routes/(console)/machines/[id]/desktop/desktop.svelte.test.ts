@@ -564,6 +564,7 @@ describe('the desktop tab', () => {
 					securityAlerts: [],
 					unknownProxy: null,
 					hosting: null,
+					backups: null,
 					signedIn: true,
 					now: Date.parse('2026-11-07T12:00:00.000Z'),
 					machine: TEST_MACHINE,

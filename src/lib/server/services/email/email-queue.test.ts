@@ -56,6 +56,18 @@ describe('the email queue (E3)', () => {
 		expect(MAX_ATTEMPTS).toBe(8);
 	});
 
+	it('AS19: a message that cannot be read does not hold up the ones behind it', async () => {
+		const { database } = await setUp(sink.port);
+		const queue = (to: string, now: number) => {
+			enqueueEmail(database, { kind: 'notification', to, email: EMAIL }, { kind: 'plain' }, now);
+		};
+		queue('first@example.test', NOW - 2);
+		database.update(emailMessages).set({ body: 'not JSON' }).run();
+		queue('second@example.test', NOW - 1);
+		const run = await deliverDueEmails(database, SECRETS_KEY, sendSmtp, () => NOW);
+		expect(run).toEqual({ sent: 1, retrying: 1, failed: 0 });
+	});
+
 	it('sends a queued message through SMTP and records it as sent', async () => {
 		const { database } = await setUp(sink.port);
 		enqueueEmail(

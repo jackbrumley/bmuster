@@ -6,7 +6,7 @@ import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
 import { alertAdmins, type ChangedBy } from '../notifications/security-alerts.ts';
 import { endSessionsForUser } from '../auth/sessions.ts';
-import { hashPassword } from '../auth/passwords.ts';
+import { endChallenges } from '../auth/sign-in-challenges.ts';
 
 /** People who can sign in (SPEC-SIGN-IN S1, S12). Emails are kept in lower case. */
 export type UserRow = typeof users.$inferSelect;
@@ -163,13 +163,12 @@ export type UserChange =
 	| { kind: 'refused'; status: 403 | 404 | 409 | 429; message: string };
 
 /** An admin adds (invites) someone. With no password they sign in through a provider. */
-export async function addUser(
-	database: AppDatabase,
+export function addUser(
+	database: Queryable,
 	by: ChangedBy,
-	input: { name: string; email: string; role: ConsoleRole; password: string | null },
+	input: { name: string; email: string; role: ConsoleRole; passwordHash: string | null },
 	now: number
-): Promise<UserChange> {
-	const passwordHash = input.password === null ? null : await hashPassword(input.password);
+): UserChange {
 	return database.transaction((transaction) => {
 		if (findUserByEmail(transaction, input.email) !== undefined) {
 			return {
@@ -178,11 +177,7 @@ export async function addUser(
 				message: 'Someone with that email is already a user.'
 			};
 		}
-		const row = insertUser(
-			transaction,
-			{ name: input.name, email: input.email, role: input.role, passwordHash },
-			now
-		);
+		const row = insertUser(transaction, input, now);
 		recordAudit(
 			transaction,
 			{
@@ -190,7 +185,7 @@ export async function addUser(
 				kind: 'user-added',
 				target: row.email,
 				machineId: null,
-				detail: { role: row.role, password: passwordHash === null ? 'none' : 'set' }
+				detail: { role: row.role, password: input.passwordHash === null ? 'none' : 'set' }
 			},
 			now
 		);
@@ -360,6 +355,7 @@ export function disableUser(
 			.where(eq(users.id, userId))
 			.run();
 		endSessionsForUser(transaction, userId);
+		endChallenges(transaction, userId);
 		recordAudit(
 			transaction,
 			{
@@ -421,4 +417,15 @@ export function enableUser(
 		}
 		return { kind: 'done', user: userView(transaction, userId) };
 	});
+}
+
+/** When this BMuster was set up: when its first user was added, or now while it has none. */
+export function setUpAt(database: Queryable): Date {
+	const first = database
+		.select({ createdAt: users.createdAt })
+		.from(users)
+		.orderBy(asc(users.createdAt))
+		.limit(1)
+		.get();
+	return first?.createdAt ?? new Date();
 }

@@ -15,6 +15,7 @@ import type {
 	runSavedCommandInput
 } from '#lib/schemas/mcp/tools.ts';
 import type { AppDatabase } from '../../database/connection.ts';
+import { machineIdsWith } from '../access/access.ts';
 import { recordAudit } from '../audit/audit.ts';
 import { cancelPendingRun, cancelStartedRun, expireRun } from '../commands/assistant-pending.ts';
 import { requestAssistantRun } from '../commands/assistant-runs.ts';
@@ -134,10 +135,24 @@ function waitForNews(
 	});
 }
 
-/** The run, if it is an assistant's run of this person's; else undefined (it looks missing). */
+/** The run's machines that are open to this person's assistants now: access may have ended since. */
+function openMachinesOf(context: CommandToolContext, runId: string): RunMachineRow[] {
+	const { database, principal } = context;
+	const open = machineIdsWith(database, principal.user, 'ai-view').union(
+		machineIdsWith(database, principal.user, 'ai-commands')
+	);
+	return machinesOf(database, [runId]).filter((machine) => open.has(machine.machineId));
+}
+
+/**
+ * The run, if it is an assistant's run of this person's on a machine still open to them; else
+ * undefined (it looks missing).
+ */
 function ownRun(context: CommandToolContext, runId: string): RunRow | undefined {
 	const run = findRun(context.database, runId);
-	return run?.requester === 'assistant' && run.startedBy === context.principal.user.id
+	return run?.requester === 'assistant' &&
+		run.startedBy === context.principal.user.id &&
+		openMachinesOf(context, runId).length > 0
 		? run
 		: undefined;
 }
@@ -185,7 +200,7 @@ function chosenMachine(machines: readonly RunMachineRow[], machine: string) {
 
 /** What a call watches while it waits (M45): the machine it returns output for. */
 function watchedBy(context: CommandToolContext, runId: string, input: ResultInput) {
-	const chosen = chosenMachine(machinesOf(context.database, [runId]), input.machine);
+	const chosen = chosenMachine(openMachinesOf(context, runId), input.machine);
 	return chosen === undefined
 		? undefined
 		: {
@@ -243,7 +258,7 @@ function resultOf(
 ): CommandResultOutput {
 	const scripts = scriptsOf(context.database, [run.id]);
 	const origin = originOf(context.database, run, scripts);
-	const machines = machinesOf(context.database, [run.id]);
+	const machines = openMachinesOf(context, run.id);
 	const output = outputFor(context, run.id, chosenMachine(machines, input.machine), input);
 	const now = context.clock();
 	const decision = origin.kind === 'assistant' ? origin.decision : { kind: 'pending' as const };

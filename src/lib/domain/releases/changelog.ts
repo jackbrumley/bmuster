@@ -15,6 +15,43 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.8.0',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'Update the server, then the agents. Sign in, open a desktop, run a command and send a file',
+				'On the server, run bmuster-server status: it says the address BMuster really serves, http or https',
+				'Edit a user and change how they sign in: provider only, and a link to set a password',
+				'Turn on Settings → General → Also ask after a sign-in provider, then sign in with Microsoft 365: BMuster asks for a code, or to set one up. Turn it off again if you do not want it',
+				'Ask an AI assistant to run one command on more than 10 machines: one approval lists them all, and you type how many',
+				'Filter the Machines page by a group, then use Select and the export',
+				'Add a user and choose their groups in the same form',
+				'Open a sign-in provider and save it with a wrong address: it says why and does not save',
+				'In a desktop, type a long text and press Disconnect at the machine: the typing stops at once',
+				'Look at a Windows Server 2016 machine: it shows as Windows Server 2016',
+				'Type five wrong codes on an agent’s own page: it pauses, and a restart of the agent does not end the pause'
+			]
+		},
+		changes: [
+			'One approval can cover up to 100 machines. Above 10, the person approving types how many',
+			'An admin can change how someone signs in, from Edit user: with a provider only, or with a link to set a password',
+			'A setting asks for a BMuster code after Microsoft 365 or another provider too. It is off until you turn it on',
+			'Filter the Machines page by group, and choose groups while adding a user',
+			'Saving a sign-in provider checks its address, and turning one off names the people who would lose their only way in',
+			'Admins see a notice when the nightly database copy fails, and email counts as ready only after an email was accepted',
+			'bmuster-server local-network-mode on or off changes that setting from the server, when a wrong proxy setting keeps you out',
+			'bmuster-server status shows the address the server really uses',
+			'Each machine shows the address its agent uses, and changing the console address names the machines that may lose contact',
+			'Windows Server machines show their own name, such as Windows Server 2016, instead of Windows 10',
+			'Security: limits on how much and how often strangers can send, no answer from BMuster itself to the paths that scanners try, and stricter checks on everything that agents and viewers send',
+			'Security: Disconnect and End now stop input at once, and a resumed upload never trusts a file that another user made',
+			'Security: a password reset or a disabled account also ends sign-ins that wait for their code',
+			'Security: wrong codes on an agent’s own page lead to longer and longer pauses, also after a restart',
+			'Security: one broken connection can no longer stop the server',
+			'Security: the key that signs releases is kept apart from the tools that build them'
+		]
+	},
+	{
 		version: '0.7.1',
 		testing: {
 			kind: 'steps',

@@ -465,9 +465,14 @@ export function setGroupMembers(
 	});
 }
 
+/** True when every id is a user group. */
+export function areUserGroups(database: Queryable, groupIds: readonly string[]): boolean {
+	return groupIds.every((groupId) => userStore.find(database, groupId) !== undefined);
+}
+
 /** Sets the groups one person or machine is in (the Users page, a machine's Manage tab). */
 export function setGroupsOfMember(
-	database: AppDatabase,
+	database: Queryable,
 	kind: GroupKind,
 	actorUserId: string,
 	memberId: string,

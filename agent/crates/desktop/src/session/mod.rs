@@ -3,7 +3,7 @@
 //! [`DesktopSession`] is driven from outside: the caller feeds it the
 //! browser's text frames ([`DesktopSession::handle_text`]) and calls
 //! [`DesktopSession::tick`] when [`DesktopSession::next_tick`] is due. Both
-//! return the messages to send. [`run`] is that loop over a channel, for the
+//! return the messages to send. [`run`] is that loop over an [`Inbox`], for the
 //! session socket code to drive. Frames come from [`video`], cursor
 //! messages from [`cursor`]. A session made with
 //! [`DesktopSession::following`] follows the screen at the machine
@@ -21,13 +21,13 @@ use crate::capture::{shown_rect, view_id, Capturer, Rect, View, ALL_DISPLAYS};
 use crate::control::{
     self, AgentMessage, ClientMessage, Codec, EndReason, ErrorCode, Mode, Parsed, Scale, Viewport,
 };
+use crate::inbox::{Inbox, Nothing, SessionEnd};
 use crate::input::{InputBackend, InputController, InputResult};
 use crate::pacing::{Pacer, TickDecision};
 use cursor::CursorTracker;
 use detail::Allowance;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 pub use video::Figures;
 use video::Video;
@@ -37,6 +37,17 @@ use viewport::{DetailView, Picture};
 pub const MAX_SESSIONS: usize = 4;
 /// Bad messages after which the session ends (SPEC-DESKTOP 7).
 pub const MAX_BAD_MESSAGES: u32 = 20;
+/// Message types this agent does not know that are ignored without a word
+/// more than one log line each; further ones count as bad messages.
+const MAX_UNKNOWN_TYPES: usize = 20;
+/// The most of an unknown type that is kept and logged, in characters.
+const MAX_UNKNOWN_CHARS: usize = 64;
+/// The most of a bad message's reason that is logged and answered, in
+/// characters: it can quote the message.
+const MAX_REASON_CHARS: usize = 300;
+/// Input failures logged in one session. A key this agent does not know is
+/// one each time it is pressed.
+const MAX_INPUT_WARNINGS: u32 = 20;
 /// Default frame rate for tiles (SPEC-DESKTOP 4.3).
 pub const DEFAULT_TILE_FPS: u32 = 15;
 
@@ -74,17 +85,6 @@ pub enum Outgoing {
     Text(String),
 }
 
-/// What [`run`] receives from the session socket.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Incoming {
-    Text(String),
-    /// No binary messages flow browser to agent; ignored.
-    Binary(Vec<u8>),
-    /// End the session for a reason from outside (Disconnect at the
-    /// machine, permission removed, no browser for 60 s).
-    End(EndReason),
-}
-
 pub struct DesktopSession {
     mode: Mode,
     capturer: Box<dyn Capturer>,
@@ -98,10 +98,14 @@ pub struct DesktopSession {
     bad_messages: u32,
     told_not_allowed: bool,
     logged_types: HashSet<String>,
+    input_failures: u32,
     viewport: Option<Viewport>,
     scale: Scale,
     view: DetailView,
     ended: Option<EndReason>,
+    /// The order to end from outside: Disconnect at the machine, the socket
+    /// closing, a full inbox.
+    end: SessionEnd,
     /// Set when the session follows the screen instead of holding one.
     follow: Option<following::Follow>,
     /// The viewer chose all screens: a screen the session follows to
@@ -121,7 +125,7 @@ impl DesktopSession {
         now: Instant,
     ) -> InputResult<Self> {
         let input = match mode {
-            Mode::Control => Some(InputController::new(make_input()?)),
+            Mode::Control => Some(make_input()?),
             Mode::Watch => None,
         };
         Ok(DesktopSession::with(mode, capturer, input, now))
@@ -130,13 +134,14 @@ impl DesktopSession {
     fn with(
         mode: Mode,
         capturer: Box<dyn Capturer>,
-        input: Option<InputController>,
+        input: Option<Box<dyn InputBackend>>,
         now: Instant,
     ) -> Self {
+        let end = SessionEnd::default();
         DesktopSession {
             mode,
             capturer,
-            input,
+            input: input.map(|backend| InputController::new(backend, end.clone())),
             video: Video::new(),
             cursor: CursorTracker::default(),
             pacer: Pacer::new(now, DEFAULT_TILE_FPS),
@@ -145,10 +150,12 @@ impl DesktopSession {
             bad_messages: 0,
             told_not_allowed: false,
             logged_types: HashSet::new(),
+            input_failures: 0,
             viewport: None,
             scale: Scale::Fit,
             view: DetailView::default(),
             ended: None,
+            end,
             follow: None,
             wants_all: false,
             sharing: clipboard::Sharing::default(),
@@ -157,6 +164,12 @@ impl DesktopSession {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Ends this session from outside, at once: [`run`] and any typing or
+    /// scrolling under way look at it, not at what waits in the inbox.
+    pub fn end_order(&self) -> SessionEnd {
+        self.end.clone()
     }
 
     /// The video's figures since the last call, and the capture path now
@@ -201,7 +214,7 @@ impl DesktopSession {
         }
         let mut out = Vec::new();
         match control::parse(text_frame) {
-            Parsed::Unknown(kind) => self.log_once(&kind, "unknown desktop message type"),
+            Parsed::Unknown(kind) => self.unknown_type(&kind, &mut out),
             Parsed::Bad(reason) => self.bad_message(&reason, &mut out),
             Parsed::Message(message) => {
                 if !self.greeted && !matches!(message, ClientMessage::Hello { .. }) {
@@ -225,17 +238,27 @@ impl DesktopSession {
 
     fn bad_message(&mut self, reason: &str, out: &mut Vec<Outgoing>) {
         self.bad_messages += 1;
-        log::warn!("Bad desktop message ({}): {reason}", self.bad_messages);
-        out.push(error(ErrorCode::BadMessage, reason));
+        let reason: String = reason.chars().take(MAX_REASON_CHARS).collect();
+        log::warn!("Bad desktop message ({}): {reason:?}", self.bad_messages);
+        out.push(error(ErrorCode::BadMessage, &reason));
         if self.bad_messages >= MAX_BAD_MESSAGES {
             out.extend(self.end(EndReason::Closed));
         }
     }
 
-    fn log_once(&mut self, kind: &str, what: &str) {
-        if self.logged_types.insert(kind.to_string()) {
-            log::info!("Ignoring {what}: {kind}");
+    /// A type only a newer console knows: ignored, and logged once. The
+    /// viewer chose the text, so little of it and few of them are kept.
+    fn unknown_type(&mut self, kind: &str, out: &mut Vec<Outgoing>) {
+        let kind: String = kind.chars().take(MAX_UNKNOWN_CHARS).collect();
+        if self.logged_types.contains(&kind) {
+            return;
         }
+        if self.logged_types.len() >= MAX_UNKNOWN_TYPES {
+            self.bad_message("too many unknown message types", out);
+            return;
+        }
+        log::info!("Ignoring unknown desktop message type: {kind:?}");
+        self.logged_types.insert(kind);
     }
 
     fn handle(&mut self, message: ClientMessage, now: Instant, out: &mut Vec<Outgoing>) {
@@ -361,7 +384,13 @@ impl DesktopSession {
             _ => Ok(()),
         };
         if let Err(err) = result {
-            log::warn!("Desktop input failed: {err}");
+            self.input_failures = self.input_failures.saturating_add(1);
+            if self.input_failures <= MAX_INPUT_WARNINGS {
+                log::warn!("Desktop input failed: {err}");
+            }
+            if self.input_failures == MAX_INPUT_WARNINGS {
+                log::warn!("Further input failures in this session are not logged");
+            }
             // Text the screen cannot type is the viewer's to know about.
             if typing {
                 out.push(error(ErrorCode::InputFailed, &err.0));
@@ -519,7 +548,7 @@ fn error(code: ErrorCode, message: &str) -> Outgoing {
     })
 }
 
-/// Longest wait between checks of the `stop` flag.
+/// Longest wait between checks of the `stop` flag and the order to end.
 const STOP_POLL: Duration = Duration::from_millis(100);
 /// How often [`run`] hands over the video's figures (SPEC-DIAGNOSTICS 3).
 pub const FIGURES_EVERY: Duration = Duration::from_secs(30);
@@ -533,7 +562,9 @@ pub struct FiguresReport {
 }
 
 /// Runs a session until it ends: text frames from `incoming`, ticks on time,
-/// everything produced goes to `send`. A closed channel or a failed send
+/// everything produced goes to `send`. Once [`DesktopSession::end_order`] is
+/// set, what still waits in `incoming` is dropped, every held key is
+/// released and the session says `ended`. A gone sender or a failed send
 /// ends the session with `agent-lost` (the socket is gone). `stop` is the
 /// agent's shutdown flag, as the sessions pump takes it: once set, the
 /// session releases every held key, says `ended` and returns. Every
@@ -541,7 +572,7 @@ pub struct FiguresReport {
 /// figures go to `on_figures`.
 pub fn run(
     session: &mut DesktopSession,
-    incoming: &Receiver<Incoming>,
+    incoming: &Inbox,
     send: &mut dyn FnMut(Outgoing) -> std::io::Result<()>,
     stop: &AtomicBool,
     figures_every: Duration,
@@ -551,6 +582,12 @@ pub fn run(
     let mut backend = "";
     loop {
         if let Some(reason) = session.ended() {
+            return reason;
+        }
+        if let Some(reason) = session.end.reason() {
+            for message in session.end(reason) {
+                let _ = send(message);
+            }
             return reason;
         }
         let interval = figures_since.elapsed();
@@ -575,12 +612,12 @@ pub fn run(
         let out = if deadline <= now {
             session.tick(now)
         } else {
-            match incoming.recv_timeout(deadline - now) {
-                Ok(Incoming::Text(frame)) => session.handle_text(&frame, Instant::now()),
-                Ok(Incoming::Binary(_)) => Vec::new(),
-                Ok(Incoming::End(reason)) => session.end(reason),
-                Err(RecvTimeoutError::Timeout) => Vec::new(),
-                Err(RecvTimeoutError::Disconnected) => {
+            match incoming.receive(deadline - now) {
+                // The order to end may have come with it.
+                Ok(_) if session.end.is_set() => Vec::new(),
+                Ok(frame) => session.handle_text(&frame, Instant::now()),
+                Err(Nothing::Yet) => Vec::new(),
+                Err(Nothing::Ever) => {
                     session.end(EndReason::AgentLost);
                     return EndReason::AgentLost;
                 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import type { EmailKind, EmailMessageView, SendResult } from '#lib/domain/email/email-message.ts';
 import { openSecret, sealSecret } from '../../crypto/secret-box.ts';
@@ -68,16 +68,16 @@ export function enqueueEmail(
 		.run();
 }
 
-/** Whether a message of one of these kinds went into the queue for this address since `since`. */
+/** How many messages of these kinds went into the queue for this address since `since`. */
 export function queuedSince(
 	database: Queryable,
 	to: string,
 	kinds: readonly EmailKind[],
 	since: number
-): boolean {
+): number {
 	return (
 		database
-			.select({ id: emailMessages.id })
+			.select({ total: count() })
 			.from(emailMessages)
 			.where(
 				and(
@@ -86,8 +86,7 @@ export function queuedSince(
 					gt(emailMessages.createdAt, new Date(since))
 				)
 			)
-			.limit(1)
-			.get() !== undefined
+			.get()?.total ?? 0
 	);
 }
 
@@ -170,7 +169,10 @@ export async function deliverDueEmails(
 		.limit(50)
 		.all();
 	for (const row of due) {
-		const result = await sendRow(row, setup.smtp, secretsKey, send);
+		// A message that cannot even be read fails by itself; it must not hold up the ones behind it.
+		const result = await sendRow(row, setup.smtp, secretsKey, send).catch(
+			(error: unknown): SendResult => ({ kind: 'failed', error: String(error) })
+		);
 		const at = now();
 		const attempts = row.attempts + 1;
 		database.transaction((transaction) => {

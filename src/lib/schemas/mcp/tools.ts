@@ -84,7 +84,7 @@ export const runCommandInput = z.object({
 		.min(1)
 		.max(ASSISTANT_RUN_LIMITS.maxMachines)
 		.describe(
-			'1 to 10 machines, each by id or by a name no other machine you can see has. All on the same system as the shell.'
+			'1 to 100 machines, each by id or by a name no other machine you can see has. All on the same system as the shell.'
 		),
 	shell: z
 		.enum(['powershell', 'cmd', 'sh', 'bash'])
@@ -291,7 +291,7 @@ export const runSavedCommandInput = z.object({
 		.min(1)
 		.max(ASSISTANT_RUN_LIMITS.maxMachines)
 		.describe(
-			'1 to 10 machines, each by id or by a name, all on one system (Windows or Linux); ask for the others in another call.'
+			'1 to 100 machines, each by id or by a name, all on one system (Windows or Linux); ask for the others in another call.'
 		),
 	parameters: z
 		.record(z.string().max(32), z.union([z.string().max(300), z.number()]))

@@ -37,6 +37,7 @@ export const load: PageServerLoad = page.user(({ url, cookies }, { user }) => {
 	return {
 		now,
 		signIn,
+		hasPassword: (row?.passwordHash ?? null) !== null,
 		connect,
 		serverUrl: mcpServerUrl(url.origin),
 		grants: listGrants(database, { kind: 'user', userId: user.id }, now),

@@ -26,11 +26,11 @@ afterEach(() => {
 	if (confirmation.current.kind === 'asking') confirmation.current.answer({ kind: 'no' });
 });
 
-function show(providers: (typeof PROVIDER)[]) {
+function show(providers: (typeof PROVIDER)[], onlyWayIn: Record<string, string[]> = {}) {
 	return render(SignInPage, {
 		params: {},
 		form: undefined,
-		data: { ...CONSOLE, providers }
+		data: { ...CONSOLE, providers, onlyWayIn }
 	});
 }
 
@@ -86,7 +86,7 @@ describe('saving and deleting a provider (SPEC-ADMIN-GUIDANCE AG9)', () => {
 		await screen.getByRole('button', { name: 'Add provider' }).click();
 		await screen.getByRole('button', { name: 'Save' }).click();
 		await expect.poll(() => toasts.list.length).toBe(1);
-		await screen.rerender({ data: { ...CONSOLE, providers: [PROVIDER] } });
+		await screen.rerender({ data: { ...CONSOLE, providers: [PROVIDER], onlyWayIn: {} } });
 		await expect.element(screen.getByRole('heading', { name: 'Edit Authentik' })).toBeVisible();
 		await expect
 			.element(screen.getByText('Redirect URI to register with the provider'))
@@ -108,5 +108,38 @@ describe('saving and deleting a provider (SPEC-ADMIN-GUIDANCE AG9)', () => {
 		}
 		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
 		expect(toasts.list.map((toast) => toast.message)).toEqual(['Authentik is deleted.']);
+	});
+});
+
+describe('people whose only way in is the provider (SPEC-ADMIN-SAFETY part 3)', () => {
+	const messageAsked = () =>
+		confirmation.current.kind === 'asking' ? confirmation.current.options.message : '';
+
+	it('AS7: turning it off names them first, and sends nothing until it is confirmed', async () => {
+		const fetched = vi.fn(() => Promise.resolve(Response.json({ provider: PROVIDER })));
+		vi.stubGlobal('fetch', fetched);
+		const screen = await show([PROVIDER], { [PROVIDER.id]: ['Priya N', 'Sam T'] });
+		await screen.getByRole('button', { name: /Authentik/ }).click();
+		await screen.getByRole('button', { name: 'Off', exact: true }).click();
+		await screen.getByRole('button', { name: 'Save' }).click();
+		await expect.poll(messageAsked).toContain('Priya N, Sam T');
+		expect(fetched).not.toHaveBeenCalled();
+		if (confirmation.current.kind === 'asking') {
+			confirmation.current.answer({ kind: 'yes', recheck: { kind: 'none' } });
+		}
+		await expect.poll(() => fetched.mock.calls.length).toBe(1);
+	});
+
+	it('AS7: turning it off asks nothing when everyone has another way in; deleting names nobody', async () => {
+		const fetched = vi.fn(() => Promise.resolve(Response.json({ provider: PROVIDER })));
+		vi.stubGlobal('fetch', fetched);
+		const screen = await show([PROVIDER], { [PROVIDER.id]: [] });
+		await screen.getByRole('button', { name: /Authentik/ }).click();
+		await screen.getByRole('button', { name: 'Delete' }).click();
+		await expect.poll(messageAsked).toMatch(/Their accounts stay\.$/);
+		if (confirmation.current.kind === 'asking') confirmation.current.answer({ kind: 'no' });
+		await screen.getByRole('button', { name: 'Off', exact: true }).click();
+		await screen.getByRole('button', { name: 'Save' }).click();
+		await expect.poll(() => fetched.mock.calls.length).toBe(1);
 	});
 });

@@ -7,7 +7,8 @@ import {
 	type FakeProvider
 } from '#tests/helpers/fake-oidc-provider.ts';
 import { changedBy, addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
-import { turnOnTwoFactor } from '#tests/helpers/two-factor.ts';
+import { SECRETS_KEY } from '#tests/helpers/email.ts';
+import { codeFor, turnOnTwoFactor } from '#tests/helpers/two-factor.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { consoleSessions, userIdentities, users } from '../../database/schema.ts';
 import type { ProviderKind } from '#lib/domain/auth/identity-provider.ts';
@@ -23,7 +24,9 @@ import {
 	type Discover,
 	type OidcOutcome
 } from './oidc-sign-in.ts';
-import { findSession, startSession } from './sessions.ts';
+import { proofOf } from './recent-sign-in.ts';
+import { findSession, SESSION_IDLE_MS, startSession } from './sessions.ts';
+import { answerCodeStep, answerSetUpStep, setUpStepKey } from './two-factor-sign-in.ts';
 import { updateSettingAsSystem } from '../settings/settings.ts';
 
 /**
@@ -239,6 +242,74 @@ describe('OpenID Connect sign-in (S10)', () => {
 		expect(findSession(database, result.session.token, Date.now())).toMatchObject({
 			userId: invited.id
 		});
+	});
+
+	it('AS18: asks for a code after the provider when the server says so', async () => {
+		const { database, providerId } = await setUp('invited');
+		updateSettingAsSystem(database, 'providerTwoFactor', true, 'test', NOW);
+		const ada = await addTestUser(database, {
+			email: 'priya@example.com',
+			role: 'admin',
+			password: PASSWORD
+		});
+		database
+			.insert(userIdentities)
+			.values({ id: 'linked', userId: ada.id, providerId, subject: PRIYA.subject })
+			.run();
+		// Neither on nor required: the provider is enough.
+		expect((await signIn(database, providerId, PRIYA)).result.kind).toBe('signed-in');
+
+		await turnOnTwoFactor(database, ada, NOW);
+		const before = database.select().from(consoleSessions).all().length;
+		const { result } = await signIn(database, providerId, PRIYA, undefined, true);
+		if (result.kind !== 'second-step') throw new Error(result.kind);
+		expect(result).toMatchObject({ challenge: { step: 'code' }, returnTo: '/users' });
+		expect(database.select().from(consoleSessions).all()).toHaveLength(before);
+
+		const at = Date.now();
+		const answered = answerCodeStep(
+			database,
+			SECRETS_KEY,
+			result.challenge.token,
+			codeFor(database, ada.id, at),
+			CLIENT,
+			at
+		);
+		if (answered.kind !== 'signed-in') throw new Error(answered.kind);
+		expect(listAudit(database, 1)[0]).toMatchObject({
+			kind: 'sign-in',
+			detail: { method: 'Authentik and authenticator code' }
+		});
+		// Keep me signed in, as ticked before going to the provider.
+		expect(answered.session.expiresAt.getTime() - at).toBeGreaterThan(SESSION_IDLE_MS);
+	});
+
+	it('AS18: someone it is required for, with no password, sets it up before getting in', async () => {
+		const { database, providerId } = await setUp('invited');
+		updateSettingAsSystem(database, 'providerTwoFactor', true, 'test', NOW);
+		updateSettingAsSystem(database, 'twoFactorSignIn', 'admins', 'test', NOW);
+		const ada = await addTestUser(database, {
+			email: 'priya@example.com',
+			role: 'admin',
+			password: null
+		});
+		const { result } = await signIn(database, providerId, PRIYA);
+		if (result.kind !== 'second-step') throw new Error(result.kind);
+		expect(result.challenge.step).toBe('set-up');
+		expect(database.select().from(consoleSessions).all()).toHaveLength(0);
+		const at = Date.now();
+		expect(setUpStepKey(database, SECRETS_KEY, result.challenge.token, at).kind).toBe('key');
+		const answered = await answerSetUpStep(
+			database,
+			SECRETS_KEY,
+			result.challenge.token,
+			codeFor(database, ada.id, at),
+			CLIENT,
+			at
+		);
+		expect(answered.kind).toBe('signed-in');
+		// From then on a security check asks for a code, not a fresh sign-in.
+		expect(proofOf(database, ada.id)).toBe('code');
 	});
 
 	it('refuses someone not invited when the provider is invite-only', async () => {

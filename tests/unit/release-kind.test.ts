@@ -45,4 +45,19 @@ describe('what a tag publishes (SPEC-TEST-CHANNEL T2)', () => {
 			expect(body, job).toContain("needs.check.outputs.kind == 'release'");
 		}
 	});
+
+	it('AS29: only the signing jobs hold the release key, and they build nothing', () => {
+		const workflow = readFileSync('.github/workflows/release.yml', 'utf8').replaceAll('\r', '');
+		const jobs = (workflow.split('\njobs:\n')[1] ?? '').split(/\n(?= {2}[a-z-]+:\n)/);
+		const holders = jobs.filter((job) => job.includes('secrets.BMUSTER_RELEASE_SIGNING_KEY'));
+		expect(holders.map((job) => /^\s*([a-z-]+):/.exec(job)?.[1])).toEqual([
+			'sign-agents',
+			'sign-archives'
+		]);
+		for (const job of holders) {
+			expect(job).toContain('environment: release-signing');
+			expect(job).not.toMatch(/cargo|rustup|pip install|npm run|release-server\.ts/);
+			expect(job).not.toMatch(/npm ci(?! --ignore-scripts)/);
+		}
+	});
 });

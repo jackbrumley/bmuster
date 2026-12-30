@@ -6,16 +6,17 @@ import { page } from '#lib/server/guards/page.ts';
 import { signInClient } from '#lib/server/services/auth/client.ts';
 import {
 	completeOidc,
-	discoverProvider,
 	FLOW_COOKIE,
 	FLOW_COOKIE_PATH
 } from '#lib/server/services/auth/oidc-sign-in.ts';
-import { SESSION_COOKIE, sessionCookieOptions } from '#lib/server/services/auth/sessions.ts';
+import { discoverForSignIn } from '#lib/server/services/auth/provider-discovery.ts';
+import type { SignInNext } from '#lib/server/services/auth/sign-in-steps.ts';
+import { continueSignIn } from '../../../../login/sign-in-next.server.ts';
 import type { PageServerLoad } from './$types';
 
 /**
  * GET /auth/oidc/<id>/callback: the provider sends the browser back here.
- * A sign-in signs in and moves on; a link started from Account goes back there
+ * A sign-in signs in, or goes to the two-factor step, and moves on; a link started from Account goes back there
  * without a new session (SPEC-PHONE-SESSIONS part G). A refusal shows its plain message (the
  * reason is in the audit log).
  */
@@ -30,7 +31,7 @@ export const load: PageServerLoad = page.public(async (event) => {
 			secretsKey: env.secretsKey,
 			currentUrl: event.url,
 			flowCookie,
-			discover: discoverProvider,
+			discover: discoverForSignIn,
 			client: signInClient(event),
 			signedIn: session.kind === 'signed-in' ? session.user : undefined
 		},
@@ -42,10 +43,9 @@ export const load: PageServerLoad = page.public(async (event) => {
 	if (result.kind === 'linked') {
 		redirect(303, '/account');
 	}
-	event.cookies.set(
-		SESSION_COOKIE,
-		result.session.token,
-		sessionCookieOptions(result.session.expiresAt)
-	);
-	redirect(303, safeReturnPath(result.returnTo));
+	const next: SignInNext =
+		result.kind === 'signed-in'
+			? { kind: 'session', session: result.session }
+			: { kind: 'challenge', challenge: result.challenge };
+	continueSignIn(event.cookies, next, safeReturnPath(result.returnTo));
 });

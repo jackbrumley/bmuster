@@ -417,15 +417,18 @@ describe('desktop sessions in the relay (SPEC-DESKTOP R2)', () => {
 		return { relay, ended, agent, browser };
 	}
 
-	it('passes the JSON control messages both ways unread, and frames to the browser', () => {
+	it('AS28: passes known JSON messages both ways and drops others, and frames to the browser', () => {
 		const { relay, agent, browser } = desktop();
 		const hello = {
 			type: 'hello',
 			codecs: ['jpeg'],
+			detailTiles: true,
 			viewport: { width: 1, height: 1, pixelRatio: 1 }
 		};
 		relay.browserText(RECORD.id, browser, JSON.stringify(hello));
 		relay.browserText(RECORD.id, browser, '{"type":"ack","seq":3}');
+		relay.browserText(RECORD.id, browser, '{"type":"text","text":"typed while watching"}');
+		relay.browserText(RECORD.id, browser, '{"type":"made-up"}');
 		relay.agentText(RECORD.id, agent, '{"type":"stalled"}');
 		relay.fromAgent(RECORD.id, agent, Buffer.from([2, 0, 7, 1]));
 		expect(agent.texts).toEqual([hello, { type: 'ack', seq: 3 }]);

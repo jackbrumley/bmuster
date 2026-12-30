@@ -47,6 +47,11 @@ export const machines = sqliteTable('machines', {
 	 */
 	socketConnectedAt: integer({ mode: 'timestamp_ms' }),
 	/**
+	 * The host name and port its live connection last asked for (SPEC-ADMIN-SAFETY part 9); null
+	 * until it next connects. The agent sent it, so it is for guidance only: nothing trusts it.
+	 */
+	connectedHost: text(),
+	/**
 	 * When its live socket closed, set once the grace period ran out and it went offline
 	 * (SPEC-PRESENCE P2); null while it is online. A restart reads it to know who was offline.
 	 */

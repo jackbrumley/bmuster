@@ -14,6 +14,8 @@ use x11rb::reexports::x11rb_protocol::xauth::Family;
 use x11rb::rust_connection::{DefaultStream, RustConnection};
 
 const COOKIE_NAME: &[u8] = b"MIT-MAGIC-COOKIE-1";
+/// Real files are under a kilobyte.
+const MAX_XAUTHORITY_BYTES: u64 = 1024 * 1024;
 
 /// Where to connect: a display name and the Xauthority file for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +29,7 @@ pub struct X11Target {
 /// greeters), else GDM's per-user file, else the user's `~/.Xauthority`.
 /// `None` connects without a cookie.
 pub fn find_xauthority(session: &str, display: &str, user: &str, uid: &str) -> Option<PathBuf> {
-    let found = session_xauthority(session, display)
+    let found = session_xauthority(Path::new("/proc"), session, display, uid)
         .or_else(|| xorg_xauthority_from_proc(display))
         .or_else(|| gdm_xauthority(uid))
         .or_else(|| home_xauthority(user));
@@ -76,8 +78,8 @@ fn display_number(display: &str) -> Option<&str> {
     Some(after.split('.').next().unwrap_or(after))
 }
 
-fn proc_processes() -> impl Iterator<Item = PathBuf> {
-    std::fs::read_dir("/proc")
+fn processes_in(proc_dir: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(proc_dir)
         .into_iter()
         .flatten()
         .flatten()
@@ -91,8 +93,16 @@ fn proc_processes() -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.path())
 }
 
-fn session_xauthority(session: &str, display: &str) -> Option<PathBuf> {
-    proc_processes().find_map(|process| {
+/// `XAUTHORITY` as the session's own processes have it. Anyone may start a
+/// process that says it is in this session, so only those of the session's
+/// user (`uid`) are asked.
+fn session_xauthority(proc_dir: &Path, session: &str, display: &str, uid: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid: u32 = uid.parse().ok()?;
+    processes_in(proc_dir).find_map(|process| {
+        if std::fs::metadata(&process).ok()?.uid() != uid {
+            return None;
+        }
         let environ = std::fs::read(process.join("environ")).ok()?;
         xauthority_from_environ(&environ, session, display)
     })
@@ -121,7 +131,7 @@ pub fn xauthority_from_environ(environ: &[u8], session: &str, display: &str) -> 
 }
 
 fn xorg_xauthority_from_proc(display: &str) -> Option<PathBuf> {
-    let command_lines: Vec<Vec<String>> = proc_processes()
+    let command_lines: Vec<Vec<String>> = processes_in(Path::new("/proc"))
         .filter_map(|process| {
             let raw = std::fs::read(process.join("cmdline")).ok()?;
             Some(
@@ -185,6 +195,31 @@ fn home_xauthority(user: &str) -> Option<PathBuf> {
     })?;
     let path = Path::new(&home).join(".Xauthority");
     path.exists().then_some(path)
+}
+
+/// The bytes of an Xauthority file. A user chose the path, and the agent
+/// reads it as root: a pipe is not waited for, and only a file of a sensible
+/// size is read.
+fn read_xauthority(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let failed = |e: std::io::Error| format!("cannot read Xauthority {}: {e}", path.display());
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .map_err(failed)?;
+    if !file.metadata().map_err(failed)?.is_file() {
+        return Err(format!("Xauthority {} is not a file", path.display()));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_XAUTHORITY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() as u64 > MAX_XAUTHORITY_BYTES {
+        return Err(format!("Xauthority {} is too large", path.display()));
+    }
+    Ok(bytes)
 }
 
 /// One entry of an Xauthority file.
@@ -278,10 +313,7 @@ pub fn connect(target: &X11Target) -> Result<(RustConnection, usize), String> {
         x11rb::reexports::x11rb_protocol::parse_display::parse_display(Some(&target.display))
             .map_err(|e| format!("bad display name {:?}: {e}", target.display))?;
     let entries = match &target.xauthority {
-        Some(path) => parse_xauthority(
-            &std::fs::read(path)
-                .map_err(|e| format!("cannot read Xauthority {}: {e}", path.display()))?,
-        ),
+        Some(path) => parse_xauthority(&read_xauthority(path)?),
         None => Vec::new(),
     };
     let screen = usize::from(parsed.screen);
@@ -370,6 +402,51 @@ mod tests {
         assert_eq!(
             pick_cookie(&entries, Family::INTERNET, b"\x7f\0\0\x01", 1),
             None
+        );
+    }
+
+    #[test]
+    fn as34_only_the_sessions_own_user_names_its_xauthority() {
+        use std::os::unix::fs::MetadataExt as _;
+        let proc_dir = tempfile::tempdir().unwrap();
+        let process = proc_dir.path().join("4711");
+        std::fs::create_dir(&process).unwrap();
+        std::fs::write(
+            process.join("environ"),
+            b"XDG_SESSION_ID=4\0DISPLAY=:1\0XAUTHORITY=/tmp/planted\0",
+        )
+        .unwrap();
+        let owner = std::fs::metadata(&process).unwrap().uid();
+        let ask = |uid: &str| session_xauthority(proc_dir.path(), "4", ":1", uid);
+        assert_eq!(ask(&owner.to_string()), Some(PathBuf::from("/tmp/planted")));
+        assert_eq!(ask(&(owner + 1).to_string()), None);
+        assert_eq!(ask(""), None, "nobody known: nobody is believed");
+    }
+
+    #[test]
+    fn as34_an_xauthority_is_a_file_of_a_sensible_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cookie");
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(read_xauthority(&path).unwrap(), b"abc");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_XAUTHORITY_BYTES + 1)
+            .unwrap();
+        assert!(read_xauthority(&path).unwrap_err().contains("too large"));
+        assert!(read_xauthority(dir.path()).is_err());
+
+        let pipe = dir.path().join("pipe");
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: a NUL-terminated path in our own folder.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(read_xauthority(&pipe).is_err());
+        });
+        assert_eq!(
+            finished.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(true)
         );
     }
 

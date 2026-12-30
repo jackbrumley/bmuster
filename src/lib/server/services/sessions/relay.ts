@@ -10,7 +10,7 @@ import {
 	clipboardTransferOf,
 	countSharedClipboard,
 	desktopEndedMessage,
-	isClipboardRequest
+	viewerMessageFor
 } from './relay-desktop.ts';
 import {
 	inUseOf,
@@ -466,14 +466,13 @@ export function createRelay(limits: RelayLimits) {
 			const parsed = browserControlSchema.safeParse(json);
 			if (!parsed.success) {
 				if (session.record.kind === 'desktop') {
-					// Copy and paste needs control, checked here and by the agent (SPEC-DESKTOP 21.6).
-					if (session.record.mode === 'watch' && isClipboardRequest(json)) {
+					const message = viewerMessageFor(session.record.mode, json);
+					if (message === undefined) {
 						return;
 					}
-					// The viewer's own messages (hello, acks, input) are the agent's to read.
 					session.bytesIn += text.length;
 					session.lastInputAt = Date.now();
-					session.agent.peer?.sendText(text);
+					session.agent.peer?.sendText(message);
 				}
 				return;
 			}

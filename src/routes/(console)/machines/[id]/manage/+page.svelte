@@ -97,6 +97,11 @@
 >
 	<Panel heading="Agent" actions={undefined} tone="normal" padding="normal">
 		<AgentUpdate machineId={machine.id} version={machine.agentVersion} update={machine.update} />
+		<p class="muted">
+			{data.connectedHost === null
+				? 'BMuster does not know yet which address this machine uses for it. It learns that when the machine next connects.'
+				: `This machine connects to BMuster at ${data.connectedHost}.`}
+		</p>
 		<p class="muted">Run these on the machine itself ({commands.shell.toLowerCase()}).</p>
 		<div class="command">
 			<p class="command-label">Check its status</p>
@@ -194,6 +199,7 @@
 	.muted {
 		color: var(--muted);
 		font-size: var(--text-sm);
+		overflow-wrap: anywhere;
 	}
 
 	.command {

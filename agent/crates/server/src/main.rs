@@ -16,6 +16,7 @@ mod releases;
 mod service_linux;
 #[cfg(windows)]
 mod service_windows;
+mod serving;
 mod updater;
 mod updates;
 
@@ -51,6 +52,22 @@ struct Account {
     /// Data folder (default: /var/lib/bmuster-server or C:\ProgramData\BMuster Server)
     #[arg(long, value_name = "DIR")]
     data_dir: Option<PathBuf>,
+}
+
+/// Which way local network mode goes, and the server it belongs to.
+#[derive(Args)]
+struct ModeChange {
+    /// on: https with this server's own certificate; off: http for a reverse proxy
+    mode: OnOff,
+    /// Data folder (default: /var/lib/bmuster-server or C:\ProgramData\BMuster Server)
+    #[arg(long, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum OnOff {
+    On,
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -109,6 +126,9 @@ enum Command {
     /// Turn off two-factor sign-in for an account whose owner lost their
     /// authenticator and recovery codes (root, Administrator or the service user)
     ResetTwoFactor(Account),
+    /// Turn local network mode on or off when nobody can open Settings, from the
+    /// next restart (root, Administrator or the service user)
+    LocalNetworkMode(ModeChange),
 }
 
 fn main() -> ExitCode {
@@ -176,17 +196,23 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             install::status(&layout::resolve(folders.prefix, folders.data_dir)?);
             Ok(ExitCode::SUCCESS)
         }
-        Command::ResetPassword(account) => recover(recovery::Action::ResetPassword, account),
-        Command::ResetTwoFactor(account) => recover(recovery::Action::ResetTwoFactor, account),
+        Command::ResetPassword(account) => recover(
+            recovery::Action::ResetPassword(account.email),
+            account.data_dir,
+        ),
+        Command::ResetTwoFactor(account) => recover(
+            recovery::Action::ResetTwoFactor(account.email),
+            account.data_dir,
+        ),
+        Command::LocalNetworkMode(change) => recover(
+            recovery::Action::LocalNetworkMode(change.mode),
+            change.data_dir,
+        ),
     }
 }
 
-fn recover(action: recovery::Action, account: Account) -> Result<ExitCode> {
-    recovery::run(
-        action,
-        &account.email,
-        &data_dir_or_default(account.data_dir)?,
-    )
+fn recover(action: recovery::Action, data_dir: Option<PathBuf>) -> Result<ExitCode> {
+    recovery::run(&action, &data_dir_or_default(data_dir)?)
 }
 
 /// Node in the foreground, restarted if it crashes; SIGTERM stops it.

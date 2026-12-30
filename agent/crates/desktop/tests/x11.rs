@@ -16,7 +16,7 @@ use bmuster_desktop::encode::tiles::TileEncoder;
 use bmuster_desktop::input::x11::XTestInput;
 use bmuster_desktop::input::{InputBackend, InputController};
 use bmuster_desktop::{
-    notice, DesktopSession, EndReason, Incoming, Look, Mode, Outgoing, Platform, ScreenWatch,
+    notice, DesktopSession, EndReason, Look, Mode, Outgoing, Platform, ScreenWatch, SessionEnd,
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -160,7 +160,7 @@ fn pixel(capturer: &X11Capturer, x: u32, y: u32) -> [u8; 3] {
 
 fn controller(x: &NestedX) -> InputController {
     let backend: Box<dyn InputBackend> = Box::new(XTestInput::open(&x.target).unwrap());
-    InputController::new(backend)
+    InputController::new(backend, SessionEnd::default())
 }
 
 fn key_presses(events: &[Event]) -> Vec<(u8, u16)> {
@@ -574,8 +574,8 @@ fn shown_notice(client: &Client) -> Window {
 fn notice_bar_disconnect_through_xtest_ends_the_session() {
     let Some(x) = NestedX::start() else { return };
     let client = Client::new(&x);
-    let (end, inbox) = std::sync::mpsc::channel();
-    let shown = notice::show(Some(&x.target.clone().into()), "Kim", end);
+    let end = SessionEnd::default();
+    let shown = notice::show(Some(&x.target.clone().into()), "Kim", end.clone());
     let window = shown_notice(&client);
     let geometry = client
         .connection
@@ -601,10 +601,11 @@ fn notice_bar_disconnect_through_xtest_ends_the_session() {
     );
     input.pointer(display, bx, by, 1).unwrap();
     input.pointer(display, bx, by, 0).unwrap();
-    assert_eq!(
-        inbox.recv_timeout(Duration::from_secs(5)),
-        Ok(Incoming::End(EndReason::DisconnectedAtMachine))
-    );
+    let until = Instant::now() + Duration::from_secs(5);
+    while !end.is_set() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(end.reason(), Some(EndReason::DisconnectedAtMachine));
 
     drop(shown);
     let until = Instant::now() + Duration::from_secs(5);
@@ -663,8 +664,7 @@ fn notice_bar_folds_to_a_pill_and_opens_on_hover() {
     let display = Rect::new(0, 0, 1280, 800);
     // The pointer starts well away from the bar.
     input.pointer(display, 640.0, 100.0, 0).unwrap();
-    let (end, _inbox) = std::sync::mpsc::channel();
-    let shown = notice::show(Some(&x.target.clone().into()), "Kim", end);
+    let shown = notice::show(Some(&x.target.clone().into()), "Kim", SessionEnd::default());
     let window = shown_notice(&client);
     let full = notice_size(&client, window);
 
@@ -768,8 +768,7 @@ fn follow_switch_between_two_x_servers_keeps_the_stream_and_moves_input_and_bar(
     let mut now = Instant::now();
     let mut session =
         DesktopSession::following(Mode::Control, Box::new(TestSeat(seat.clone())), now);
-    let (end, _inbox) = std::sync::mpsc::channel();
-    let shown = notice::show(None, "Kim", end);
+    let shown = notice::show(None, "Kim", SessionEnd::default());
     shown_notice(&client_a);
 
     let hello = session.handle_text(

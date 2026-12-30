@@ -15,6 +15,7 @@ describe('server settings (S16)', () => {
 			'maxUploadGb',
 			'localNetworkMode',
 			'twoFactorSignIn',
+			'providerTwoFactor',
 			'organisationName',
 			'scamImpersonators',
 			'scamReportAdvice'

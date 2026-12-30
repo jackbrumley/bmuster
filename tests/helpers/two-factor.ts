@@ -33,7 +33,7 @@ export async function turnOnTwoFactor(
 		database,
 		SECRETS_KEY,
 		user,
-		{ code: codeFor(database, user.id, at), password: { kind: 'given', password: PASSWORD } },
+		{ code: codeFor(database, user.id, at), proof: { kind: 'password', password: PASSWORD } },
 		{ ip: CLIENT.ip, where: 'account' },
 		at
 	);

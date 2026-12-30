@@ -62,6 +62,7 @@ function dataFor(machine: Machine) {
 		securityAlerts: [],
 		unknownProxy: null,
 		hosting: null,
+		backups: null,
 		signedIn: true as const,
 		now: NOW,
 		machine,

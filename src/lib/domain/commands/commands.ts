@@ -3,6 +3,7 @@
  * with the results kept on the server. Browser-safe: the limits both sides check, the
  * statuses and their labels, and the shapes the run pages show.
  */
+import type { MachineGroupChip } from '../machines/machine-row.ts';
 import type { TerminalShell } from '#lib/domain/sessions/session.ts';
 import type { SavedRunMark } from './saved-commands.ts';
 
@@ -367,15 +368,12 @@ export type RunMachineOutput =
 			stderrTruncated: boolean;
 	  };
 
-/** A group chip in the Machines page's select mode (C2): its machines the person can see. */
-export type SelectGroup = { id: string; name: string; machineIds: string[] };
-
 /**
  * Select mode on the Machines page (C1–C5): offered only to people who may run commands on
  * at least one machine; `runnable` are the machines that get a tick box.
  */
 export type CommandSelection =
-	{ kind: 'none' } | { kind: 'allowed'; runnable: string[]; groups: SelectGroup[] };
+	{ kind: 'none' } | { kind: 'allowed'; runnable: string[]; groups: MachineGroupChip[] };
 
 /** What **Run command** starts from: the machines, and the commands when running again (C18). */
 export type CommandDraft = {

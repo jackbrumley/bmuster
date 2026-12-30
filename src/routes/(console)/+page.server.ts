@@ -6,6 +6,7 @@ import { rolloutView } from '#lib/server/services/agents/agent-updates.ts';
 import { newestVersion } from '#lib/server/services/agents/update-channels.ts';
 import { signedReleases } from '#lib/server/services/agents/releases.ts';
 import { canUpdateAgents, visibleMachineIds } from '#lib/server/services/access/access.ts';
+import { filterGroupsFor } from '#lib/server/services/access/machine-group-chips.ts';
 import { listMachines } from '#lib/server/services/machines/machine-views.ts';
 import type { CommandSelection } from '#lib/domain/commands/commands.ts';
 import { commandSelectionFor } from '#lib/server/services/commands/command-selection.ts';
@@ -36,6 +37,7 @@ export const load: PageServerLoad = page.user((_event, { user }) => {
 			rollout: { kind: 'none' as const },
 			view: { kind: 'awaiting-access' as const },
 			commands: { kind: 'none' as const },
+			groups: [],
 			donate: { kind: 'hidden' as const },
 			canUpdateAgents: canUpdateAgents(user)
 		};
@@ -57,6 +59,7 @@ export const load: PageServerLoad = page.user((_event, { user }) => {
 		rollout,
 		view: { kind: 'machines' as const, machines },
 		commands,
+		groups: filterGroupsFor(database, user, visible),
 		donate,
 		canUpdateAgents: canUpdateAgents(user)
 	};

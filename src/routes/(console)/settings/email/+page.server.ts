@@ -1,6 +1,8 @@
 import { database } from '#lib/server/database/app-database.ts';
 import { page } from '#lib/server/guards/page.ts';
+import { emailDelivery } from '#lib/server/services/email/email-delivery.ts';
 import { listRecentEmails } from '#lib/server/services/email/email-queue.ts';
+import { machineAddresses } from '#lib/server/services/machines/machine-addresses.ts';
 import { emailReadiness, readEmailSettings } from '#lib/server/services/settings/email-settings.ts';
 import type { PageServerLoad } from './$types';
 
@@ -14,5 +16,7 @@ export const load: PageServerLoad = page.admin((_event, { user }) => ({
 	me: { email: user.email },
 	settings: readEmailSettings(database),
 	readiness: emailReadiness(database),
+	delivery: emailDelivery(database),
+	machines: machineAddresses(database),
 	recent: listRecentEmails(database, 50)
 }));

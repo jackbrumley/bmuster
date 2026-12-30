@@ -144,7 +144,7 @@ export const SETTING_DEFINITIONS = {
 	twoFactorSignIn: {
 		label: 'Two-factor sign-in',
 		description:
-			'Who must type a code from an authenticator app after their password. People who sign in through a sign-in provider are never asked; the provider handles it. Anyone can turn it on for themselves on their Account page.',
+			'Who must type a code from an authenticator app after their password. Anyone can turn it on for themselves on their Account page.',
 		schema: twoFactorPolicySchema,
 		// Off for a server that updates, so nobody is locked out; setup makes a new server "admins".
 		defaultValue: 'off',
@@ -159,6 +159,17 @@ export const SETTING_DEFINITIONS = {
 			]
 		}
 	} satisfies SettingDefinition<z.infer<typeof twoFactorPolicySchema>>,
+	providerTwoFactor: {
+		label: 'Also ask after a sign-in provider',
+		description:
+			'On: people who sign in with Microsoft or another provider also type a BMuster code, if they have two-factor on or it is required for them. Someone who has not set it up does so at their next sign-in. Off: the provider alone decides.',
+		schema: z.boolean(),
+		// Off, so an update never adds a step nobody asked for.
+		defaultValue: false,
+		changedBy: 'admin',
+		section: 'security',
+		control: { kind: 'switch' }
+	} satisfies SettingDefinition<boolean>,
 	organisationName: {
 		label: 'Organisation name',
 		description:

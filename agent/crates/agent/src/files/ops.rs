@@ -127,24 +127,27 @@ fn remove_link(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes `path` and, for a folder, everything in it, without following
-/// links. Returns how many things it removed.
+/// Removes a folder and everything in it, without following links. Returns
+/// how many things there were.
+///
+/// The standard library deletes through open folders, so someone who owns one
+/// of them cannot swap it for a link to a system folder on the way (this runs
+/// as root or SYSTEM). Only the count, which deletes nothing, goes by path.
 fn remove_tree(path: &Path) -> std::io::Result<u64> {
-    let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() {
-        remove_link(path)?;
+    let items = count_items(path)?;
+    fs::remove_dir_all(path)?;
+    Ok(items)
+}
+
+fn count_items(path: &Path) -> std::io::Result<u64> {
+    if !fs::symlink_metadata(path)?.is_dir() {
         return Ok(1);
     }
-    if !metadata.is_dir() {
-        fs::remove_file(path)?;
-        return Ok(1);
-    }
-    let mut removed = 0;
+    let mut items = 1;
     for item in fs::read_dir(path)? {
-        removed += remove_tree(&item?.path())?;
+        items += count_items(&item?.path())?;
     }
-    fs::remove_dir(path)?;
-    Ok(removed + 1)
+    Ok(items)
 }
 
 /// Deletes each name in `dir`. Folders need `recursive` unless empty.

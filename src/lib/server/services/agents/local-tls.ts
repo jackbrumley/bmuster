@@ -204,6 +204,23 @@ export function renewLocalCertificate(
 	sendToAllAgents(pinUpdate(database, served));
 }
 
+/**
+ * Tells connected agents when another process changed the next certificate: the server's own
+ * `local-network-mode` command (SPEC-ADMIN-SAFETY part 2) cannot reach their connections. Call the
+ * result every few seconds and when the server is asked to stop. Windows ends the server without
+ * asking, so waiting for the stop alone would miss it there.
+ */
+export function followNextCertificate(database: Queryable, served: ServedCertificate): () => void {
+	let told = nextTrust(database, served);
+	return () => {
+		const next = nextTrust(database, served);
+		if (!sameTrust(told, next)) {
+			told = next;
+			sendToAllAgents({ type: 'pin-update', next });
+		}
+	};
+}
+
 /** What the Settings and Add machine pages show about local network mode. */
 export function localTlsStatus(database: Queryable, served: ServedCertificate): LocalTlsStatus {
 	const on = getSetting(database, 'localNetworkMode');

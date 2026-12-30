@@ -1,8 +1,11 @@
+import { dev } from '$app/env';
 import { canManageServer, machineIdsWith } from '#lib/server/services/access/access.ts';
 import { unknownProxy } from '#lib/domain/settings/trusted-proxies.ts';
 import { serverUpdates } from '#lib/server/services/server-updates/live.ts';
+import type { BackupHealth } from '#lib/domain/settings/backup-health.ts';
 import { servingChange, type Hosting } from '#lib/domain/settings/hosting.ts';
 import { database } from '#lib/server/database/app-database.ts';
+import { backupHealth } from '#lib/server/database/snapshots.ts';
 import { env } from '#lib/server/env.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { arrival, clientTrace } from '#lib/server/hooks/client-address.ts';
@@ -11,6 +14,7 @@ import { unseenAlerts } from '#lib/server/services/notifications/security-alerts
 import { assistantStatus } from '#lib/server/services/oauth/grants.ts';
 import { localTlsStatus } from '#lib/server/services/agents/local-tls.ts';
 import { hostCommands } from '#lib/server/services/settings/host-commands.ts';
+import { setUpAt } from '#lib/server/services/users/users.ts';
 import { servedCertificate } from '#lib/server/tls/served-certificate.ts';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
@@ -24,6 +28,13 @@ function hosting(event: RequestEvent): Hosting {
 	};
 }
 
+/** Whether the nightly copies are made; null in the dev server and in memory, which make none. */
+function backups(): BackupHealth | null {
+	return dev || env.databasePath === ':memory:'
+		? null
+		: backupHealth(env.databasePath, env.backupSchedule, setUpAt(database), new Date());
+}
+
 /**
  * Every console page needs a session (SPEC-SIGN-IN S7); the frame shows who
  * it is, the local network mode banner (SPEC-INSTALL-OPTIONS L3), and the Commands tab for
@@ -31,7 +42,7 @@ function hosting(event: RequestEvent): Hosting {
  * them right now (SPEC-MCP M15), and Approvals with its count for people who may approve an AI
  * assistant's command (SPEC-MCP M26). Admins also get the security changes they have not
  * dismissed (SPEC-SECURITY-HARDENING A9), and a change that waits for a restart
- * (SPEC-ADMIN-GUIDANCE AG2).
+ * (SPEC-ADMIN-GUIDANCE AG2), and nightly copies that are not being made (SPEC-ADMIN-SAFETY part 4).
  */
 export const load: LayoutServerLoad = page.user((event, { user }) => ({
 	user,
@@ -43,5 +54,6 @@ export const load: LayoutServerLoad = page.user((event, { user }) => ({
 	approvals: approvalsNav(database, user),
 	securityAlerts: canManageServer(user) ? unseenAlerts(database, user.id) : [],
 	unknownProxy: canManageServer(user) ? unknownProxy(clientTrace(event)) : null,
-	hosting: canManageServer(user) ? hosting(event) : null
+	hosting: canManageServer(user) ? hosting(event) : null,
+	backups: canManageServer(user) ? backups() : null
 }));

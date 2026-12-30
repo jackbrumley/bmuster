@@ -41,6 +41,7 @@
 
 <TwoFactorPanel
 	status={data.twoFactor}
+	hasPassword={data.hasPassword}
 	email={data.user.email}
 	origin={data.origin}
 	now={data.now}

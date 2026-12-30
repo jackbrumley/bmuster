@@ -141,7 +141,7 @@ function bmusterMcpServer(context: McpRequestContext): McpServer {
 		{
 			title: 'Ask to run a command',
 			description:
-				'Asks to run one command on 1 to 10 machines. Needs AI commands, and the person’s own Run commands, on every machine: one open to AI for viewing only refuses the call, and the reply says what an admin must allow. A person must approve it in BMuster first: nothing runs until they do, and they may edit or deny it. Commands run as root (Linux) or SYSTEM (Windows), with no input. Keep commands read-only unless the person asked for a change, and never interactive. Waits up to 45 seconds; if the run has not ended by then, call get_command_result with the runId until it has.',
+				'Asks to run one command on 1 to 100 machines, all in one approval: put every machine in one call instead of asking many times. Needs AI commands, and the person’s own Run commands, on every machine: one open to AI for viewing only refuses the call, and the reply says what an admin must allow. A person must approve it in BMuster first: nothing runs until they do, and they may edit or deny it. Commands run as root (Linux) or SYSTEM (Windows), with no input. Keep commands read-only unless the person asked for a change, and never interactive. Waits up to 45 seconds; if the run has not ended by then, call get_command_result with the runId until it has.',
 			inputSchema: runCommandInput,
 			outputSchema: commandResultOutput,
 			annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
@@ -171,7 +171,7 @@ function bmusterMcpServer(context: McpRequestContext): McpServer {
 		{
 			title: 'Run a saved command',
 			description:
-				'Runs a saved command from list_saved_commands on 1 to 10 machines of one system, with a value for each parameter. It runs at once only when list_saved_commands says "Runs at once (no approval needed)" for every machine you name, because an admin marked the command as allowed; otherwise it waits until a person approves it in BMuster, as with run_command. It runs as root (Linux) or SYSTEM (Windows), with no input. Waits up to 45 seconds; if the run has not ended by then, call get_command_result with the runId until it has.',
+				'Runs a saved command from list_saved_commands on 1 to 100 machines of one system, with a value for each parameter. It runs at once only when you name at most 10 machines and list_saved_commands says "Runs at once (no approval needed)" for every one of them, because an admin marked the command as allowed; otherwise it waits until a person approves it in BMuster, as with run_command. It runs as root (Linux) or SYSTEM (Windows), with no input. Waits up to 45 seconds; if the run has not ended by then, call get_command_result with the runId until it has.',
 			inputSchema: runSavedCommandInput,
 			outputSchema: commandResultOutput,
 			annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }

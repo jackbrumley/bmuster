@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TwoFactorKey } from '#lib/domain/auth/two-factor.ts';
+import { currentPasswordSchema } from './sign-in.ts';
 
 /** Requests and replies for two-factor sign-in (SPEC-TWO-FACTOR 6). */
 
@@ -16,8 +17,6 @@ export const secondStepCodeSchema = z
 	.min(1, 'Type the code from your authenticator app, or a recovery code.')
 	.max(64, 'That is longer than any code.');
 
-const passwordGiven = z.string().min(1, 'Type your password.').max(256);
-
 /** POST /login/two-factor (a form action). */
 export const codeStepRequestSchema = z.object({ code: secondStepCodeSchema });
 
@@ -27,12 +26,12 @@ export const setUpStepRequestSchema = z.object({ code: authenticatorCodeSchema }
 /** POST /api/account/two-factor: turn it on. */
 export const turnOnRequestSchema = z.object({
 	code: authenticatorCodeSchema,
-	password: passwordGiven
+	current: currentPasswordSchema
 });
 
 /** DELETE /api/account/two-factor: turn it off. */
 export const turnOffRequestSchema = z.object({
-	password: passwordGiven,
+	current: currentPasswordSchema,
 	code: secondStepCodeSchema
 });
 

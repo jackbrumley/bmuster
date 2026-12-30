@@ -1,6 +1,7 @@
 import type { Invitation, SignInChoice } from '#lib/domain/users/invitation.ts';
 import type { ConsoleRole, ConsoleUser, UserView } from '#lib/domain/users/user.ts';
-import type { AppDatabase } from '../../database/connection.ts';
+import type { AppDatabase, Queryable } from '../../database/connection.ts';
+import { areUserGroups, setGroupsOfMember } from '../access/groups.ts';
 import { recordAudit } from '../audit/audit.ts';
 import { signInProviders } from '../auth/identity-providers.ts';
 import {
@@ -13,6 +14,7 @@ import {
 import { hashPassword } from '../auth/passwords.ts';
 import { sessionOrChallenge, type SignInNext } from '../auth/sign-in-steps.ts';
 import type { SignInClient } from '../auth/client.ts';
+import { emailDelivery } from '../email/email-delivery.ts';
 import { enqueueEmail } from '../email/email-queue.ts';
 import { invitationEmail, providerInvitationEmail } from '../email/templates.ts';
 import { emailSetup } from '../settings/email-settings.ts';
@@ -22,7 +24,7 @@ import { addUser, findUserById, markSignedIn, setPasswordHash, type UserChange }
  * Invitations (SPEC-EMAIL E5). An admin adds someone and chooses how they
  * sign in. "Invite" makes a single-use link (7 days) where they choose their
  * own password: emailed when email is set up, otherwise handed to the admin
- * to pass on. Someone who signs in only through a provider is emailed how to
+ * to pass on, and both while email has not worked yet (SPEC-ADMIN-SAFETY part 5). Someone who signs in only through a provider is emailed how to
  * sign in, with no link to set a password.
  */
 export type InviteContext = {
@@ -37,47 +39,76 @@ type Refused = Extract<UserChange, { kind: 'refused' }>;
 
 export type InvitedUser = { kind: 'done'; user: UserView; invitation: Invitation } | Refused;
 
+/**
+ * Adds someone, puts them in their groups (SPEC-ADMIN-SAFETY part 10) and tells them how to sign
+ * in, all together or not at all.
+ */
 export async function addUserAndInvite(
 	database: AppDatabase,
 	actor: ConsoleUser,
-	input: { name: string; email: string; role: ConsoleRole; signIn: SignInChoice },
+	input: {
+		name: string;
+		email: string;
+		role: ConsoleRole;
+		signIn: SignInChoice;
+		userGroupIds: readonly string[];
+	},
 	context: InviteContext,
 	now: number
 ): Promise<InvitedUser> {
-	const added = await addUser(
-		database,
-		{ userId: actor.id, ip: context.ip },
-		{
-			name: input.name,
-			email: input.email,
-			role: input.role,
-			password: input.signIn.kind === 'password' ? input.signIn.value : null
-		},
-		now
-	);
-	if (added.kind === 'refused') {
-		return added;
-	}
-	switch (input.signIn.kind) {
-		case 'password':
-			return { kind: 'done', user: added.user, invitation: { kind: 'none' } };
-		case 'provider':
+	const passwordHash =
+		input.signIn.kind === 'password' ? await hashPassword(input.signIn.value) : null;
+	return database.transaction((transaction) => {
+		if (!areUserGroups(transaction, input.userGroupIds)) {
 			return {
-				kind: 'done',
-				user: added.user,
-				invitation: tellProviderSignIn(database, actor, added.user, context.secretsKey, now)
+				kind: 'refused',
+				status: 404,
+				message: 'A chosen group was deleted, so nobody was added. Reload the page and try again.'
 			};
-		case 'invite': {
-			const sent = inviteUser(database, actor, added.user.id, context, now);
-			return sent.kind === 'done'
-				? { kind: 'done', user: added.user, invitation: sent.invitation }
-				: sent;
 		}
-	}
+		const added = addUser(
+			transaction,
+			{ userId: actor.id, ip: context.ip },
+			{ name: input.name, email: input.email, role: input.role, passwordHash },
+			now
+		);
+		if (added.kind === 'refused') {
+			return added;
+		}
+		const { user } = added;
+		const grouped = setGroupsOfMember(
+			transaction,
+			'user',
+			actor.id,
+			user.id,
+			input.userGroupIds,
+			now
+		);
+		if (grouped.kind === 'refused') {
+			throw new Error(`New user ${user.id} could not join their groups: ${grouped.message}`);
+		}
+		switch (input.signIn.kind) {
+			case 'password':
+				return { kind: 'done', user, invitation: { kind: 'none' } };
+			case 'provider':
+				return {
+					kind: 'done',
+					user,
+					invitation: tellProviderSignIn(transaction, actor, user, context.secretsKey, now)
+				};
+			case 'invite': {
+				const sent = inviteUser(transaction, actor, user.id, context, now);
+				if (sent.kind === 'refused') {
+					throw new Error(`New user ${user.id} could not be invited: ${sent.message}`);
+				}
+				return { kind: 'done', user, invitation: sent.invitation };
+			}
+		}
+	});
 }
 
 function tellProviderSignIn(
-	database: AppDatabase,
+	database: Queryable,
 	actor: ConsoleUser,
 	user: UserView,
 	secretsKey: Buffer,
@@ -101,12 +132,19 @@ function tellProviderSignIn(
 	return { kind: 'emailed', to: user.email };
 }
 
+/** How the audit entry says the invitation went out. */
+const DELIVERY_TEXT: Record<Exclude<Invitation['kind'], 'none'>, string> = {
+	emailed: 'email',
+	'emailed-and-link': 'email, and a link for the admin',
+	link: 'link for the admin'
+};
+
 /**
  * Makes a new invitation link for someone with no password yet (earlier
  * links stop working), and emails it or returns it for the admin.
  */
 export function inviteUser(
-	database: AppDatabase,
+	database: Queryable,
 	actor: ConsoleUser,
 	userId: string,
 	context: Omit<InviteContext, 'ip'>,
@@ -128,9 +166,17 @@ export function inviteUser(
 		if (user.disabledAt !== null) {
 			return { kind: 'refused', status: 409, message: 'Enable them before inviting them.' };
 		}
+		// Whoever holds the link sets the password, and that would be the account of another admin.
+		if (user.role === 'admin' && user.lastSignInAt !== null) {
+			return {
+				kind: 'refused',
+				status: 409,
+				message: 'An admin who has signed in sets their own password, from Users.'
+			};
+		}
 		const link = createPasswordLink(transaction, user.id, 'invitation', now);
 		const path = linkPath('invitation', link.token);
-		let invitation: Invitation;
+		let invitation: Exclude<Invitation, { kind: 'none' }>;
 		if (setup.kind === 'ready') {
 			enqueueEmail(
 				transaction,
@@ -147,7 +193,15 @@ export function inviteUser(
 				{ kind: 'sealed', secretsKey: context.secretsKey },
 				now
 			);
-			invitation = { kind: 'emailed', to: user.email };
+			invitation =
+				emailDelivery(transaction).kind === 'working'
+					? { kind: 'emailed', to: user.email }
+					: {
+							kind: 'emailed-and-link',
+							to: user.email,
+							url: `${setup.consoleUrl}${path}`,
+							expiresIso: link.expiresAt.toISOString()
+						};
 		} else {
 			invitation = {
 				kind: 'link',
@@ -162,7 +216,7 @@ export function inviteUser(
 				kind: 'invitation-created',
 				target: user.email,
 				machineId: null,
-				detail: { delivery: invitation.kind === 'emailed' ? 'email' : 'link for the admin' }
+				detail: { delivery: DELIVERY_TEXT[invitation.kind] }
 			},
 			now
 		);

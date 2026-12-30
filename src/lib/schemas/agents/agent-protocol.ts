@@ -4,6 +4,7 @@
  * change together.
  */
 import { z } from 'zod';
+import { timestampMsSchema } from '../time.ts';
 import {
 	LOG_LEVELS,
 	LOG_SOURCES,
@@ -117,7 +118,7 @@ export type LocalUsersHeld = z.infer<typeof localUsersHeldSchema>;
 
 const updateVersion = z.string().min(1).max(64);
 const updateReason = z.string().max(500);
-const atMs = z.int().min(0);
+const atMs = timestampMsSchema;
 
 /** The last update on the machine (SPEC-AGENT-UPDATES), as the launcher or worker recorded it. */
 const updateEventSchema = z.discriminatedUnion('kind', [
@@ -261,9 +262,9 @@ const MAX_EVENTS_PER_REPORT = 100;
 
 /** `POST /agent/v1/local-events` (signed): local page events, oldest first. */
 export const localEventsReportSchema = z.object({
-	sentAtMs: z.int().min(0),
+	sentAtMs: timestampMsSchema,
 	events: z
-		.array(z.object({ seq: z.int().min(0), atMs: z.int().min(0), event: localEventSchema }))
+		.array(z.object({ seq: z.int().min(0), atMs: timestampMsSchema, event: localEventSchema }))
 		.max(MAX_EVENTS_PER_REPORT)
 });
 
@@ -290,7 +291,7 @@ export const agentSocketMessageSchema = z.discriminatedUnion('type', [
 			.array(
 				z.object({
 					seq: z.int().min(1),
-					at: z.int().min(0),
+					at: timestampMsSchema,
 					level: z.enum(LOG_LEVELS),
 					source: z.enum(LOG_SOURCES),
 					target: z.string().max(MAX_RECORD_TARGET),

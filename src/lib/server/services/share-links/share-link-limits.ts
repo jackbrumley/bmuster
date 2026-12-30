@@ -1,4 +1,5 @@
 import { and, count, eq, gt, lt, min } from 'drizzle-orm';
+import { limitKey } from '#lib/domain/settings/client-address.ts';
 import { shareLinkFailures } from '../../database/schema.ts';
 import type { Queryable } from '../../database/connection.ts';
 
@@ -23,7 +24,7 @@ export function shareLinkPause(database: Queryable, address: string, now: number
 		.from(shareLinkFailures)
 		.where(
 			and(
-				eq(shareLinkFailures.address, address),
+				eq(shareLinkFailures.address, limitKey(address)),
 				gt(shareLinkFailures.failedAt, new Date(now - SHARE_LINK_LIMIT.windowMs))
 			)
 		)
@@ -41,7 +42,7 @@ export function recordShareLinkFailure(database: Queryable, address: string, now
 		.run();
 	database
 		.insert(shareLinkFailures)
-		.values({ id: crypto.randomUUID(), address, failedAt: new Date(now) })
+		.values({ id: crypto.randomUUID(), address: limitKey(address), failedAt: new Date(now) })
 		.run();
 }
 

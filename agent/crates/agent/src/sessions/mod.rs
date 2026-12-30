@@ -29,7 +29,7 @@ use crate::exec::pipe::Limits;
 use crate::exec::placement::{Kind, Placement, SessionMode};
 use crate::exec::PtySize;
 use crate::logging::SHIP;
-use crate::socket::{connect_to, Connect, Socket};
+use crate::socket::{connect_to, Connect, Socket, SESSION_MESSAGE_BYTES};
 use crate::timeline::Timeline;
 use anyhow::{Context as _, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -272,7 +272,7 @@ fn serve(inner: &Inner, ticket: &SessionTicket, text: &TicketText) -> Result<End
     #[cfg(not(windows))]
     let _ = text;
     let path = session_socket_path(&ticket.session_id);
-    let mut socket = match connect_to(&inner.session, &path)? {
+    let mut socket = match connect_to(&inner.session, &path, SESSION_MESSAGE_BYTES)? {
         Connect::Open(socket) => *socket,
         Connect::Revoked(message) => {
             anyhow::bail!("the server refused the session socket: {message}")
@@ -589,7 +589,7 @@ mod tests {
     #[test]
     fn desktop_stats_interval() {
         use bmuster_desktop::session::{FiguresReport, FIGURES_EVERY};
-        use bmuster_desktop::{Console, DesktopSession, Incoming, Mode};
+        use bmuster_desktop::{inbox, Console, DesktopSession, Mode};
         use bmuster_protocol::checks::STATS_EVERY_MS;
         use std::time::{Duration, Instant};
 
@@ -604,15 +604,16 @@ mod tests {
             Instant::now(),
         )
         .unwrap();
-        let (sender, incoming) = std::sync::mpsc::channel();
+        let end = session.end_order();
+        let (sender, incoming) = inbox();
         sender
-            .send(Incoming::Text(
+            .send(
                 r#"{"type":"hello","codecs":["jpeg"],"viewport":{"width":800,"height":600,"pixelRatio":1}}"#.into(),
-            ))
+            )
             .unwrap();
         let ender = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(450));
-            let _ = sender.send(Incoming::End(bmuster_desktop::EndReason::Closed));
+            end.end(bmuster_desktop::EndReason::Closed);
         });
         let mut reports: Vec<FiguresReport> = Vec::new();
         let stop = std::sync::atomic::AtomicBool::new(false);

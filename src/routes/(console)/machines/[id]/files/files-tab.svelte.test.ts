@@ -9,6 +9,7 @@ import { confirmation } from '#lib/ui/confirm-action.svelte.ts';
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import FilesTab from './+page.svelte';
 import { presenceOf, underMachineLayout } from '#tests/helpers/machine-presence.ts';
+import { QUIET_CONSOLE } from '#tests/helpers/quiet-console.ts';
 
 const LINUX: Machine = TEST_MACHINE;
 
@@ -122,16 +123,8 @@ async function openTab(machine: Machine, grants: Grant[] = GRANTS) {
 		form: undefined,
 		data: {
 			user: { id: 'a', name: 'Ada', email: 'ada@example.com', role: 'admin' as const },
-			localNetworkMode: false,
+			...QUIET_CONSOLE,
 			canUpdateAgents: true,
-			serverUpdate: null,
-			runCommands: false,
-			assistant: { kind: 'none' as const },
-			approvals: { kind: 'hidden' as const },
-			securityAlerts: [],
-			unknownProxy: null,
-			hosting: null,
-			signedIn: true,
 			now: Date.parse('2026-11-07T12:00:00.000Z'),
 			machine,
 			grants

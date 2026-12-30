@@ -18,7 +18,12 @@
 
 <SettingsTabs />
 
-<EmailServerForm settings={data.settings} readiness={data.readiness} />
+<EmailServerForm
+	settings={data.settings}
+	readiness={data.readiness}
+	delivery={data.delivery}
+	machines={data.machines}
+/>
 
 <TestEmail defaultTo={data.me.email} />
 

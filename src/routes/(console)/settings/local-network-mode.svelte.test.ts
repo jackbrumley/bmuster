@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import type { MachineAddress } from '#lib/domain/machines/machine-address.ts';
 import type { Arrival } from '#lib/domain/settings/hosting.ts';
 import type { LocalTlsStatus } from '#lib/domain/settings/local-tls.ts';
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
@@ -15,15 +16,38 @@ const ON: LocalTlsStatus = {
 
 const DIRECT: Arrival = { kind: 'direct', host: '192.168.1.20:8443' };
 
-async function renderSetting(localTls: LocalTlsStatus, arrival: Arrival = DIRECT) {
+async function renderSetting(
+	localTls: LocalTlsStatus,
+	arrival: Arrival = DIRECT,
+	machines: MachineAddress[] = []
+) {
 	const save = vi.fn((_on: boolean) => Promise.resolve());
 	const renew = vi.fn(() => Promise.resolve());
 	await render(ConfirmDialog);
-	const screen = await render(LocalNetworkMode, { localTls, arrival, save, renew });
+	const screen = await render(LocalNetworkMode, {
+		localTls,
+		arrival,
+		here: 'bm.example.com',
+		machines,
+		save,
+		renew
+	});
 	return { screen, save, renew };
 }
 
 describe('Local network mode setting', () => {
+	it('AS13: the dialog names the machines that use another address', async () => {
+		const { screen } = await renderSetting(ON, { kind: 'proxy', address: '10.0.0.2' }, [
+			{ name: 'Desk', host: 'bm.example.com' },
+			{ name: 'Till', host: '10.0.0.5:3000' }
+		]);
+		await screen.getByRole('button', { name: 'Off' }).click();
+		// Till alone: Desk uses the address this admin does.
+		await expect
+			.element(screen.getByText(/may lose contact: Till \(10\.0\.0\.5:3000\)\.$/))
+			.toBeVisible();
+	});
+
 	it('L2: turning it on explains the four points and needs “I understand” ticked', async () => {
 		const { screen, save } = await renderSetting(OFF);
 		await screen.getByRole('button', { name: 'On' }).click();

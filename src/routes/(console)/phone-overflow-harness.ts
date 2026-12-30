@@ -38,6 +38,13 @@ export const CONSOLE = {
 		},
 		waiting: 'to-http' as const
 	},
+	backups: {
+		kind: 'failed' as const,
+		reason: `SQLITE_FULL: /srv/${'x'.repeat(80)}/backups`,
+		atIso: '2026-11-01T03:00:00.000Z',
+		newestIso: null,
+		folder: `/srv/${'x'.repeat(80)}/backups`
+	},
 	signedIn: true
 };
 const GRANTS: Grant[] = PERMISSIONS.map((permission) => ({ permission, consent: 'unattended' }));

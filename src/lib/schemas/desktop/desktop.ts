@@ -68,11 +68,6 @@ export const agentClipboardSharedSchema = z.discriminatedUnion('type', [
 	clipboardSyncedSchema
 ]);
 
-/** The viewer's clipboard requests, which a watch-only session may not send (SPEC-DESKTOP 7). */
-export const viewerClipboardRequestSchema = z.object({
-	type: z.enum(['clipboard-push', 'clipboard-pull', 'clipboard-share', 'clipboard-sync'])
-});
-
 export const agentDesktopMessageSchema = z.discriminatedUnion('type', [
 	z.object({
 		type: z.literal('displays'),

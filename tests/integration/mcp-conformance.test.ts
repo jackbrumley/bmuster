@@ -395,7 +395,7 @@ describe('MCP conformance (SPEC-MCP 14.1)', () => {
 			"Only commands an admin marked as allowed run without approval; the rest wait for a person. Each command and each of its machines says which: 'Runs at once (no approval needed)' or 'Needs a person's approval in BMuster'."
 		);
 		expect(described['run_saved_command']).toContain(
-			'It runs at once only when list_saved_commands says "Runs at once (no approval needed)" for every machine you name'
+			'It runs at once only when you name at most 10 machines and list_saved_commands says "Runs at once (no approval needed)" for every one of them'
 		);
 		// SPEC-MCP M57: disk questions go to get_storage; clean-ups are BMuster's safe list only.
 		expect(instructions).toContain(

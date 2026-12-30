@@ -1,4 +1,5 @@
 import { COMMAND_LIMITS } from '#lib/domain/commands/commands.ts';
+import type { CurrentPassword } from '#lib/domain/auth/sign-in-check.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
 import { findUserById, setPasswordHash, userView, type UserChange } from '../users/users.ts';
@@ -22,9 +23,6 @@ import {
  * none has nothing to type: only a sign-in within the last 10 minutes will do. Resetting a
  * member's is `setPassword` in member-password.ts; neither stands in for the other.
  */
-
-/** What the person gave: their current password, or that they have none. */
-export type CurrentPassword = { kind: 'password'; password: string } | { kind: 'none-set' };
 
 export async function setOwnPassword(
 	database: AppDatabase,

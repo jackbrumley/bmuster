@@ -25,6 +25,35 @@ export const MACHINE_FILTERS = ['all', 'online', 'offline', 'attention', 'low-di
 
 export type MachineFilter = (typeof MACHINE_FILTERS)[number];
 
+/** A machine group the person may pick from on the Machines page, with its machines they can see. */
+export type MachineGroupChip = { id: string; name: string; machineIds: string[] };
+
+/** The group filter (SPEC-ADMIN-SAFETY part 11): `any` for every machine, `none` for those in no group. */
+export type GroupChoice = { kind: 'any' } | { kind: 'none' } | { kind: 'group'; id: string };
+
+/**
+ * The rows in the chosen group. `groups` are the ones the person may see; a group that is not
+ * among them holds nothing.
+ */
+export function machinesInGroup(
+	rows: readonly MachineRow[],
+	groups: readonly MachineGroupChip[],
+	choice: GroupChoice
+): readonly MachineRow[] {
+	switch (choice.kind) {
+		case 'any':
+			return rows;
+		case 'none': {
+			const grouped = new Set(groups.flatMap((group) => group.machineIds));
+			return rows.filter((row) => !grouped.has(row.machine.id));
+		}
+		case 'group': {
+			const members = new Set(groups.find((group) => group.id === choice.id)?.machineIds);
+			return rows.filter((row) => members.has(row.machine.id));
+		}
+	}
+}
+
 /** The Table view's sortable columns, which a Machines export sorts by too. */
 export const MACHINE_SORT_KEYS = [
 	'name',

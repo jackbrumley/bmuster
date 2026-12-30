@@ -223,7 +223,14 @@ pub fn schedule_uninstall() -> Result<()> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let program = std::env::current_exe().context("could not find this program's path")?;
-    let copy = std::env::temp_dir().join("bmuster-agent-uninstall.exe");
+    // SYSTEM's temp folder can be one everybody may write to. The copy runs as
+    // SYSTEM, so it goes in a new folder that only administrators can change.
+    let mut random = [0u8; 16];
+    getrandom::getrandom(&mut random)
+        .map_err(|e| anyhow::anyhow!("the system's random number source failed: {e}"))?;
+    let folder = std::env::temp_dir().join(format!("bmuster-uninstall-{}", hex::encode(random)));
+    service::create_restricted_dir(&folder, &[])?;
+    let copy = folder.join("bmuster-agent-uninstall.exe");
     std::fs::copy(&program, &copy)
         .with_context(|| format!("could not copy the agent to {}", copy.display()))?;
     Command::new("cmd.exe")

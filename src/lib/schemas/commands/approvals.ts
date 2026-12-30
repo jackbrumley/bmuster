@@ -20,7 +20,7 @@ export const LIVE_EVENT = 'live';
  * Machines and shell cannot be changed.
  */
 export const approveRequestSchema = z.object({
-	command: z.string(),
+	command: z.string().max(COMMAND_LIMITS.maxCommandChars),
 	timeoutMs: z
 		.int()
 		.min(COMMAND_LIMITS.minTimeoutMs, 'The time limit is at least 5 seconds.')

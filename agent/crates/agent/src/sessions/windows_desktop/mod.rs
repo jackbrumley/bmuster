@@ -12,7 +12,7 @@ pub mod supervisor;
 
 use super::pump::Ended;
 use super::{fail, Inner, TicketText};
-use crate::socket::{connect_to, Connect};
+use crate::socket::{connect_to, Connect, SESSION_MESSAGE_BYTES};
 use anyhow::{anyhow, Result};
 use bmuster_protocol::session::{session_socket_path, SessionTicket};
 use supervisor::Outcome;
@@ -42,7 +42,7 @@ pub(super) fn serve(inner: &Inner, ticket: &SessionTicket, text: &TicketText) ->
         // The helper never opened the session's socket: say why on it.
         Outcome::Failed(message) => {
             let path = session_socket_path(&ticket.session_id);
-            match connect_to(&inner.session, &path)? {
+            match connect_to(&inner.session, &path, SESSION_MESSAGE_BYTES)? {
                 Connect::Open(mut socket) => fail(&mut socket, &anyhow!(message)),
                 Connect::Revoked(refused) => {
                     anyhow::bail!("the server refused the session socket: {refused}")

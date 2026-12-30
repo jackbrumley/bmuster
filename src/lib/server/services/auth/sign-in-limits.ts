@@ -1,12 +1,13 @@
-import { and, count, eq, gt, inArray, lt, max, min } from 'drizzle-orm';
-import { signInFailures } from '../../database/schema.ts';
+import { and, count, eq, gt, inArray, lt, max, min, sql } from 'drizzle-orm';
+import { limitKey } from '#lib/domain/settings/client-address.ts';
+import { auditEntries, signInFailures } from '../../database/schema.ts';
 import type { Queryable } from '../../database/connection.ts';
 
 /**
  * Password guessing limits (SPEC-SIGN-IN S4, 7):
  * - 5 failures for one email within 15 minutes pause that email for 5 minutes
  *   after the latest failure, whichever address they came from;
- * - 20 failures from one address within 10 minutes pause that address until
+ * - 20 failures from one address (one /64 for IPv6) within 10 minutes pause that address until
  *   the oldest of them is 10 minutes old.
  * A paused attempt is refused before the password is checked.
  *
@@ -53,7 +54,7 @@ export function signInPause(database: Queryable, attempt: Attempt, now: number):
 		.from(signInFailures)
 		.where(
 			and(
-				eq(signInFailures.address, attempt.address),
+				eq(signInFailures.address, limitKey(attempt.address)),
 				eq(signInFailures.counter, attempt.counter),
 				gt(signInFailures.failedAt, new Date(now - ADDRESS_LIMIT.windowMs))
 			)
@@ -71,6 +72,38 @@ export function signInPause(database: Queryable, attempt: Attempt, now: number):
 		};
 	}
 	return { kind: 'none' };
+}
+
+/**
+ * Whether the audit log has this pause already. One entry says it: an entry for every refused try
+ * would let a stranger fill the log for as long as they like.
+ */
+export function pauseAudited(
+	database: Queryable,
+	attempt: Pick<Attempt, 'email' | 'address'>,
+	pause: Extract<Pause, { kind: 'paused' }>
+): boolean {
+	const since =
+		pause.untilMs - (pause.by === 'email' ? EMAIL_LIMIT.pauseMs : ADDRESS_LIMIT.windowMs);
+	const entries = database
+		.select({
+			target: auditEntries.target,
+			ip: sql<string | null>`json_extract(${auditEntries.detail}, '$.ip')`
+		})
+		.from(auditEntries)
+		.where(
+			and(
+				gt(auditEntries.at, new Date(since)),
+				eq(auditEntries.kind, 'sign-in-failed'),
+				sql`json_extract(${auditEntries.detail}, '$.reason') = ${`paused-${pause.by}`}`
+			)
+		)
+		.all();
+	return entries.some((entry) =>
+		pause.by === 'email'
+			? entry.target === attempt.email
+			: entry.ip !== null && limitKey(entry.ip) === limitKey(attempt.address)
+	);
 }
 
 export type CountedAttempt = { kind: 'counted'; id: string } | Extract<Pause, { kind: 'paused' }>;
@@ -92,7 +125,7 @@ export function countAttempt(database: Queryable, attempt: Attempt, now: number)
 	const id = crypto.randomUUID();
 	database
 		.insert(signInFailures)
-		.values({ id, ...attempt, failedAt: new Date(now) })
+		.values({ id, ...attempt, address: limitKey(attempt.address), failedAt: new Date(now) })
 		.run();
 	return { kind: 'counted', id };
 }

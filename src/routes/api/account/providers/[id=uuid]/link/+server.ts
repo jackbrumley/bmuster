@@ -4,11 +4,11 @@ import { env } from '#lib/server/env.ts';
 import { refusalReply } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
 import {
-	discoverProvider,
 	FLOW_COOKIE,
 	flowCookieOptions,
 	startOidcLink
 } from '#lib/server/services/auth/oidc-sign-in.ts';
+import { discoverForSignIn } from '#lib/server/services/auth/provider-discovery.ts';
 import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import { invalidRequest, readJson } from '../../../../replies.server.ts';
 import type { RequestHandler } from './$types';
@@ -33,7 +33,7 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 		{
 			secretsKey: env.secretsKey,
 			redirectUri: `${event.url.origin}/auth/oidc/${event.params.id}/callback`,
-			discover: discoverProvider,
+			discover: discoverForSignIn,
 			person: {
 				user,
 				sessionToken: token,

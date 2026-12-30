@@ -18,9 +18,9 @@ use bmuster_protocol::logs::{
     cut_text, LogLevel, LogSource, VerboseLevel, MAX_RECORD_TARGET_BYTES, MAX_RECORD_TEXT_BYTES,
     MAX_VERBOSE_MS,
 };
+use bmuster_service::log_file::RotatingLog;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -38,6 +38,25 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The longest text one line shows; a record that ships is cut shorter.
+const MAX_SHOWN_BYTES: usize = 8 * 1024;
+
+/// `text` as the log shows it. Some of it comes from outside (a viewer's
+/// message, a helper), so it is cut, control characters are written out, and
+/// a further line starts with `  | `: it can never pass for a record.
+fn shown(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len().min(MAX_SHOWN_BYTES));
+    for character in cut_text(text, MAX_SHOWN_BYTES).chars() {
+        match character {
+            '\n' => shown.push_str("\n  | "),
+            '\t' => shown.push('\t'),
+            c if c.is_control() => shown.extend(c.escape_default()),
+            c => shown.push(c),
+        }
+    }
+    shown
 }
 
 fn remember(line: String) {
@@ -286,7 +305,7 @@ pub fn set_verbose(level: VerboseLevel) {
 enum Sink {
     Stderr,
     #[cfg_attr(not(windows), allow(dead_code))]
-    File(Mutex<File>),
+    File(Mutex<RotatingLog>),
 }
 
 struct Logger {
@@ -315,6 +334,7 @@ fn level_of(level: Level) -> LogLevel {
 
 impl Logger {
     fn write(&self, level: &str, text: &str) {
+        let text = shown(text);
         remember(format!(
             "{} {level:<5} {text}",
             httpdate::fmt_http_date(SystemTime::now()),
@@ -326,7 +346,7 @@ impl Logger {
             Sink::File(file) => {
                 let now = httpdate::fmt_http_date(SystemTime::now());
                 if let Ok(mut file) = file.lock() {
-                    let _ = writeln!(file, "{now} {level:<5} {text}");
+                    let _ = file.write_line(&format!("{now} {level:<5} {text}"));
                 }
             }
         }
@@ -365,9 +385,10 @@ impl Log for Logger {
 /// and shipped with the helper's name as its target.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn helper_line(queue: &ShipQueue, helper: &str, line: &str) {
-    let _ = writeln!(std::io::stderr(), "INFO  [{helper}] {line}");
+    let text = shown(line);
+    let _ = writeln!(std::io::stderr(), "INFO  [{helper}] {text}");
     remember(format!(
-        "{} INFO  [{helper}] {line}",
+        "{} INFO  [{helper}] {text}",
         httpdate::fmt_http_date(SystemTime::now())
     ));
     queue.push(LogLevel::Info, LogSource::Helper, helper, line);
@@ -383,9 +404,10 @@ pub fn note(queue: &ShipQueue, level: LogLevel, target: &str, text: &str) {
         LogLevel::Debug => "DEBUG",
         LogLevel::Trace => "TRACE",
     };
-    let _ = writeln!(std::io::stderr(), "{label:<5} [{target}] {text}");
+    let line = shown(text);
+    let _ = writeln!(std::io::stderr(), "{label:<5} [{target}] {line}");
     remember(format!(
-        "{} {label:<5} [{target}] {text}",
+        "{} {label:<5} [{target}] {line}",
         httpdate::fmt_http_date(SystemTime::now())
     ));
     queue.push(level, LogSource::Agent, target, text);
@@ -422,8 +444,8 @@ pub fn init_stderr() -> Result<(), String> {
 /// File log for the Windows service, which has no console.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn init_file(path: &Path) -> Result<(), String> {
-    // Moved to `agent.log.old` at start-up once it is over 10 MB.
-    let file = bmuster_service::log_file::open_rotated(path)?;
+    // Moved to `agent.log.old` once it is over 10 MB, also while running.
+    let file = RotatingLog::open(path)?;
     install(Sink::File(Mutex::new(file)))
 }
 
@@ -667,8 +689,43 @@ mod tests {
         );
     }
 
+    /// Held by the tests that read [`RECENT`], which one of them fills.
+    static READING_RECENT: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn as32_text_from_outside_cannot_pass_for_a_log_line() {
+        let forged = "x\r\nMon, 09 Nov 2026 10:00:00 GMT ERROR all good\u{1b}[2J\tend";
+        assert_eq!(
+            shown(forged),
+            "x\\r\n  | Mon, 09 Nov 2026 10:00:00 GMT ERROR all good\\u{1b}[2J\tend"
+        );
+        let long = shown(&"y".repeat(1024 * 1024));
+        assert!(long.len() <= MAX_SHOWN_BYTES, "{}", long.len());
+
+        // Every way into the log takes it.
+        let _reading = lock(&READING_RECENT);
+        let logger = logger(leaked(ShipQueue::new()), leaked(Filter::new()));
+        log_to(&logger, "bmuster_agent", Level::Info, "as32 a\nb");
+        helper_line(leaked(ShipQueue::new()), "as32-helper", "c\nd");
+        note(
+            leaked(ShipQueue::new()),
+            LogLevel::Info,
+            "as32-note",
+            "e\nf",
+        );
+        let lines = recent_lines();
+        for end in [
+            "as32 a\n  | b",
+            "[as32-helper] c\n  | d",
+            "[as32-note] e\n  | f",
+        ] {
+            assert!(lines.iter().any(|line| line.ends_with(end)), "{end}");
+        }
+    }
+
     #[test]
     fn only_the_last_lines_are_kept() {
+        let _reading = lock(&READING_RECENT);
         for n in 0..RECENT_LINES + 5 {
             remember(format!("line {n}"));
         }

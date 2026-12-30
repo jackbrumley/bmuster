@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
+import type { CurrentPassword } from '#lib/domain/auth/sign-in-check.ts';
 import {
 	RECOVERY_CODE_COUNT,
 	SIX_DIGITS,
@@ -18,7 +19,13 @@ import { alertAdmins } from '../notifications/security-alerts.ts';
 import { getSetting } from '../settings/settings.ts';
 import { providerNamesOf, type UserRow } from '../users/users.ts';
 import { verifyPassword } from './passwords.ts';
-import { countAttempt, forgetAttempt, PAUSED, type Attempt } from './sign-in-limits.ts';
+import {
+	countAttempt,
+	forgetAttempt,
+	PAUSED,
+	pauseAudited,
+	type Attempt
+} from './sign-in-limits.ts';
 import { qrPicture } from './two-factor-qr.ts';
 
 /**
@@ -81,13 +88,22 @@ function unusedRecoveryCodes(database: Queryable, userId: string): number {
 	);
 }
 
+/**
+ * Whether two-factor can matter for how this person signs in: always with a password, and with
+ * none only while the server also asks after a provider (SPEC-ADMIN-SAFETY part 13).
+ */
+function usesTwoFactor(database: Queryable, user: Pick<UserRow, 'passwordHash'>): boolean {
+	return user.passwordHash !== null || getSetting(database, 'providerTwoFactor');
+}
+
 /** The Account page's panel (2.6). */
 export function twoFactorStatus(database: Queryable, user: UserRow): TwoFactorStatus {
-	if (user.passwordHash === null) {
+	const uses = usesTwoFactor(database, user);
+	const required = uses && requiredFor(database, user);
+	const enabledAt = authenticatorOf(database, user.id)?.enabledAt ?? null;
+	if (enabledAt === null && !uses) {
 		return { kind: 'no-password', providerNames: providerNamesOf(database, user.id) };
 	}
-	const required = requiredFor(database, user);
-	const enabledAt = authenticatorOf(database, user.id)?.enabledAt ?? null;
 	return enabledAt === null
 		? { kind: 'off', required }
 		: {
@@ -112,7 +128,7 @@ function keyFor(email: string, secret: Buffer): TwoFactorKey {
 /**
  * Starts set-up (TF2, TF9): a new key each time, sealed and pending, replacing an unfinished
  * one, which is never shown again (SPEC-SECURITY-HARDENING A6). Refused once two-factor is on (the key is never shown again) and for people with
- * no password (two-factor protects the password).
+ * no password, unless the server also asks after a provider.
  */
 export function startTotpSetUp(
 	database: AppDatabase,
@@ -120,7 +136,7 @@ export function startTotpSetUp(
 	user: Pick<UserRow, 'id' | 'email' | 'passwordHash'>,
 	now: number
 ): { kind: 'started'; key: TwoFactorKey } | Refused {
-	if (user.passwordHash === null) {
+	if (!usesTwoFactor(database, user)) {
 		return {
 			kind: 'refused',
 			status: 409,
@@ -324,7 +340,7 @@ export type AttemptContext = {
 
 /**
  * Counts an attempt before its password or code is checked, or refuses it while the email or
- * address is paused (SPEC-SIGN-IN S4), auditing the refusal like the sign-in page does. A right
+ * address is paused (SPEC-SIGN-IN S4), auditing the pause like the sign-in page does. A right
  * answer forgets the attempt.
  */
 export function beginAttempt(
@@ -341,7 +357,9 @@ export function beginAttempt(
 	if (attempted.kind === 'counted') {
 		return attempted;
 	}
-	recordRefusedAttempt(database, user, context, `paused-${attempted.by}`, now);
+	if (!pauseAudited(database, { email: user.email, address: context.ip }, attempted)) {
+		recordRefusedAttempt(database, user, context, `paused-${attempted.by}`, now);
+	}
 	return { kind: 'refused', status: 429, message: PAUSED };
 }
 
@@ -368,7 +386,7 @@ export function recordRefusedAttempt(
 
 /**
  * Turns two-factor on with the first code from the app (TF3), and the password on the Account
- * page (at sign-in it was just typed). Returns the recovery codes, shown once.
+ * page (at sign-in it was just typed; with none, see own-two-factor.ts). Returns the recovery codes, shown once.
  */
 export async function confirmTotpSetUp(
 	database: AppDatabase,
@@ -376,7 +394,8 @@ export async function confirmTotpSetUp(
 	user: Pick<UserRow, 'id' | 'email' | 'passwordHash'>,
 	input: {
 		code: string;
-		password: { kind: 'just-typed' } | { kind: 'given'; password: string };
+		/** At sign-in, and for someone with no password, they have just signed in. */
+		proof: { kind: 'just-signed-in' } | { kind: 'password'; password: string };
 	},
 	context: { ip: string; where: 'account' | 'sign-in' },
 	now: number
@@ -398,10 +417,9 @@ export async function confirmTotpSetUp(
 	if (attempted.kind === 'refused') {
 		return attempted;
 	}
-	if (input.password.kind === 'given') {
+	if (input.proof.kind === 'password') {
 		const right =
-			user.passwordHash !== null &&
-			(await verifyPassword(user.passwordHash, input.password.password));
+			user.passwordHash !== null && (await verifyPassword(user.passwordHash, input.proof.password));
 		if (!right) {
 			recordRefusedAttempt(database, user, trying, 'wrong-password', now);
 			return { kind: 'refused', status: 403, message: WRONG_PASSWORD };
@@ -437,19 +455,19 @@ export async function confirmTotpSetUp(
 	});
 }
 
-/** Turns it off (TF11): the password and a current code or a recovery code; not while required. */
+/** Turns it off (TF11): the password, if they have one, and a current code or a recovery code; not while required. */
 export async function turnOffTwoFactor(
 	database: AppDatabase,
 	secretsKey: Buffer,
 	user: UserRow,
-	input: { password: string; code: string },
+	input: { current: CurrentPassword; code: string },
 	ip: string,
 	now: number
 ): Promise<{ kind: 'off' } | Refused> {
 	if (!isTwoFactorOn(database, user.id)) {
 		return { kind: 'refused', status: 409, message: 'Two-factor sign-in is already off.' };
 	}
-	if (requiredFor(database, user)) {
+	if (usesTwoFactor(database, user) && requiredFor(database, user)) {
 		return {
 			kind: 'refused',
 			status: 409,
@@ -462,7 +480,11 @@ export async function turnOffTwoFactor(
 	if (attempted.kind === 'refused') {
 		return attempted;
 	}
-	if (user.passwordHash === null || !(await verifyPassword(user.passwordHash, input.password))) {
+	const right =
+		user.passwordHash === null ||
+		(input.current.kind === 'password' &&
+			(await verifyPassword(user.passwordHash, input.current.password)));
+	if (!right) {
 		recordRefusedAttempt(database, user, trying, 'wrong-password', now);
 		return { kind: 'refused', status: 403, message: WRONG_PASSWORD };
 	}

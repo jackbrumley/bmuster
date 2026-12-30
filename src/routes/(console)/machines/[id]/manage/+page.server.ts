@@ -3,6 +3,7 @@ import { page } from '#lib/server/guards/page.ts';
 import { listMachineGroups } from '#lib/server/services/access/groups.ts';
 import { localPageInfo } from '#lib/server/services/agents/local-page.ts';
 import { verboseUntil } from '#lib/server/services/logs/verbose.ts';
+import { connectedHost } from '#lib/server/services/machines/machine-addresses.ts';
 import { keepAwakeOnAc } from '#lib/server/services/machines/power-policy.ts';
 import { installOptions } from '../../../add/install-options.server.ts';
 import type { PageServerLoad } from './$types';
@@ -18,6 +19,7 @@ export const load: PageServerLoad = page.admin(({ url, params }) => {
 	const until = verboseUntil(database, params.id, Date.now());
 	return {
 		...installOptions(url.origin),
+		connectedHost: connectedHost(database, params.id),
 		localPage: localPageInfo(database, params.id),
 		machineGroups: listMachineGroups(database),
 		verboseUntilIso: until === null ? null : new Date(until).toISOString(),

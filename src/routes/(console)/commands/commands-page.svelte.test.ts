@@ -51,6 +51,7 @@ describe('the Commands tab (SPEC-COMMANDS C20)', () => {
 				securityAlerts: [],
 				unknownProxy: null,
 				hosting: null,
+				backups: null,
 				signedIn: true,
 				now: NOW,
 				runs: [NEWER, OLDER]
@@ -115,6 +116,7 @@ describe('AI assistants’ runs on the Commands tab (SPEC-MCP M28)', () => {
 				securityAlerts: [],
 				unknownProxy: null,
 				hosting: null,
+				backups: null,
 				signedIn: true,
 				now: NOW,
 				runs: [
@@ -153,6 +155,7 @@ describe('saved commands on the Commands tab (SPEC-SAVED-COMMANDS SC14)', () => 
 				securityAlerts: [],
 				unknownProxy: null,
 				hosting: null,
+				backups: null,
 				signedIn: true,
 				now: NOW,
 				runs: [

@@ -2,6 +2,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { IconShieldCheck } from '@tabler/icons-svelte-runes';
+	import type { CurrentPassword } from '#lib/domain/auth/sign-in-check.ts';
 	import type { TwoFactorKey as Key, TwoFactorStatus } from '#lib/domain/auth/two-factor.ts';
 	import {
 		authenticatorCodeSchema,
@@ -29,10 +30,18 @@
 	 */
 	let {
 		status,
+		hasPassword,
 		email,
 		origin,
 		now
-	}: { status: TwoFactorStatus; email: string; origin: string; now: number } = $props();
+	}: {
+		status: TwoFactorStatus;
+		/** Someone who signs in through a provider only has none to type (SPEC-ADMIN-SAFETY part 13). */
+		hasPassword: boolean;
+		email: string;
+		origin: string;
+		now: number;
+	} = $props();
 
 	type Dialog =
 		| { kind: 'closed' }
@@ -45,6 +54,10 @@
 	let busy = $state(false);
 	let code = $state('');
 	let password = $state('');
+	/** What proves it is them, beside the code. */
+	const current = $derived<CurrentPassword>(
+		hasPassword ? { kind: 'password', password } : { kind: 'none-set' }
+	);
 	let codeError = $state<string | undefined>(undefined);
 	let passwordError = $state<string | undefined>(undefined);
 
@@ -87,7 +100,8 @@
 			code
 		);
 		codeError = parsed.success ? undefined : parsed.error.issues[0]?.message;
-		passwordError = needPassword && password === '' ? 'Type your password.' : undefined;
+		passwordError =
+			needPassword && hasPassword && password === '' ? 'Type your password.' : undefined;
 		return codeError === undefined && passwordError === undefined;
 	}
 
@@ -99,7 +113,7 @@
 		const result = await apiRequest({
 			method: 'POST',
 			url: resolve('/api/account/two-factor'),
-			body: { code, password },
+			body: { code, current },
 			reply: recoveryCodesReplySchema
 		});
 		busy = false;
@@ -142,8 +156,7 @@
 		}
 		const yes = await confirmAction({
 			title: 'Turn off two-factor sign-in?',
-			message:
-				'Signing in will need only your password. Your authenticator app’s BMuster entry and your recovery codes stop working.',
+			message: `Signing in will need only your ${hasPassword ? 'password' : 'sign-in provider'}. Your authenticator app’s BMuster entry and your recovery codes stop working.`,
 			confirmLabel: 'Turn off'
 		});
 		if (!yes) {
@@ -153,7 +166,7 @@
 		const result = await apiRequest({
 			method: 'DELETE',
 			url: resolve('/api/account/two-factor'),
-			body: { password, code },
+			body: { current, code },
 			reply: turnedOffReplySchema
 		});
 		busy = false;
@@ -188,8 +201,10 @@
 			</Notice>
 		{/if}
 		<p class="text">
-			After your password, BMuster asks for a code from an authenticator app on your phone, so a
-			stolen password alone cannot get in.
+			After your {hasPassword ? 'password' : 'sign-in provider'}, BMuster asks for a code from an
+			authenticator app on your phone, so a stolen {hasPassword ? 'password' : 'provider account'} alone
+			cannot get in.
+			{hasPassword ? '' : 'You can set it up if you signed in within the last 10 minutes.'}
 		</p>
 		<div class="actions">
 			<Button variant="primary" size="compact" type="button" onclick={() => void startSetUp()}>
@@ -264,13 +279,15 @@
 					error={codeError}
 					bind:value={code}
 				/>
-				<TextField
-					{...passwordField}
-					autocapitalize="off"
-					required={true}
-					error={passwordError}
-					bind:value={password}
-				/>
+				{#if hasPassword}
+					<TextField
+						{...passwordField}
+						autocapitalize="off"
+						required={true}
+						error={passwordError}
+						bind:value={password}
+					/>
+				{/if}
 			{:else if dialog.kind === 'new-codes'}
 				<p class="text">Your old recovery codes stop working as soon as the new ones are made.</p>
 				<TextField
@@ -284,13 +301,15 @@
 					bind:value={code}
 				/>
 			{:else if dialog.kind === 'turn-off'}
-				<TextField
-					{...passwordField}
-					autocapitalize="off"
-					required={true}
-					error={passwordError}
-					bind:value={password}
-				/>
+				{#if hasPassword}
+					<TextField
+						{...passwordField}
+						autocapitalize="off"
+						required={true}
+						error={passwordError}
+						bind:value={password}
+					/>
+				{/if}
 				<TextField
 					label="Code from your authenticator app, or a recovery code"
 					name="code"

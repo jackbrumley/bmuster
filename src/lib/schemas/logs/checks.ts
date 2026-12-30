@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { timestampMsSchema } from '../time.ts';
 import {
 	CHECK_STATUSES,
 	MAX_CHECK_DETAIL,
@@ -24,7 +25,7 @@ export const checkResultSchema = z.object({
 	status: z.enum(CHECK_STATUSES),
 	detail: z.string().max(MAX_CHECK_DETAIL),
 	durationMs: count,
-	checkedAt: count
+	checkedAt: timestampMsSchema
 });
 
 export type CheckResultWire = z.infer<typeof checkResultSchema>;

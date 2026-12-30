@@ -29,7 +29,7 @@ pub mod x11;
 mod x11_place;
 
 use crate::control::EndReason;
-use crate::session::Incoming;
+use crate::inbox::SessionEnd;
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -85,7 +85,7 @@ pub enum BarCommand {
 struct Viewer {
     id: u64,
     name: String,
-    end: Sender<Incoming>,
+    end: SessionEnd,
 }
 
 struct Board {
@@ -188,9 +188,9 @@ impl Drop for Notice {
 
 /// Puts `name` on the bar, starting the bar if it is not up. The bar goes
 /// on `target`, or with `None` on the screen a following session last
-/// placed it on with [`keep_on`]. `end` is the session's own channel:
-/// Disconnect sends it `End(DisconnectedAtMachine)`.
-pub fn show(target: Option<&Target>, name: &str, end: Sender<Incoming>) -> Notice {
+/// placed it on with [`keep_on`]. Disconnect gives the session's own `end`
+/// the reason `DisconnectedAtMachine`.
+pub fn show(target: Option<&Target>, name: &str, end: SessionEnd) -> Notice {
     let mut board = board();
     let id = board.next_id;
     board.next_id += 1;
@@ -218,23 +218,18 @@ pub fn keep_on(screen: Option<&Target>) {
     board.ensure_bar();
 }
 
-/// Disconnect at the machine: ends every desktop session. Returns how many
-/// were told.
+/// Disconnect at the machine: ends every desktop session, ahead of any
+/// input still waiting in it. Returns how many were told.
 pub fn disconnect_all() -> usize {
     let board = board();
     log::warn!(
         "Disconnect pressed at the machine: ending {} desktop session(s)",
         board.viewers.len()
     );
-    board
-        .viewers
-        .iter()
-        .filter(|v| {
-            v.end
-                .send(Incoming::End(EndReason::DisconnectedAtMachine))
-                .is_ok()
-        })
-        .count()
+    for viewer in &board.viewers {
+        viewer.end.end(EndReason::DisconnectedAtMachine);
+    }
+    board.viewers.len()
 }
 
 #[cfg(target_os = "linux")]
@@ -302,8 +297,7 @@ mod tests {
     fn notice_disconnect_ends_every_viewer_and_dropping_takes_names_off() {
         let _turn = test_turn();
         let (bar, commands) = mpsc::channel();
-        let (kim_end, kim) = mpsc::channel();
-        let (lee_end, lee) = mpsc::channel();
+        let (kim, lee) = (SessionEnd::default(), SessionEnd::default());
         let (first, second) = {
             let mut board = board();
             board.viewers.clear();
@@ -312,8 +306,8 @@ mod tests {
             drop(board);
             // A bar is up already on this screen, so no X display is needed.
             (
-                show(Some(&test_target()), "Kim", kim_end),
-                show(None, "Lee", lee_end),
+                show(Some(&test_target()), "Kim", kim.clone()),
+                show(None, "Lee", lee.clone()),
             )
         };
         let next = || {
@@ -327,11 +321,8 @@ mod tests {
             Some(BarCommand::Names(vec!["Kim".into(), "Lee".into()]))
         );
         assert_eq!(disconnect_all(), 2);
-        for inbox in [&kim, &lee] {
-            assert_eq!(
-                inbox.try_recv(),
-                Ok(Incoming::End(EndReason::DisconnectedAtMachine))
-            );
+        for end in [&kim, &lee] {
+            assert_eq!(end.reason(), Some(EndReason::DisconnectedAtMachine));
         }
         drop(first);
         assert_eq!(next(), Some(BarCommand::Names(vec!["Lee".into()])));
@@ -344,14 +335,13 @@ mod tests {
     fn notice_keep_on_moves_the_bar_to_another_screen() {
         let _turn = test_turn();
         let (bar, commands) = mpsc::channel();
-        let (end, _inbox) = mpsc::channel();
         {
             let mut board = board();
             board.viewers.clear();
             board.bar = Some(bar);
             board.screen = Some(test_target());
         }
-        let shown = show(None, "Kim", end);
+        let shown = show(None, "Kim", SessionEnd::default());
         keep_on(Some(&test_target()));
         assert!(board().bar.is_some(), "same screen: the bar stays");
         // No screen (a Wayland greeter): the old bar closes.

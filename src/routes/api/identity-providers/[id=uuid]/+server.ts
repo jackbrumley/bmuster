@@ -3,7 +3,9 @@ import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { rechecked } from '#lib/server/guards/rechecked.ts';
 import { route } from '#lib/server/guards/route.ts';
-import { deleteProvider, updateProvider } from '#lib/server/services/auth/identity-providers.ts';
+import { deleteProvider } from '#lib/server/services/auth/identity-providers.ts';
+import { discoverProvider } from '#lib/server/services/auth/oidc-sign-in.ts';
+import { saveProvider } from '#lib/server/services/auth/save-provider.ts';
 import { invalidRequest, readJson } from '../../replies.server.ts';
 import type { RequestHandler } from './$types';
 
@@ -16,12 +18,12 @@ export const PATCH: RequestHandler = route.admin(
 		if (!parsed.success) {
 			return invalidRequest(parsed.error);
 		}
-		const change = updateProvider(
+		const change = await saveProvider(
 			database,
 			{ userId: user.id, ip: getClientAddress() },
 			params.id,
 			parsed.data,
-			env.secretsKey,
+			{ secretsKey: env.secretsKey, discover: discoverProvider },
 			Date.now()
 		);
 		switch (change.kind) {

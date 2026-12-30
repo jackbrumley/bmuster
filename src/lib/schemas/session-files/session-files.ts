@@ -4,6 +4,7 @@
  * (agent/crates/protocol/src/user_files.rs; both change together).
  */
 import { z } from 'zod';
+import { timestampMsSchema } from '../time.ts';
 import {
 	type ClipboardOffer,
 	SESSION_FILE_ERROR_CODES,
@@ -160,11 +161,27 @@ export const clipboardOfferSchema: z.ZodType<ClipboardOffer> = z.discriminatedUn
 	z.object({ kind: z.literal('refused'), message: z.string() })
 ]);
 
+/**
+ * A file's place in the zip, from the machine. Whoever opens the zip must get every file inside the
+ * folder they chose: no `..`, nothing absolute, and what Windows reads as a separator or a drive, or
+ * cannot show, becomes `_`. Files are read by number, so the name is only a name.
+ */
+const zipPathSchema = z
+	.string()
+	.max(8192)
+	.transform((path) => path.replace(/[\\\p{Cc}]/gu, '_').replace(/^([a-z]):/i, '$1_'))
+	.refine(
+		(path) => path.split('/').every((part) => part !== '' && part !== '.' && part !== '..'),
+		'The machine sent a file name that leaves its folder.'
+	);
+
 export const agentWalkSchema = z.object({
 	entries: z
-		.array(z.object({ path: z.string().max(8192), size: bytes, modifiedMs: bytes }))
+		.array(z.object({ path: zipPathSchema, size: bytes, modifiedMs: timestampMsSchema }))
 		.max(10_000),
-	skipped: z.array(z.object({ path: z.string().max(8192), reason: z.string().max(1000) })),
+	skipped: z
+		.array(z.object({ path: z.string().max(8192), reason: z.string().max(1000) }))
+		.max(100_000),
 	single: z.boolean()
 });
 

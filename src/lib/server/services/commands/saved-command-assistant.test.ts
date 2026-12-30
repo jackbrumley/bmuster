@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getCommandResultInput, runSavedCommandInput } from '#lib/schemas/mcp/tools.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import {
+	addFleet,
 	agentAnswers,
 	asAsked,
 	connect,
@@ -618,5 +619,25 @@ describe('approval card (SC23)', () => {
 			runId
 		});
 		expect(tickets).toMatchObject([{ purpose: { command } }]);
+	});
+});
+
+describe('how many machines run without approval (SPEC-ADMIN-SAFETY part 1)', () => {
+	it('AS2: 10 machines run at once; 11 wait for a person, saying why', async () => {
+		const setup = await setUp();
+		const names = addFleet(setup, 11);
+		const atOnce = await runSavedCommandTool(
+			setup.tools(setup.pat),
+			run({ command: 'Free space', machines: names.slice(0, 10) })
+		);
+		if (atOnce.kind !== 'ok') throw new Error(atOnce.message);
+		expect(findRun(setup.database, atOnce.output.runId)?.status).not.toBe('pending-approval');
+		const held = await runSavedCommandTool(
+			setup.tools(setup.pat),
+			run({ command: 'Free space', machines: names })
+		);
+		if (held.kind !== 'ok') throw new Error(held.message);
+		expect(findRun(setup.database, held.output.runId)?.status).toBe('pending-approval');
+		expect(JSON.stringify(held.output)).toContain('it names 11 machines');
 	});
 });

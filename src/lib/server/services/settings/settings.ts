@@ -25,6 +25,7 @@ const PARSE: { [K in SettingKey]: (value: unknown) => SettingValues[K] } = {
 	maxUploadGb: (value) => SETTING_DEFINITIONS.maxUploadGb.schema.parse(value),
 	localNetworkMode: (value) => SETTING_DEFINITIONS.localNetworkMode.schema.parse(value),
 	twoFactorSignIn: (value) => SETTING_DEFINITIONS.twoFactorSignIn.schema.parse(value),
+	providerTwoFactor: (value) => SETTING_DEFINITIONS.providerTwoFactor.schema.parse(value),
 	organisationName: (value) => SETTING_DEFINITIONS.organisationName.schema.parse(value),
 	scamImpersonators: (value) => SETTING_DEFINITIONS.scamImpersonators.schema.parse(value),
 	scamReportAdvice: (value) => SETTING_DEFINITIONS.scamReportAdvice.schema.parse(value)
@@ -38,6 +39,7 @@ const DEFAULTS: SettingValues = {
 	maxUploadGb: SETTING_DEFINITIONS.maxUploadGb.defaultValue,
 	localNetworkMode: SETTING_DEFINITIONS.localNetworkMode.defaultValue,
 	twoFactorSignIn: SETTING_DEFINITIONS.twoFactorSignIn.defaultValue,
+	providerTwoFactor: SETTING_DEFINITIONS.providerTwoFactor.defaultValue,
 	organisationName: SETTING_DEFINITIONS.organisationName.defaultValue,
 	scamImpersonators: SETTING_DEFINITIONS.scamImpersonators.defaultValue,
 	scamReportAdvice: SETTING_DEFINITIONS.scamReportAdvice.defaultValue

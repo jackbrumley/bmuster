@@ -8,6 +8,7 @@ use crate::capture::kms::capturer::SharedSource;
 use crate::capture::Rect;
 use crate::control::Mode;
 use crate::follow::{Look, ScreenWatch};
+use crate::inbox::SessionEnd;
 use crate::input::absolute::{axis, PointerMap};
 use crate::input::InputController;
 use crate::session::DesktopSession;
@@ -43,7 +44,10 @@ fn backend(map: PointerMap) -> (Arc<Recording>, InputController) {
             Box::new(crate::clipboard::NoClipboard),
         )
         .unwrap();
-    (recording, InputController::new(backend))
+    (
+        recording,
+        InputController::new(backend, SessionEnd::default()),
+    )
 }
 
 fn keys(frames: &[(Device, Vec<Event>)]) -> Vec<(u16, i32)> {
@@ -167,6 +171,7 @@ fn uinput_typing_paces_shift_and_follows_caps_lock() {
         opener
             .backend(map, Box::new(crate::clipboard::NoClipboard))
             .unwrap(),
+        SessionEnd::default(),
     );
     let key = |code, down: bool| Logged::Frame(vec![(EV_KEY, code, i32::from(down))]);
 
@@ -471,6 +476,7 @@ fn uinput_reaches_x11_window() {
         Opener::with(move || Ok(sink.clone() as Arc<dyn Sink>))
             .backend(map, Box::new(crate::clipboard::NoClipboard))
             .unwrap(),
+        SessionEnd::default(),
     );
     let centre = Rect::new(0, 0, u32::from(root_width), u32::from(root_height));
     let target = (f64::from(left) + 150.0, f64::from(top) + 150.0);
@@ -605,6 +611,7 @@ fn c19_uinput_copy_and_paste_goes_to_the_session_clipboard() {
                 }),
             )
             .unwrap(),
+        SessionEnd::default(),
     );
     input.set_clipboard("Grüße").unwrap();
     assert_eq!(*text.lock().unwrap(), "Grüße");
@@ -616,6 +623,7 @@ fn c19_uinput_copy_and_paste_goes_to_the_session_clipboard() {
         opener
             .backend(map, Box::new(crate::clipboard::NoClipboard))
             .unwrap(),
+        SessionEnd::default(),
     );
     assert_eq!(
         without.clipboard().unwrap_err().0,

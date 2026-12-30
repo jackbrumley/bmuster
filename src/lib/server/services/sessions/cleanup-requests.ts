@@ -26,6 +26,7 @@ import {
 } from '../commands/approvers.ts';
 import { checkRecentSignIn } from '../commands/commands.ts';
 import { publishLive } from '../live/live-events.ts';
+import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import {
 	expiredCleanupRequestIds,
@@ -344,7 +345,7 @@ export function scheduleCleanupRequestSweeps(database: AppDatabase): void {
 		}
 	};
 	sweep();
-	setInterval(sweep, EVERY_MS).unref();
+	repeat('Expiring clean-up requests', EVERY_MS, sweep);
 }
 
 const NOT_FOUND = refused(404, 'No request with this id.');

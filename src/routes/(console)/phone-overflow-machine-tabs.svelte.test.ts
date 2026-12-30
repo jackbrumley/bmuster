@@ -142,6 +142,7 @@ const PAGES: PhonePage[] = [
 						...MACHINE_DATA,
 						downloads: DOWNLOADS,
 						localTls: LOCAL_TLS,
+						connectedHost: `${LONG_WORD}.example.com:8443`,
 						localPage: {
 							kind: 'reported',
 							address: `https://${LONG_HOSTNAME}:47100/`,

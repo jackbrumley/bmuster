@@ -18,8 +18,8 @@
 		type ConsoleRole,
 		type UserView
 	} from '#lib/domain/users/user.ts';
+	import GroupPicker from './group-picker.svelte';
 	import UserForm from './user-form.svelte';
-	import Checkbox from '#lib/ui/checkbox.svelte';
 	import { resetReplySchema } from '#lib/schemas/auth/two-factor.ts';
 	import { apiRequest } from '#lib/utils/api-client.ts';
 	import {
@@ -27,12 +27,14 @@
 		sendInvitation,
 		setPassword,
 		setUserGroups,
-		updateUser
+		updateUser,
+		type SignInChange
 	} from './user-requests.ts';
+	import SignInChangeField from './sign-in-change.svelte';
 	import InvitationLink from './invitation-link.svelte';
 	import OwnPassword from './own-password.svelte';
 	import SignInChoice from './sign-in-choice.svelte';
-	import type { Invitation } from '#lib/domain/users/invitation.ts';
+	import type { InvitationLinkDialog, Invitation } from '#lib/domain/users/invitation.ts';
 	import type { PageProps } from './$types';
 
 	/** People who can sign in (SPEC-SIGN-IN S12): list → view → edit. */
@@ -55,10 +57,10 @@
 	/** The password to be replaced, for one's own. */
 	let currentPassword = $state('');
 	let signIn = $state<'invite' | 'password' | 'provider'>('invite');
-	let link = $state<
-		{ kind: 'closed' } | { kind: 'open'; name: string; url: string; expiresIso: string }
-	>({ kind: 'closed' });
+	let link = $state<InvitationLinkDialog>({ kind: 'closed' });
 	let groupIds = $state<string[]>([]);
+	/** How a member, or oneself, will sign in from now on (SPEC-ADMIN-SAFETY part 12). */
+	let signInChange = $state<SignInChange>('keep');
 
 	const selectedId = $derived(
 		panel.kind === 'view' || panel.kind === 'edit' ? panel.id : undefined
@@ -78,6 +80,7 @@
 		role = 'member';
 		password = '';
 		signIn = 'invite';
+		groupIds = [];
 		problem = undefined;
 		panel = { kind: 'add' };
 	}
@@ -87,18 +90,13 @@
 		return data.userGroups.filter((group) => group.memberIds.includes(userId));
 	}
 
-	function toggleGroup(id: string, on: boolean): void {
-		groupIds = data.userGroups
-			.map((group) => group.id)
-			.filter((candidate) => (candidate === id ? on : groupIds.includes(candidate)));
-	}
-
 	function openEdit(user: UserView): void {
 		groupIds = groupsOf(user.id).map((group) => group.id);
 		name = user.name;
 		email = user.email;
 		role = user.role;
 		close();
+		signInChange = 'keep';
 		panel = { kind: 'edit', id: user.id };
 	}
 
@@ -108,7 +106,8 @@
 			name,
 			email,
 			role,
-			signIn: signIn === 'password' ? { kind: 'password', value: password } : { kind: signIn }
+			signIn: signIn === 'password' ? { kind: 'password', value: password } : { kind: signIn },
+			userGroupIds: groupIds
 		});
 		busy = false;
 		if (!result.ok) {
@@ -136,7 +135,14 @@
 				showToast(`Invitation emailed to ${invitation.to}.`, 'success');
 				return;
 			case 'link':
-				link = { kind: 'open', name: who, url: invitation.url, expiresIso: invitation.expiresIso };
+			case 'emailed-and-link':
+				link = {
+					kind: 'open',
+					name: who,
+					url: invitation.url,
+					expiresIso: invitation.expiresIso,
+					emailedTo: invitation.kind === 'emailed-and-link' ? invitation.to : null
+				};
 		}
 	}
 
@@ -150,8 +156,40 @@
 		told(user.name, result.data);
 	}
 
+	/** SPEC-ADMIN-SAFETY part 6: nobody drops their own admin role by a slip. */
+	function leaveAdmin(): Promise<boolean> {
+		return confirmAction({
+			title: 'Remove your own admin role?',
+			message:
+				'You lose access to Settings and Users as soon as you save. Only another admin can give it back.',
+			confirmLabel: 'Remove my admin role'
+		});
+	}
+
+	/** SPEC-ADMIN-SAFETY part 12: says what goes before a password does. */
+	function dropPassword(user: UserView): Promise<boolean> {
+		const own = user.id === data.me;
+		return confirmAction({
+			title: own ? 'Remove your own password?' : `Remove ${user.name}'s password?`,
+			message: own
+				? 'You sign in through your provider only, and are signed out on every other browser and device.'
+				: 'They sign in through a provider only, and are signed out everywhere now.',
+			confirmLabel: 'Remove password'
+		});
+	}
+
 	/** Sends only what changed, one step at a time; stops at the first refusal. */
 	async function saveEdit(user: UserView): Promise<void> {
+		if (user.id === data.me && user.role === 'admin' && role !== 'admin' && !(await leaveAdmin())) {
+			return;
+		}
+		if (signInChange === 'provider' && !(await dropPassword(user))) {
+			return;
+		}
+		if (signInChange === 'password' && password === '') {
+			problem = 'Type the new password.';
+			return;
+		}
 		busy = true;
 		const steps: (() => Promise<{ ok: true } | { ok: false; message: string }>)[] = [];
 		if (name.trim() !== user.name || email.trim().toLowerCase() !== user.email) {
@@ -160,7 +198,9 @@
 		if (role !== user.role) {
 			steps.push(() => updateUser(user.id, { action: 'set-role', role }));
 		}
-		if (password !== '') {
+		if (signInChange === 'provider') {
+			steps.push(() => updateUser(user.id, { action: 'use-provider-only' }));
+		} else if (password !== '') {
 			steps.push(() => setPassword(user, data.me, password, currentPassword));
 		}
 		const before = groupsOf(user.id).map((group) => group.id);
@@ -176,10 +216,21 @@
 				return;
 			}
 		}
+		// Last, because the link is shown once everything else is saved.
+		const invited = signInChange === 'invite' ? await sendInvitation(user.id) : undefined;
 		busy = false;
+		if (invited?.ok === false) {
+			problem = invited.message;
+			await refreshAll();
+			return;
+		}
 		showToast('Saved.', 'success');
 		close();
-		panel = { kind: 'view', id: user.id };
+		if (invited === undefined) {
+			panel = { kind: 'view', id: user.id };
+		} else {
+			told(user.name, invited.data);
+		}
 		await refreshAll();
 	}
 
@@ -206,7 +257,7 @@
 		const yes = await confirmAction({
 			title: `Reset ${user.name}'s two-factor sign-in?`,
 			message:
-				'Their authenticator app and recovery codes stop working. They sign in with their password, and set two-factor up again if this server requires it.',
+				'Their authenticator app and recovery codes stop working. They sign in without a code, and set two-factor up again if this server requires it.',
 			confirmLabel: 'Reset two-factor'
 		});
 		if (!yes) {
@@ -296,15 +347,14 @@
 />
 
 <Modal open={panel.kind === 'add'} title="Add a user" onclose={close}>
-	<UserForm
-		bind:name
-		bind:email
-		bind:role
+	<UserForm bind:name bind:email bind:role emailEditable={{ kind: 'yes' }} />
+	<SignInChoice
+		bind:choice={signIn}
 		bind:password
-		emailEditable={{ kind: 'yes' }}
-		passwordMode={{ kind: 'chosen-separately' }}
+		emailReady={data.emailReady}
+		emailWorks={data.emailWorks}
 	/>
-	<SignInChoice bind:choice={signIn} bind:password emailReady={data.emailReady} />
+	<GroupPicker groups={data.userGroups} bind:chosen={groupIds} />
 	{#if problem !== undefined}<p class="problem" role="alert">{problem}</p>{/if}
 	{#snippet footer()}
 		<Button variant="secondary" size="compact" type="button" onclick={close}>Cancel</Button>
@@ -411,45 +461,30 @@
 			bind:name
 			bind:email
 			bind:role
-			bind:password
 			emailEditable={selected.providerNames.length > 0
 				? { kind: 'no', providerNames: selected.providerNames }
 				: { kind: 'yes' }}
-			passwordMode={selected.id === data.me
-				? { kind: 'chosen-separately' }
-				: selected.role === 'member'
-					? { kind: 'optional-reset' }
-					: {
-							kind: 'not-here',
-							reason: "Only a member's password can be reset. Admins change their own."
-						}}
 		/>
 		{#if selected.id === data.me}
 			<OwnPassword
 				bind:current={currentPassword}
 				bind:password
+				bind:change={signInChange}
 				hasPassword={selected.hasPassword}
+				providerNames={selected.providerNames}
 			/>
+		{:else if selected.role === 'member'}
+			<SignInChangeField
+				bind:change={signInChange}
+				bind:password
+				hasPassword={selected.hasPassword}
+				emailReady={data.emailReady}
+				providerTwoFactor={data.providerTwoFactor}
+			/>
+		{:else}
+			<p class="hint">Admins change how they sign in themselves, from their own entry here.</p>
 		{/if}
-		<fieldset class="group-picker">
-			<legend>Groups</legend>
-			{#if data.userGroups.length === 0}
-				<p class="hint">No groups yet. Make them on the Groups page.</p>
-			{:else}
-				{#each data.userGroups as group (group.id)}
-					<Checkbox
-						label={group.name}
-						error={undefined}
-						bind:checked={
-							() => groupIds.includes(group.id),
-							(on: boolean) => {
-								toggleGroup(group.id, on);
-							}
-						}
-					/>
-				{/each}
-			{/if}
-		</fieldset>
+		<GroupPicker groups={data.userGroups} bind:chosen={groupIds} />
 		{#if problem !== undefined}<p class="problem" role="alert">{problem}</p>{/if}
 	{/if}
 	{#snippet footer()}
@@ -471,6 +506,11 @@
 </Modal>
 
 <style>
+	.hint {
+		color: var(--muted);
+		font-size: var(--text-xs);
+	}
+
 	.avatar {
 		display: inline-flex;
 		align-items: center;
@@ -573,25 +613,6 @@
 		border-radius: var(--radius-pill);
 		background: var(--brand-tint);
 		color: var(--brand);
-		font-size: var(--text-xs);
-	}
-
-	.group-picker {
-		display: grid;
-		margin: 0;
-		padding: 0;
-		border: none;
-	}
-
-	legend {
-		padding: 0;
-		color: var(--text-soft);
-		font-size: var(--text-sm);
-		font-weight: var(--weight-medium);
-	}
-
-	.hint {
-		color: var(--muted);
 		font-size: var(--text-xs);
 	}
 

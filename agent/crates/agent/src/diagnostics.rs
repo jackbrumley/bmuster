@@ -218,6 +218,11 @@ fn ship_journal(queue: &ShipQueue, kind: &str, journal: Journal) {
     }
 }
 
+/// The most of one line of a helper's stderr that is held and shown. The
+/// helper may run as an ordinary user, who decides what it writes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const MAX_HELPER_LINE_BYTES: usize = 16 * 1024;
+
 /// Reads a helper's stderr line by line on its own thread, shipping each
 /// line with the helper's name.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -235,14 +240,24 @@ pub fn ship_helper_stderr(helper: &'static str, stderr: Option<impl Read + Send 
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn ship_helper_lines(queue: &ShipQueue, helper: &str, stderr: impl Read) {
-    for line in BufReader::new(stderr).split(b'\n') {
-        let Ok(line) = line else {
-            return;
-        };
-        let text = String::from_utf8_lossy(&line);
-        let text = text.trim_end();
-        if !text.is_empty() {
-            helper_line(queue, helper, text);
+    let mut stderr = BufReader::new(stderr);
+    let mut line = Vec::new();
+    // Inside a line whose start was shown: the rest of it is passed over.
+    let mut passing = false;
+    loop {
+        line.clear();
+        let limit = MAX_HELPER_LINE_BYTES as u64;
+        match (&mut stderr).take(limit).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let whole = line.last() == Some(&b'\n');
+        if !std::mem::replace(&mut passing, !whole) {
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end();
+            if !text.is_empty() {
+                helper_line(queue, helper, text);
+            }
         }
     }
 }
@@ -411,6 +426,19 @@ mod tests {
             redact("Could not start transient shell (exit 208)"),
             "Could not start transient shell (exit 208)"
         );
+    }
+
+    #[test]
+    fn as39_an_endless_line_is_shown_by_its_start_only() {
+        let queue: &'static ShipQueue = Box::leak(Box::new(ShipQueue::new()));
+        queue.enable();
+        let endless = [&vec![b'x'; 5 * MAX_HELPER_LINE_BYTES][..], b" tail\nnext\n"].concat();
+        ship_helper_lines(queue, "wayland-helper", &endless[..]);
+        let (records, _) = queue.take();
+        assert_eq!(records.len(), 2);
+        assert!(records[0].text.starts_with("xxx"));
+        assert!(records[0].text.len() <= MAX_HELPER_LINE_BYTES);
+        assert_eq!(records[1].text, "next");
     }
 
     #[test]

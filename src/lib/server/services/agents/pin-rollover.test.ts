@@ -7,8 +7,10 @@ import { certificatePin, makeSelfSignedCertificate } from '../../crypto/self-sig
 import type { ServedCertificate } from '../../tls/served-certificate.ts';
 import { listAudit } from '../audit/audit.ts';
 import { updateSetting } from '../settings/settings.ts';
+import { setLocalNetworkModeFromHost } from './local-network-mode-host.ts';
 import { agentConnected, disconnectAgent } from './live-agents.ts';
 import {
+	followNextCertificate,
 	localCertificate,
 	localNetworkModeChanged,
 	localTlsStatus,
@@ -131,5 +133,23 @@ describe('pin rollover (L7)', () => {
 		const { pin } = certificatePin(dev.certificatePem);
 		expect(pinUpdate(database, dev)).toEqual({ type: 'pin-update', next: { kind: 'pin', pin } });
 		expect(localTlsStatus(database, dev).restartNeeded).toBe(false);
+	});
+});
+
+describe('a change made by the server’s own command (SPEC-ADMIN-SAFETY part 2)', () => {
+	it('AS5: connected agents hear the next certificate once, as if Settings had made it', async () => {
+		const { database } = await setUp();
+		const received = connectAgent('desk');
+		const follow = followNextCertificate(database, PLAIN);
+		follow();
+		expect(received).toEqual([]);
+		setLocalNetworkModeFromHost(database, true, KEY, NAMES, NOW);
+		follow();
+		follow();
+		const { pin } = localCertificate(database, KEY, NAMES, NOW);
+		expect(received).toEqual([{ type: 'pin-update', next: { kind: 'pin', pin } }]);
+		setLocalNetworkModeFromHost(database, false, KEY, NAMES, NOW);
+		follow();
+		expect(received.at(-1)).toEqual({ type: 'pin-update', next: { kind: 'public' } });
 	});
 });

@@ -1,6 +1,7 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm';
 import type { Queryable } from '../../database/connection.ts';
 import { agentLogRecords, serverLogRecords } from '../../database/schema.ts';
+import { repeat } from './repeat.ts';
 import { serverLog } from './server-log.ts';
 
 /**
@@ -74,5 +75,5 @@ export function scheduleLogRetention(database: Queryable): void {
 		}
 	};
 	run();
-	setInterval(run, EVERY_MS).unref();
+	repeat('Deleting old log records', EVERY_MS, run);
 }

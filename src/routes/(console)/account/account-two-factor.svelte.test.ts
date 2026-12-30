@@ -36,9 +36,10 @@ beforeEach(() => {
 	);
 });
 
-function show(status: TwoFactorStatus) {
+function show(status: TwoFactorStatus, hasPassword = true) {
 	return render(TwoFactorPanel, {
 		status,
+		hasPassword,
 		email: 'ada@example.com',
 		origin: 'https://bmuster.example.com',
 		now: NOW
@@ -66,7 +67,7 @@ describe('two-factor sign-in on the Account page (SPEC-TWO-FACTOR TF17)', () => 
 			{
 				method: 'POST',
 				url: '/api/account/two-factor',
-				body: { code: '123 456', password: 'correct horse battery' }
+				body: { code: '123 456', current: { kind: 'password', password: 'correct horse battery' } }
 			}
 		]);
 	});
@@ -129,7 +130,10 @@ describe('two-factor sign-in on the Account page (SPEC-TWO-FACTOR TF17)', () => 
 				{
 					method: 'DELETE',
 					url: '/api/account/two-factor',
-					body: { password: 'correct horse battery', code: 'ABCD-EFGH-JKLM-NP20' }
+					body: {
+						current: { kind: 'password', password: 'correct horse battery' },
+						code: 'ABCD-EFGH-JKLM-NP20'
+					}
 				}
 			]);
 	});
@@ -150,5 +154,15 @@ describe('two-factor sign-in on the Account page (SPEC-TWO-FACTOR TF17)', () => 
 		const provider = await show({ kind: 'no-password', providerNames: ['Microsoft 365'] });
 		await expect.element(provider.getByText(/You sign in through Microsoft 365/)).toBeVisible();
 		expect(provider.getByRole('button').elements()).toHaveLength(0);
+	});
+
+	it('AS18: someone with no password is not asked for one', async () => {
+		const screen = await show({ kind: 'off', required: true }, false);
+		await screen.getByRole('button', { name: 'Set up' }).click();
+		await screen.getByLabelText('Code from your authenticator app').fill('123 456');
+		expect(screen.getByLabelText('Your password').elements()).toHaveLength(0);
+		await screen.getByRole('button', { name: 'Turn on' }).click();
+		await expect.element(screen.getByText('Save these recovery codes now')).toBeVisible();
+		expect(calls.at(-1)?.body).toEqual({ code: '123 456', current: { kind: 'none-set' } });
 	});
 });

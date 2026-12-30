@@ -189,3 +189,38 @@ describe('a saved command waiting for approval (SPEC-SAVED-COMMANDS SC23)', () =
 		expect(screen.getByText('Claude Code says:').query()).toBeNull();
 	});
 });
+
+describe('many machines on one approval (SPEC-ADMIN-SAFETY part 1)', () => {
+	const fleet = (count: number): ApprovalView['machines'] =>
+		Array.from({ length: count }, (_, index) => ({
+			id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+			name: `fleet-${String(index + 1)}`,
+			plan: 'runs' as const
+		}));
+
+	it.each([
+		{ count: 10, typed: { kind: 'none' } },
+		{ count: 11, typed: { kind: 'count', count: 11 } }
+	])('AS3: with $count machines the confirmation asks for $typed.kind', async (asked) => {
+		const screen = await render(ApprovalCard, {
+			view: view({ machines: fleet(asked.count) }),
+			now: NOW
+		});
+		const approve = screen.getByRole('button', { name: 'Approve' });
+		await expect.element(approve, { timeout: 3_000 }).toBeEnabled();
+		await approve.click();
+		await expect.poll(() => confirmation.current.kind).toBe('asking');
+		if (confirmation.current.kind !== 'asking') throw new Error('not asking');
+		expect(confirmation.current.typed).toEqual(asked.typed);
+		confirmation.current.answer({ kind: 'no' });
+	});
+
+	it('AS3: every machine is listed on a phone, under a heading that says how many', async () => {
+		await page.viewport(360, 740);
+		const screen = await render(ApprovalCard, { view: view({ machines: fleet(100) }), now: NOW });
+		await expect.element(screen.getByRole('heading', { name: '100 machines' })).toBeVisible();
+		const list = screen.getByRole('list', { name: 'Machines' });
+		expect(list.getByRole('listitem').elements()).toHaveLength(100);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
+	});
+});

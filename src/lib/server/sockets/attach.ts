@@ -7,6 +7,9 @@ import { isSocketRefusal, matchSocketPath, type SocketRoute } from './socket-rou
 /** Every connection is pinged this often; one that misses a pong is dropped. */
 const PING_MS = 30_000;
 
+/** How long a refused client has to read why before the connection is cut. */
+const REFUSED_CLOSE_MS = 5_000;
+
 /** The largest message any socket accepts (a big paste into a terminal fits). */
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 
@@ -44,7 +47,16 @@ export function attachSocketRoutes(
 	pinger.unref();
 
 	server.on('upgrade', (incoming: IncomingMessage, stream: Duplex, head: Buffer) => {
-		if (incoming.headers['sec-websocket-protocol']?.includes('vite-hmr') === true) {
+		// Node stops listening for errors once it hands the stream over, and an error nobody hears
+		// ends the whole server: a client that hangs up now must cost only its own connection.
+		stream.on('error', () => {
+			stream.destroy();
+		});
+		// Vite's own socket, on the dev server only: anyone can send this header to a real one.
+		if (
+			unmatched === 'ignore' &&
+			incoming.headers['sec-websocket-protocol']?.includes('vite-hmr') === true
+		) {
 			return;
 		}
 		upgrade(incoming, stream, head).catch((error: unknown) => {
@@ -89,23 +101,43 @@ export function attachSocketRoutes(
 		sockets.handleUpgrade(incoming, stream, head, (accepted) => {
 			socket = accepted;
 			alive.set(accepted, true);
+			let failed = false;
+			/** One connection's trouble ends that connection, never the server. */
+			const contained = (work: () => void): void => {
+				try {
+					work();
+				} catch (error) {
+					failed = true;
+					serverLog('error', 'relay', `A socket was closed after an error: ${String(error)}`);
+					accepted.close(1011, 'Server error');
+				}
+			};
 			accepted.on('pong', () => {
 				alive.set(accepted, true);
 			});
 			accepted.on('message', (data, isBinary) => {
-				if (isBinary) {
-					session.binary(bytesOf(data));
-				} else {
-					session.message(bytesOf(data).toString('utf8'));
+				if (failed) {
+					return;
 				}
+				contained(() => {
+					if (isBinary) {
+						session.binary(bytesOf(data));
+					} else {
+						session.message(bytesOf(data).toString('utf8'));
+					}
+				});
 			});
 			accepted.on('close', () => {
-				session.close();
+				contained(() => {
+					session.close();
+				});
 			});
 			accepted.on('error', () => {
 				accepted.terminate();
 			});
-			session.open();
+			contained(() => {
+				session.open();
+			});
 		});
 	}
 }
@@ -132,6 +164,10 @@ function reject(stream: Duplex, status: number, body: { reason: string; message:
 		stream.end(
 			`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`
 		);
+		// A client that never hangs up does not keep the connection.
+		setTimeout(() => {
+			stream.destroy();
+		}, REFUSED_CLOSE_MS).unref();
 	}
 }
 

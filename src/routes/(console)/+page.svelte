@@ -10,9 +10,11 @@
 	import Notice from '#lib/ui/notice.svelte';
 	import PageHeader from '#lib/ui/page-header.svelte';
 	import {
+		machinesInGroup,
 		machinesMatching,
 		matchesFilter,
 		toMachineRow,
+		type GroupChoice,
 		type MachineFilter
 	} from '#lib/domain/machines/machine-row.ts';
 	import { LiveStatuses } from '#lib/runes/live-statuses.svelte.ts';
@@ -50,6 +52,35 @@
 
 	let query = $state('');
 	let filter = $state<MachineFilter | null>('all');
+
+	/** The group filter's chip: every machine, the ones in no group, or a group (SPEC-ADMIN-SAFETY part 11). */
+	type GroupChip = 'any' | 'none' | `group:${string}`;
+	let pickedGroup = $state<GroupChip | null>('any');
+	/** `any` again when the group picked is deleted or empties while the page is open. */
+	const groupChip = $derived<GroupChip>(
+		pickedGroup === 'none' || data.groups.some((group) => `group:${group.id}` === pickedGroup)
+			? (pickedGroup ?? 'any')
+			: 'any'
+	);
+	const groupChoice = $derived<GroupChoice>(
+		groupChip === 'any' || groupChip === 'none'
+			? { kind: groupChip }
+			: { kind: 'group', id: groupChip.slice('group:'.length) }
+	);
+	const inGroup = $derived(machinesInGroup(rows, data.groups, groupChoice));
+	/** Only an admin sees every group, so only an admin can be told a machine is in none. */
+	const ungrouped = $derived(
+		data.user.role === 'admin' ? machinesInGroup(rows, data.groups, { kind: 'none' }).length : 0
+	);
+	const groupOptions = $derived<{ value: GroupChip; label: string; count: number }[]>([
+		{ value: 'any', label: 'All groups', count: rows.length },
+		...data.groups.map((group) => ({
+			value: `group:${group.id}` as const,
+			label: group.name,
+			count: group.machineIds.length
+		})),
+		...(ungrouped > 0 ? [{ value: 'none' as const, label: 'No group', count: ungrouped }] : [])
+	]);
 
 	// The view this browser picked before; read after mount (the server cannot see it).
 	let picked = $state<MachinesView | undefined>(undefined);
@@ -89,7 +120,7 @@
 	const visible = $derived(
 		selection.active
 			? machinesMatching(rows, query, 'all').filter((row) => selection.matches(row, groups))
-			: machinesMatching(rows, query, filter ?? 'all')
+			: machinesMatching(inGroup, query, filter ?? 'all')
 	);
 
 	const ticks: TickBoxes = $derived(
@@ -137,20 +168,23 @@
 		const search = new URLSearchParams({
 			...(query.trim() === '' ? {} : { search: query.trim() }),
 			...(filter === null || filter === 'all' ? {} : { filter }),
+			...(groupChoice.kind === 'any'
+				? {}
+				: { group: groupChoice.kind === 'none' ? 'none' : groupChoice.id }),
 			...(view === 'table' ? { sort: sort.column, direction: sort.direction } : {})
 		}).toString();
 		return `${resolve('/api/exports/machines')}${search === '' ? '' : `?${search}`}`;
 	});
 
 	// A new search or filter starts the list again from the first batch.
-	const resetKey = $derived(`${filter ?? 'all'}|${query}`);
+	const resetKey = $derived(`${filter ?? 'all'}|${groupChip}|${query}`);
 
 	const counts = $derived({
-		all: rows.length,
-		online: rows.filter((row) => matchesFilter(row, 'online')).length,
-		offline: rows.filter((row) => matchesFilter(row, 'offline')).length,
-		attention: rows.filter((row) => matchesFilter(row, 'attention')).length,
-		'low-disk': rows.filter((row) => matchesFilter(row, 'low-disk')).length
+		all: inGroup.length,
+		online: inGroup.filter((row) => matchesFilter(row, 'online')).length,
+		offline: inGroup.filter((row) => matchesFilter(row, 'offline')).length,
+		attention: inGroup.filter((row) => matchesFilter(row, 'attention')).length,
+		'low-disk': inGroup.filter((row) => matchesFilter(row, 'low-disk')).length
 	});
 
 	const filters = $derived(
@@ -193,7 +227,13 @@
 				size="compact"
 				type="button"
 				onclick={() => {
-					selection.start();
+					selection.start(
+						groups.some((group) => `group:${group.id}` === groupChip) &&
+							groupChip !== 'any' &&
+							groupChip !== 'none'
+							? [groupChip]
+							: []
+					);
 				}}>Select</Button
 			>
 		{/if}
@@ -266,6 +306,18 @@
 				</p>
 			{/if}
 		{:else}
+			{#if data.groups.length > 0}
+				<ChipGroup
+					label="Filter by group"
+					options={groupOptions}
+					bind:value={
+						() => groupChip,
+						(next: GroupChip | null) => {
+							pickedGroup = next;
+						}
+					}
+				/>
+			{/if}
 			<ChipGroup label="Filter machines" options={filters} bind:value={filter} />
 		{/if}
 	</div>

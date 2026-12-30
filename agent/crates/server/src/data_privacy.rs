@@ -40,23 +40,37 @@ fn tightened(mode: u32, private: u32) -> Option<u32> {
 }
 
 /// Tightens the data folder to `0700` and `server.env` to `0600` when
-/// either is looser, saying so; the owner may always do this.
+/// either is looser, saying so; the owner may always do this. Root does it
+/// too, in a folder the service account controls, so a link is never
+/// followed: each is opened as itself and changed through that handle.
 #[cfg(unix)]
 pub fn repair(data: &Path) -> Result<()> {
     use anyhow::Context as _;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt as _;
+    use std::fs::{OpenOptions, Permissions};
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 
-    for (path, private) in [
-        (data.to_path_buf(), 0o700),
-        (data.join(crate::layout::ENV_FILE), 0o600),
+    for (path, private, kind) in [
+        (data.to_path_buf(), 0o700, libc::O_DIRECTORY),
+        (data.join(crate::layout::ENV_FILE), 0o600, 0),
     ] {
-        let Ok(metadata) = fs::metadata(&path) else {
-            continue;
+        let opened = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | kind)
+            .open(&path);
+        let file = match opened {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                eprintln!(
+                    "bmuster-server: left the permissions of {} alone: {e}",
+                    path.display()
+                );
+                continue;
+            }
         };
-        let mode = metadata.permissions().mode() & 0o777;
+        let mode = file.metadata()?.permissions().mode() & 0o777;
         if let Some(wanted) = tightened(mode, private) {
-            fs::set_permissions(&path, fs::Permissions::from_mode(wanted))
+            file.set_permissions(Permissions::from_mode(wanted))
                 .with_context(|| format!("could not make {} private", path.display()))?;
             eprintln!(
                 "bmuster-server: {} was readable by others ({mode:o}); it is now {wanted:o}",
@@ -99,5 +113,26 @@ mod tests {
         assert_eq!(mode(&data), 0o700);
         assert_eq!(mode(&env_file), 0o600);
         fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// AS22: root repairs a folder the service account can write to.
+    #[cfg(unix)]
+    #[test]
+    fn as22_a_link_in_place_of_the_settings_is_never_followed() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = crate::layout::tests::scratch("data-privacy-link");
+        let data = root.join("data");
+        fs::create_dir(&data).unwrap();
+        let elsewhere = root.join("passwd");
+        fs::write(&elsewhere, "x").unwrap();
+        fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, data.join(crate::layout::ENV_FILE)).unwrap();
+
+        lock(&data).unwrap();
+
+        let mode = fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644);
+        fs::remove_dir_all(&root).unwrap();
     }
 }

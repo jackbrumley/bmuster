@@ -1,5 +1,6 @@
 import { COMMAND_LIMITS } from '#lib/domain/commands/commands.ts';
 import type { Queryable } from '../../database/connection.ts';
+import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import {
 	closeUnfinishedMachines,
@@ -34,7 +35,7 @@ export function scheduleCommandOutputRetention(database: Queryable): void {
 		}
 	};
 	run();
-	setInterval(run, EVERY_MS).unref();
+	repeat('Deleting old command output', EVERY_MS, run);
 }
 
 /**

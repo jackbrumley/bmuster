@@ -64,11 +64,13 @@ function renderPage(commands: CommandSelection = ALLOWED) {
 			securityAlerts: [],
 			unknownProxy: null,
 			hosting: null,
+			backups: null,
 			signedIn: true,
 			now: NOW,
 			rollout: { kind: 'none' },
 			view: { kind: 'machines', machines: MACHINES },
 			commands,
+			groups: commands.kind === 'allowed' ? commands.groups.slice(1) : [],
 			donate: { kind: 'hidden' }
 		}
 	});
@@ -214,5 +216,21 @@ describe('select mode (SPEC-COMMANDS C1–C5)', () => {
 		await expect.element(all).toHaveTextContent('Select all 3 · 1 you cannot run commands on');
 		await all.click();
 		await expect.element(screen.getByText('3 selected')).toBeVisible();
+	});
+});
+
+describe('select mode starts from the group shown (SPEC-ADMIN-SAFETY part 11)', () => {
+	it('AS15: Select keeps the group picked in the filter', async () => {
+		const screen = await renderPage();
+		await screen
+			.getByRole('group', { name: 'Filter by group' })
+			.getByRole('button', { name: /^Linux Web Servers/ })
+			.click();
+		await screen.getByRole('button', { name: 'Select', exact: true }).click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Linux Web Servers' }))
+			.toHaveAttribute('aria-pressed', 'true');
+		await expect.element(screen.getByText('Web 1').first()).toBeVisible();
+		await expect.element(screen.getByText('Laptop 1')).not.toBeInTheDocument();
 	});
 });

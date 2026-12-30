@@ -8,8 +8,8 @@ import type { CommandOsFamily, CommandShell } from './commands.ts';
 import type { SavedRunMark } from './saved-commands.ts';
 
 export const ASSISTANT_RUN_LIMITS = {
-	/** Machines in one request (approval fatigue, SPEC-MCP 11.3). */
-	maxMachines: 10,
+	/** Machines in one request; above COMMAND_LIMITS.typedCountAbove the approver types the count (SPEC-ADMIN-SAFETY part 1). */
+	maxMachines: 100,
 	/** A request nobody decides on expires this long after it was made (M21). */
 	expiresMs: 10 * 60_000,
 	/** The longest wait a `get_command_result` call may ask for, in seconds (M23, 4.4). */

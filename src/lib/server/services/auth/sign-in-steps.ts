@@ -40,7 +40,17 @@ export function sessionOrChallenge(
 	const step = secondStepFor(database, user);
 	return step === 'none'
 		? { kind: 'session', session: startSession(database, user.id, false, client, now) }
-		: { kind: 'challenge', challenge: startChallenge(database, user.id, step, false, client, now) };
+		: {
+				kind: 'challenge',
+				challenge: startChallenge(
+					database,
+					user.id,
+					step,
+					{ method: 'password', remember: false },
+					client,
+					now
+				)
+			};
 }
 
 /**

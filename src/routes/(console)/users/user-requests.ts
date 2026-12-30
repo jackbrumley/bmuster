@@ -19,7 +19,11 @@ type UserUpdate =
 			action: 'set-own-password';
 			current: { kind: 'password'; password: string } | { kind: 'none-set' };
 			password: string;
-	  };
+	  }
+	| { action: 'use-provider-only' };
+
+/** What the Edit form does to how a member signs in (SPEC-ADMIN-SAFETY part 12). */
+export type SignInChange = 'keep' | 'invite' | 'password' | 'provider';
 
 export async function updateUser(id: string, update: UserUpdate): Promise<ApiResult<UserView>> {
 	const result = await apiRequest({
@@ -36,6 +40,7 @@ export async function addUser(input: {
 	email: string;
 	role: ConsoleRole;
 	signIn: SignInChoice;
+	userGroupIds: string[];
 }): Promise<ApiResult<{ user: UserView; invitation: Invitation; seesMachines: boolean }>> {
 	return apiRequest({
 		method: 'POST',

@@ -8,6 +8,7 @@ import { userIdentities } from '../../database/schema.ts';
 import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { openSecret, sealSecret } from '../../crypto/secret-box.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { serverLog } from '../logs/server-log.ts';
 import {
 	findUserByEmail,
 	findUserById,
@@ -19,7 +20,10 @@ import {
 import type { SignInClient } from './client.ts';
 import { providerForSignIn, type ProviderForSignIn } from './identity-providers.ts';
 import { recheckRefusal, type ConsoleCaller, type RecheckRefused } from './recheck.ts';
+import { getSetting } from '../settings/settings.ts';
 import { pruneSessions, startSession, type StartedSession } from './sessions.ts';
+import { startChallenge, type StartedChallenge } from './sign-in-challenges.ts';
+import { secondStepFor } from './sign-in-steps.ts';
 
 /**
  * "Continue with <provider>" (SPEC-SIGN-IN S10): the authorisation code flow
@@ -33,6 +37,9 @@ import { pruneSessions, startSession, type StartedSession } from './sessions.ts'
  * invite); failing that, the provider's new-people mode decides. An account in
  * use is never linked by email: whoever controls the provider, or an address
  * there, would own it. Its owner links the provider from Account instead.
+ *
+ * A sign-in ends in a session, or, when the server also asks after a provider, in the two-factor
+ * step first (SPEC-ADMIN-SAFETY part 13).
  *
  * Linking from Account (SPEC-PHONE-SESSIONS part G) is the same flow with
  * another purpose, sealed in the cookie with the person's id. It never signs
@@ -54,10 +61,17 @@ export function flowCookieOptions() {
 }
 
 /** Finds the provider's endpoints and keys. Tests pass one that allows a local http issuer. */
-export type Discover = (provider: ProviderForSignIn) => Promise<oidc.Configuration>;
+export type Discover = (
+	provider: Pick<ProviderForSignIn, 'issuer' | 'clientId' | 'clientSecret'>
+) => Promise<oidc.Configuration>;
+
+/** Longer than a working provider takes, short enough for someone waiting on Save. */
+const DISCOVERY_TIMEOUT_SECONDS = 10;
 
 export const discoverProvider: Discover = (provider) =>
-	oidc.discovery(new URL(provider.issuer), provider.clientId, provider.clientSecret);
+	oidc.discovery(new URL(provider.issuer), provider.clientId, provider.clientSecret, undefined, {
+		timeout: DISCOVERY_TIMEOUT_SECONDS
+	});
 
 const purposeSchema = z.discriminatedUnion('kind', [
 	z.object({
@@ -88,6 +102,8 @@ type FlowOptions = { secretsKey: Buffer; redirectUri: string; discover: Discover
 
 const UNAVAILABLE = 'That sign-in option is not available. Use another, or ask an admin.';
 const FAILED = 'Sign-in with that provider did not work. Try again, or ask an admin.';
+const TOO_LATE = 'That sign-in took too long or was started elsewhere. Try again.';
+const LATE_REASON = 'flow-missing-or-expired';
 const LINK_FAILED = 'Linking that provider did not work. Try again from Account.';
 
 export function startOidcSignIn(
@@ -175,6 +191,8 @@ async function startFlow(
 
 export type OidcOutcome =
 	| { kind: 'signed-in'; user: ConsoleUser; session: StartedSession; returnTo: string }
+	/** The code or set-up step comes first (SPEC-ADMIN-SAFETY part 13). */
+	| { kind: 'second-step'; challenge: StartedChallenge; returnTo: string }
 	| { kind: 'linked' }
 	| Refused;
 
@@ -223,12 +241,14 @@ export async function completeOidc(
 	};
 
 	const flow = openFlow(options.flowCookie, options.secretsKey);
-	if (flow?.providerId !== provider.id || flow.expiresAtMs <= now) {
-		return refuseSignIn(
-			'flow-missing-or-expired',
-			'That sign-in took too long or was started elsewhere. Try again.',
-			provider.name
-		);
+	if (flow === undefined) {
+		// Nothing was started here, so nothing failed: anyone can open this address, and an audit
+		// entry each time would let a stranger fill the log.
+		serverLog('info', 'auth', `A provider sign-in without its cookie, from ${options.client.ip}.`);
+		return { kind: 'refused', purpose: 'sign-in', message: TOO_LATE, reason: LATE_REASON };
+	}
+	if (flow.providerId !== provider.id || flow.expiresAtMs <= now) {
+		return refuseSignIn(LATE_REASON, TOO_LATE, provider.name);
 	}
 	const { purpose } = flow;
 	switch (purpose.kind) {
@@ -326,6 +346,13 @@ function signInAs(
 	client: SignInClient,
 	now: number
 ): OidcOutcome {
+	const { returnTo, remember } = purpose;
+	const step = getSetting(database, 'providerTwoFactor') ? secondStepFor(database, user) : 'none';
+	if (step !== 'none') {
+		const first = { method: provider.name, remember };
+		const challenge = startChallenge(database, user.id, step, first, client, now);
+		return { kind: 'second-step', challenge, returnTo };
+	}
 	const session = database.transaction((transaction) => {
 		pruneSessions(transaction, now);
 		markSignedIn(transaction, user.id, now);
@@ -340,9 +367,9 @@ function signInAs(
 			},
 			now
 		);
-		return startSession(transaction, user.id, purpose.remember, client, now);
+		return startSession(transaction, user.id, remember, client, now);
 	});
-	return { kind: 'signed-in', user, session, returnTo: purpose.returnTo };
+	return { kind: 'signed-in', user, session, returnTo };
 }
 
 /** Links the account at the provider to the person who asked, unless it is somebody else's. */

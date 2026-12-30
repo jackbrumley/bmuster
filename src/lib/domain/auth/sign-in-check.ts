@@ -45,3 +45,6 @@ export type RecheckNeeded = {
 	ask: 'password' | 'code' | 'sign-in-again';
 	answer: 'first' | 'with-request';
 };
+
+/** What someone gave to change how they sign in: their current password, or that they have none. */
+export type CurrentPassword = { kind: 'password'; password: string } | { kind: 'none-set' };

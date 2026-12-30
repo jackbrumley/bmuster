@@ -47,5 +47,7 @@ export const signInChallenges = sqliteTable('sign_in_challenges', {
 	ip: text().notNull(),
 	userAgent: text().notNull(),
 	/** Keep me signed in, as ticked with the password: the session the last step starts takes it. */
-	remember: integer({ mode: 'boolean' }).notNull().default(false)
+	remember: integer({ mode: 'boolean' }).notNull().default(false),
+	/** The first step, for Activity: `password`, or the provider's name (SPEC-ADMIN-SAFETY part 13). */
+	method: text().notNull().default('password')
 });

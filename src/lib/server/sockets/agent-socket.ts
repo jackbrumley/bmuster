@@ -30,6 +30,8 @@ const AGENT_SOCKET_PATH = '/agent/v1/socket';
  */
 export const agentSocketRoute = defineSocketRoute<{
 	machineId: string;
+	/** The address the agent asked for (SPEC-ADMIN-SAFETY part 9). */
+	host: string | null;
 	peer: LivePeer | undefined;
 }>({
 	path: AGENT_SOCKET_PATH,
@@ -52,7 +54,11 @@ export const agentSocketRoute = defineSocketRoute<{
 				message: agent.message
 			});
 		}
-		return Promise.resolve({ machineId: agent.machineId, peer: undefined });
+		return Promise.resolve({
+			machineId: agent.machineId,
+			host: request.headers.get('host'),
+			peer: undefined
+		});
 	},
 	open(peer) {
 		const live: LivePeer = {
@@ -75,7 +81,7 @@ export const agentSocketRoute = defineSocketRoute<{
 		}
 		// Every connection hears the stay-awake setting, so a change made while it was offline lands.
 		live.send(powerPolicyOnConnect(database, peer.context.machineId));
-		socketOpened(database, peer.context.machineId, now);
+		socketOpened(database, peer.context.machineId, peer.context.host, now);
 		serverLog('info', 'agents', 'Live socket opened.', peer.context.machineId, now);
 	},
 	message(peer, data) {

@@ -3,7 +3,7 @@ import type { AppDatabase } from '../../database/connection.ts';
 import { findUserById, type UserRow } from '../users/users.ts';
 import type { SignInClient } from './client.ts';
 import type { StartedSession } from './sessions.ts';
-import { findChallenge, type SignInStep } from './sign-in-challenges.ts';
+import { findChallenge, type FirstStep, type SignInStep } from './sign-in-challenges.ts';
 import { finishSignIn } from './sign-in-steps.ts';
 import {
 	confirmTotpSetUp,
@@ -16,7 +16,7 @@ import {
 } from './two-factor.ts';
 
 /**
- * The two step pages after a right password (SPEC-TWO-FACTOR 2.4, 2.5). Each needs the
+ * The two step pages after a right password, or a provider's word (SPEC-TWO-FACTOR 2.4, 2.5). Each needs the
  * challenge cookie for its own step; an expired, used or unknown one is `timed-out`, and the
  * page sends the person back to sign in.
  */
@@ -26,7 +26,7 @@ const WRONG_CODE = 'That code is not right. Try the newest code from your app, o
 type Timed = { kind: 'timed-out' };
 
 /**
- * The person behind a live challenge for this step, and whether they asked to be kept signed in;
+ * The person behind a live challenge for this step, and how they began;
  * a disabled person has no challenge.
  */
 function challengedUser(
@@ -34,13 +34,13 @@ function challengedUser(
 	token: string,
 	step: SignInStep,
 	now: number
-): { user: UserRow; remember: boolean } | undefined {
+): { user: UserRow; first: FirstStep } | undefined {
 	const found = findChallenge(database, token, step, now);
 	if (found.kind === 'none') {
 		return undefined;
 	}
 	const user = findUserById(database, found.userId);
-	return user?.disabledAt !== null ? undefined : { user, remember: found.remember };
+	return user?.disabledAt !== null ? undefined : { user, first: found.first };
 }
 
 /** The code step (TF5, TF6, TF10): an authenticator code or a recovery code. */
@@ -56,7 +56,7 @@ export function answerCodeStep(
 	if (challenged === undefined) {
 		return { kind: 'timed-out' };
 	}
-	const { user, remember } = challenged;
+	const { user, first } = challenged;
 	const trying: AttemptContext = {
 		ip: client.ip,
 		counter: 'sign-in',
@@ -86,8 +86,8 @@ export function answerCodeStep(
 					session: finishSignIn(
 						transaction,
 						user,
-						'password and recovery code',
-						remember,
+						`${first.method} and recovery code`,
+						first.remember,
 						client,
 						now
 					)
@@ -98,8 +98,8 @@ export function answerCodeStep(
 					session: finishSignIn(
 						transaction,
 						user,
-						'password and authenticator code',
-						remember,
+						`${first.method} and authenticator code`,
+						first.remember,
 						client,
 						now
 					)
@@ -144,12 +144,12 @@ export async function answerSetUpStep(
 	if (challenged === undefined) {
 		return { kind: 'timed-out' };
 	}
-	const { user, remember } = challenged;
+	const { user, first } = challenged;
 	const result = await confirmTotpSetUp(
 		database,
 		secretsKey,
 		user,
-		{ code: typed, password: { kind: 'just-typed' } },
+		{ code: typed, proof: { kind: 'just-signed-in' } },
 		{ ip: client.ip, where: 'sign-in' },
 		now
 	);
@@ -157,7 +157,14 @@ export async function answerSetUpStep(
 		return { kind: 'refused', message: result.message };
 	}
 	const session = database.transaction((transaction) =>
-		finishSignIn(transaction, user, 'password, then set up two-factor', remember, client, now)
+		finishSignIn(
+			transaction,
+			user,
+			`${first.method}, then set up two-factor`,
+			first.remember,
+			client,
+			now
+		)
 	);
 	return { kind: 'signed-in', session, recoveryCodes: result.recoveryCodes, email: user.email };
 }

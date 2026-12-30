@@ -204,6 +204,11 @@ function approvalReasons(
 			: [
 					`${principal.user.name} cannot run commands on ${lacking.map((id) => names.get(id) ?? 'a removed machine').join(', ')}`
 				]),
+		...(machineIds.length <= SAVED_COMMAND_LIMITS.unattendedMachines
+			? []
+			: [
+					`it names ${String(machineIds.length)} machines, and at most ${String(SAVED_COMMAND_LIMITS.unattendedMachines)} run without approval`
+				]),
 		...(unattendedLeft(database, principal.grantId, now) > 0
 			? []
 			: [

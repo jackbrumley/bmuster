@@ -10,7 +10,7 @@ use crate::launcher::Launcher;
 use crate::layout::{Layout, LOG_FILE};
 use anyhow::{bail, Context as _, Result};
 use bmuster_service::windows::{
-    self as service, status, Account, Grant, Rights, ServiceSpec, LOCAL_SERVICE_SID,
+    self as service, status, Account, Grant, Rights, ServiceSpec, LOCAL_SERVICE_SID, USERS_SID,
 };
 use std::ffi::OsString;
 use std::fs::File;
@@ -51,6 +51,19 @@ pub fn data_grants() -> Vec<Grant> {
         sid: LOCAL_SERVICE_SID,
         rights: Rights::Modify,
     }]
+}
+
+/// The program folder: everyone may run what is in it, and only SYSTEM and
+/// administrators may change it, as under Program Files. A folder somewhere
+/// else would inherit rules that let any user of the computer replace what
+/// the updater runs as SYSTEM (SPEC-ADMIN-SAFETY part 14).
+pub fn program_grants() -> Vec<Grant> {
+    [LOCAL_SERVICE_SID, USERS_SID]
+        .map(|sid| Grant {
+            sid,
+            rights: Rights::ReadExecute,
+        })
+        .into()
 }
 
 pub fn firewall_rule_arguments(port: u16) -> Vec<String> {
@@ -321,6 +334,10 @@ mod tests {
         assert_eq!(
             service::restricted_dir_sddl(&data_grants()),
             "O:S-1-5-32-544D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)(A;OICI;0x1301bf;;;S-1-5-19)"
+        );
+        assert_eq!(
+            service::restricted_dir_sddl(&program_grants()),
+            "O:S-1-5-32-544D:P(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)(A;OICI;0x1200a9;;;S-1-5-19)(A;OICI;0x1200a9;;;S-1-5-32-545)"
         );
         assert_eq!(
             firewall_rule_arguments(8443).join(" "),

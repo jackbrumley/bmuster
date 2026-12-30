@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import { fail, redirect } from '@sveltejs/kit';
 import { emailSchema } from '#lib/schemas/auth/sign-in.ts';
 import { database } from '#lib/server/database/app-database.ts';
@@ -20,6 +21,9 @@ export const load: PageServerLoad = page.public(({ locals }) => {
 	return { emailReady: emailReadiness(database).kind === 'ready' };
 });
 
+/** Longer than the work takes, so the time to answer does not say whether the account exists. */
+const ANSWER_AFTER_MS = 400;
+
 export const actions = {
 	default: page.public(async ({ request }) => {
 		const data = await request.formData();
@@ -28,7 +32,9 @@ export const actions = {
 		if (!parsed.success) {
 			return fail(400, { email, message: 'Enter the email address you sign in with.' });
 		}
+		const answerAt = performance.now() + ANSWER_AFTER_MS;
 		const result = requestPasswordReset(database, parsed.data, env.secretsKey, Date.now());
+		await setTimeout(Math.max(0, answerAt - performance.now()));
 		switch (result.kind) {
 			case 'email-off':
 				return fail(409, {

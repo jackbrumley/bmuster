@@ -64,7 +64,7 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('P1: is online while the socket is open, whatever the last check-in', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		vi.advanceTimersByTime(3_600_000);
 		expect(statusAt(database, machineId, Date.now())).toEqual({ kind: 'online' });
 	});
@@ -72,7 +72,7 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('P2, P9: shows reconnecting at once, then offline once the socket has been gone for the 60 s grace, since it closed', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		const closedAt = NOW + 1000;
 		vi.setSystemTime(closedAt);
 		const closing = published(() => {
@@ -104,11 +104,11 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('P3, P9: a reconnect within the grace is a blip: reconnecting, then online, and nothing recorded', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		const events = published(() => {
 			socketClosed(database, machineId, NOW);
 			vi.advanceTimersByTime(30_000);
-			socketOpened(database, machineId, Date.now());
+			socketOpened(database, machineId, null, Date.now());
 			vi.advanceTimersByTime(10 * PRESENCE_GRACE_MS);
 		});
 		expect(events).toEqual([
@@ -127,13 +127,13 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('P2, P6: coming back after going offline is recorded and published once', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		socketClosed(database, machineId, NOW);
 		vi.advanceTimersByTime(PRESENCE_GRACE_MS);
 		vi.advanceTimersByTime(600_000);
 		const backAt = Date.now();
 		const events = published(() => {
-			socketOpened(database, machineId, backAt);
+			socketOpened(database, machineId, null, backAt);
 		});
 		expect(events).toEqual([
 			{ machineId, status: { kind: 'online' }, atIso: new Date(backAt).toISOString() }
@@ -146,7 +146,7 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 		expect(raisedEvents(database)).toContainEqual({ kind: 'machine-online', machineId });
 		// Its next blip is a blip again.
 		socketClosed(database, machineId, backAt);
-		socketOpened(database, machineId, backAt + 5000);
+		socketOpened(database, machineId, null, backAt + 5000);
 		vi.advanceTimersByTime(10 * PRESENCE_GRACE_MS);
 		expect(presenceAudit(database, machineId)).toHaveLength(2);
 	});
@@ -212,7 +212,7 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 			sinceIso: new Date(NOW - 5000).toISOString()
 		});
 		vi.advanceTimersByTime(20_000);
-		socketOpened(database, back, Date.now());
+		socketOpened(database, back, null, Date.now());
 		vi.advanceTimersByTime(10 * PRESENCE_GRACE_MS);
 		expect(statusAt(database, back, Date.now())).toEqual({ kind: 'online' });
 		expect(presenceAudit(database, back)).toEqual([]);
@@ -236,9 +236,9 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('P9: a newer connection replacing an open one publishes nothing', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		const events = published(() => {
-			socketOpened(database, machineId, NOW + 1000);
+			socketOpened(database, machineId, null, NOW + 1000);
 		});
 		expect(events).toEqual([]);
 	});
@@ -246,7 +246,7 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('P9: a session refused while the socket is gone says reconnecting during the grace, offline after it', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		socketClosed(database, machineId, NOW);
 		expect(unreachableMessage(machineId, NOW + PRESENCE_GRACE_MS - 1)).toBe(
 			'This machine is reconnecting. Try again in a moment.'
@@ -258,7 +258,7 @@ describe('presence from the live socket (SPEC-PRESENCE)', () => {
 	it('records nothing for a machine removed during the grace', () => {
 		const database = testDatabase();
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		socketClosed(database, machineId, NOW);
 		removeMachine(database, machineId, crypto.randomUUID(), NOW + 1000);
 		const events = published(() => {
@@ -283,10 +283,10 @@ describe('presence notifications (SPEC-PRESENCE P6)', () => {
 
 	function goOfflineAndBack(database: AppDatabase): void {
 		const { machineId } = enrolFakeAgent(database, NOW);
-		socketOpened(database, machineId, NOW);
+		socketOpened(database, machineId, null, NOW);
 		socketClosed(database, machineId, NOW);
 		vi.advanceTimersByTime(PRESENCE_GRACE_MS);
-		socketOpened(database, machineId, Date.now());
+		socketOpened(database, machineId, null, Date.now());
 	}
 
 	it('emails nobody unless a rule picks the event', async () => {
@@ -325,5 +325,21 @@ describe('presence notifications (SPEC-PRESENCE P6)', () => {
 			'machine-offline@example.test: Offline: Test machine',
 			'machine-online@example.test: Back online: Test machine'
 		]);
+	});
+});
+
+describe('the address an agent uses (SPEC-ADMIN-SAFETY part 9)', () => {
+	it('AS13: a live connection records its host name, and nothing that is not one', () => {
+		const database = testDatabase();
+		const { machineId } = enrolFakeAgent(database, NOW);
+		const recorded = (host: string | null) => {
+			socketOpened(database, machineId, host, NOW);
+			return database.select().from(machines).where(eq(machines.id, machineId)).get()
+				?.connectedHost;
+		};
+		expect(recorded('BM.example.com:8443')).toBe('bm.example.com:8443');
+		expect(recorded('[fd00::5]:3000')).toBe('[fd00::5]:3000');
+		expect(recorded('<script>')).toBeNull();
+		expect(recorded(null)).toBeNull();
 	});
 });

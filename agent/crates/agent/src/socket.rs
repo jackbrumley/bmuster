@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tungstenite::client::IntoClientRequest as _;
 use tungstenite::handshake::HandshakeError;
 use tungstenite::http::HeaderValue;
-use tungstenite::protocol::CloseFrame;
+use tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Connector, Message, WebSocket};
 
@@ -35,6 +35,20 @@ const STABLE_AFTER: Duration = Duration::from_secs(30);
 const MIN_WATCH_INTERVAL_MS: u64 = 500;
 /// Close reason the server uses when the machine is removed.
 const REVOKED_CLOSE_REASON: &str = "revoked";
+
+/// The largest message taken on the live socket. The largest the server sends
+/// is a session's ticket with its command (at most 8,000 characters).
+const LIVE_MESSAGE_BYTES: usize = 1024 * 1024;
+/// The largest message taken on a session's own socket: what the server
+/// takes from a browser and passes on. A files chunk is 8 MB.
+pub const SESSION_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Both limits, so no message is larger however it is cut into frames.
+pub fn limited_to(bytes: usize) -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(bytes))
+        .max_frame_size(Some(bytes))
+}
 
 pub type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
@@ -146,19 +160,25 @@ pub fn tcp_of(socket: &mut Socket) -> Result<&mut TcpStream> {
 
 /// Opens the live socket, following a planned certificate change (L7).
 fn connect(session: &Session) -> Result<Connect> {
-    connect_to(session, SOCKET_PATH)
+    connect_to(session, SOCKET_PATH, LIVE_MESSAGE_BYTES)
 }
 
 /// Opens a signed socket at `path` (the live socket or a session's own),
-/// following a planned certificate change (L7).
-pub fn connect_to(session: &Session, path: &str) -> Result<Connect> {
+/// following a planned certificate change (L7). A message over
+/// `max_message` bytes ends the connection.
+pub fn connect_to(session: &Session, path: &str, max_message: usize) -> Result<Connect> {
     session
         .transport
-        .exchange(|channel| connect_with(session, channel, path))
+        .exchange(|channel| connect_with(session, channel, path, max_message))
 }
 
 /// Opens a socket with a signed upgrade request (`GET`, empty body).
-fn connect_with(session: &Session, channel: &Channel, path: &str) -> Result<Connect> {
+fn connect_with(
+    session: &Session,
+    channel: &Channel,
+    path: &str,
+    max_message: usize,
+) -> Result<Connect> {
     let server = &session.transport.server;
     let mut request = server
         .ws_url(path)
@@ -178,7 +198,12 @@ fn connect_with(session: &Session, channel: &Channel, path: &str) -> Result<Conn
         .headers_mut()
         .insert("user-agent", HeaderValue::from_static(USER_AGENT));
     let connector = Connector::Rustls(channel.websocket_tls.clone());
-    let result = tungstenite::client_tls_with_config(request, tcp, None, Some(connector));
+    let result = tungstenite::client_tls_with_config(
+        request,
+        tcp,
+        Some(limited_to(max_message)),
+        Some(connector),
+    );
     drop(signed);
 
     let mut socket = match result {

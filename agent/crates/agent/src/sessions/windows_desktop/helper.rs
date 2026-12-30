@@ -14,7 +14,7 @@ use super::super::desktop;
 use super::super::fail;
 use crate::client::Session;
 use crate::identity;
-use crate::socket::{connect_to, Connect, Socket};
+use crate::socket::{connect_to, Connect, Socket, SESSION_MESSAGE_BYTES};
 use crate::worker;
 use anyhow::{anyhow, Context as _, Result};
 use bmuster_desktop::winsession::handoff::{read_message, write_message, FromHelper, ToHelper};
@@ -214,7 +214,7 @@ fn open_socket(session: &Session, session_id: &str) -> Result<Socket> {
     let path = session_socket_path(session_id);
     let mut attempt = 1;
     loop {
-        match connect_to(session, &path) {
+        match connect_to(session, &path, SESSION_MESSAGE_BYTES) {
             Ok(Connect::Open(socket)) => return Ok(*socket),
             Ok(Connect::Revoked(message)) => {
                 anyhow::bail!("the server refused the session socket: {message}")

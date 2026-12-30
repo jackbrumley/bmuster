@@ -86,7 +86,7 @@ describe('setting up two-factor (SPEC-TWO-FACTOR TF2, TF3, TF9)', () => {
 			user,
 			{
 				code: right === '000000' ? '111111' : '000000',
-				password: { kind: 'given', password: PASSWORD }
+				proof: { kind: 'password', password: PASSWORD }
 			},
 			{ ip: CLIENT.ip, where: 'account' },
 			NOW
@@ -96,7 +96,7 @@ describe('setting up two-factor (SPEC-TWO-FACTOR TF2, TF3, TF9)', () => {
 			database,
 			SECRETS_KEY,
 			user,
-			{ code: right, password: { kind: 'given', password: 'not the password' } },
+			{ code: right, proof: { kind: 'password', password: 'not the password' } },
 			{ ip: CLIENT.ip, where: 'account' },
 			NOW
 		);
@@ -119,7 +119,7 @@ describe('setting up two-factor (SPEC-TWO-FACTOR TF2, TF3, TF9)', () => {
 				database,
 				SECRETS_KEY,
 				user,
-				{ code, password: { kind: 'just-typed' } },
+				{ code, proof: { kind: 'just-signed-in' } },
 				{ ip: CLIENT.ip, where: 'sign-in' },
 				NOW
 			);
@@ -198,7 +198,7 @@ describe('turning off and new recovery codes (TF11, TF12)', () => {
 			database,
 			SECRETS_KEY,
 			user,
-			{ password: PASSWORD, code: codeFor(database, user.id, at) },
+			{ current: { kind: 'password', password: PASSWORD }, code: codeFor(database, user.id, at) },
 			CLIENT.ip,
 			at
 		);
@@ -221,7 +221,7 @@ describe('turning off and new recovery codes (TF11, TF12)', () => {
 			database,
 			SECRETS_KEY,
 			user,
-			{ password: 'not the password', code: first ?? '' },
+			{ current: { kind: 'password', password: 'not the password' }, code: first ?? '' },
 			CLIENT.ip,
 			NOW + STEP
 		);
@@ -231,7 +231,7 @@ describe('turning off and new recovery codes (TF11, TF12)', () => {
 			database,
 			SECRETS_KEY,
 			user,
-			{ password: PASSWORD, code: (second ?? '').toLowerCase() },
+			{ current: { kind: 'password', password: PASSWORD }, code: (second ?? '').toLowerCase() },
 			CLIENT.ip,
 			NOW + STEP
 		);
@@ -247,7 +247,7 @@ describe('turning off and new recovery codes (TF11, TF12)', () => {
 			database,
 			SECRETS_KEY,
 			user,
-			{ password: PASSWORD, code: codeFor(database, user.id, at) },
+			{ current: { kind: 'password', password: PASSWORD }, code: codeFor(database, user.id, at) },
 			CLIENT.ip,
 			at
 		);

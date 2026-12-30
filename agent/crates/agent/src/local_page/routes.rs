@@ -196,7 +196,7 @@ fn sign_in(page: &Page, request: &Request, visitor: Visitor, now: u64) -> (Respo
         SignIn::Wrong { left } => (
             401,
             format!(
-                "That code is not right. {left} more {} before sign-in pauses for 5 minutes.",
+                "That code is not right. {left} more {} before sign-in pauses.",
                 if left == 1 { "try" } else { "tries" }
             ),
         ),
@@ -533,7 +533,12 @@ mod tests {
             board: Arc::new(StatusBoard::new(60)),
             mode,
             insecure_dev_tls: false,
-            gate: Gate::new(SECRET, Arc::clone(&people), Arc::clone(&journal)),
+            gate: Gate::new(
+                SECRET,
+                dir.path(),
+                Arc::clone(&people),
+                Arc::clone(&journal),
+            ),
             people,
             journal,
             live: Arc::new(Live::default()),

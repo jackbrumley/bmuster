@@ -16,7 +16,9 @@ export const SAVED_COMMAND_LIMITS = {
 	minNumber: -1_000_000_000,
 	maxNumber: 1_000_000_000,
 	/** Unattended runs per assistant grant an hour (SC20). */
-	unattendedPerHour: 60
+	unattendedPerHour: 60,
+	/** Machines one run without approval may name; more wait for a person (SPEC-ADMIN-SAFETY part 1). */
+	unattendedMachines: 10
 } as const;
 
 /** The admin's honest label, shown on every run (SC14). */

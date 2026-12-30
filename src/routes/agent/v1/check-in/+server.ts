@@ -2,6 +2,7 @@ import { checkInRequestSchema } from '#lib/schemas/agents/agent-protocol.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { route } from '#lib/server/guards/route.ts';
+import { agentJson } from '#lib/server/services/agents/agent-body.ts';
 import { refuse, refusalResponse } from '#lib/server/services/agents/agent-refusal.ts';
 import { checkInUpdate } from '#lib/server/services/agents/agent-updates.ts';
 import { recordCheckIn } from '#lib/server/services/agents/check-in.ts';
@@ -13,7 +14,7 @@ import type { RequestHandler } from './$types';
  * a newer signed agent build (SPEC-AGENT-UPDATES).
  */
 export const POST: RequestHandler = route.agent((_event, { agent, body }) => {
-	const parsed = checkInRequestSchema.safeParse(JSON.parse(new TextDecoder().decode(body)));
+	const parsed = checkInRequestSchema.safeParse(agentJson(body));
 	if (!parsed.success) {
 		return refusalResponse(refuse('bad-request', 'The check-in is not valid.'));
 	}

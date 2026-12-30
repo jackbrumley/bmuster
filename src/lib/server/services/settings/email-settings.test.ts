@@ -10,7 +10,8 @@ import { emailSettingsFor, SECRETS_KEY, setUpEmail } from '#tests/helpers/email.
 import { addTestUser, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { readableBody, startSmtpSink, type SmtpSink } from '#tests/helpers/smtp-sink.ts';
 import { listAudit } from '../audit/audit.ts';
-import { listRecentEmails } from '../email/email-queue.ts';
+import { emailDelivery } from '../email/email-delivery.ts';
+import { deliverDueEmails, enqueueEmail, listRecentEmails } from '../email/email-queue.ts';
 import { sendSmtp } from '../email/smtp.ts';
 import { sendTestEmail } from '../email/test-email.ts';
 import {
@@ -339,5 +340,59 @@ describe('send a test email (E2)', () => {
 		);
 		expect(result.kind).toBe('failed');
 		expect(sink.messages.length).toBe(before);
+	});
+});
+
+describe('whether email has worked (SPEC-ADMIN-SAFETY part 5)', () => {
+	const by = (id: string) => ({ userId: id, name: 'Ada' });
+	const MINUTE = 60_000;
+
+	it('AS9: not tested, then working, then not tested again when the server changes', async () => {
+		const { database, admin } = await setUp();
+		setUpEmail(database, admin.id, sink.port);
+		expect(emailDelivery(database)).toEqual({ kind: 'untested' });
+		const test = (at: number) =>
+			sendTestEmail(database, by(admin.id), 'ada@example.test', SECRETS_KEY, sendSmtp, () => at);
+		await test(NOW + MINUTE);
+		expect(emailDelivery(database)).toEqual({ kind: 'working' });
+		const change = (input: Partial<UpdateEmailSettingsRequest>, at: number) =>
+			updateEmailSettings(
+				database,
+				admin.id,
+				{ ...emailSettingsFor(sink.port), ...input },
+				SECRETS_KEY,
+				at
+			);
+		// The sender's name decides nothing about whether the server takes an email.
+		change({ fromName: 'Help desk' }, NOW + 2 * MINUTE);
+		expect(emailDelivery(database)).toEqual({ kind: 'working' });
+		change({ fromName: 'Help desk', fromAddress: 'other@example.test' }, NOW + 3 * MINUTE);
+		expect(emailDelivery(database)).toEqual({ kind: 'untested' });
+	});
+
+	it('AS9: a failure gives its reason, also while a queued email waits for another try', async () => {
+		const { database, admin } = await setUp();
+		setUpEmail(database, admin.id, sink.port);
+		enqueueEmail(
+			database,
+			{
+				kind: 'notification',
+				to: 'ada@example.test',
+				email: { subject: 'Hello', text: 'Hello', html: 'Hello' }
+			},
+			{ kind: 'plain' },
+			NOW
+		);
+		await deliverDueEmails(
+			database,
+			SECRETS_KEY,
+			() => Promise.resolve({ kind: 'failed', error: 'relay denied' }),
+			() => NOW + MINUTE
+		);
+		expect(emailDelivery(database)).toEqual({
+			kind: 'failed',
+			atIso: new Date(NOW + MINUTE).toISOString(),
+			error: 'relay denied'
+		});
 	});
 });

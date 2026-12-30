@@ -7,6 +7,8 @@
 //! into calls here and the results into replies.
 
 pub mod ops;
+pub mod owner;
+mod part;
 pub mod paths;
 pub mod roots;
 pub mod transfer;

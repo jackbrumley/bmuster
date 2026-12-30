@@ -4,8 +4,8 @@ use crate::advice::EnrolmentRefused;
 use crate::client::{Reply, Security, ServerUrl, TlsMode, Transport};
 use crate::inventory;
 use crate::paths::{
-    IDENTITY_FILE, KEY_FILE, LOCAL_EVENTS_FILE, LOCAL_PAGE_REPORTED_FILE, LOCAL_PAGE_SECRET_FILE,
-    LOCAL_USERS_FILE, MOVE_PENDING_DIR,
+    IDENTITY_FILE, KEY_FILE, LOCAL_EVENTS_FILE, LOCAL_PAGE_ATTEMPTS_FILE, LOCAL_PAGE_REPORTED_FILE,
+    LOCAL_PAGE_SECRET_FILE, LOCAL_USERS_FILE, MOVE_PENDING_DIR,
 };
 use anyhow::{bail, Context as _, Result};
 use bmuster_protocol::{
@@ -241,6 +241,8 @@ pub fn finish_pending_move(dir: &Path) -> Result<bool> {
     for name in [
         LOCAL_PAGE_SECRET_FILE,
         LOCAL_PAGE_REPORTED_FILE,
+        // Counted against the secret that goes with it.
+        LOCAL_PAGE_ATTEMPTS_FILE,
         LOCAL_USERS_FILE,
         LOCAL_EVENTS_FILE,
     ] {

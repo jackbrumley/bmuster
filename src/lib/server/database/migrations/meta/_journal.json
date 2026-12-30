@@ -225,6 +225,20 @@
       "when": 1798448102517,
       "tag": "0031_cultured_shadowcat",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798605866622,
+      "tag": "0032_connected_host",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798607559477,
+      "tag": "0033_challenge_method",
+      "breakpoints": true
     }
   ]
 }

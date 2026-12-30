@@ -144,6 +144,7 @@ export function renderTab(grants: Grant[], machine = TEST_MACHINE) {
 				securityAlerts: [],
 				unknownProxy: null,
 				hosting: null,
+				backups: null,
 				signedIn: true,
 				now,
 				machine,

@@ -1,6 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity';
-import type { SelectGroup } from '#lib/domain/commands/commands.ts';
-import type { MachineRow } from '#lib/domain/machines/machine-row.ts';
+import type { MachineGroupChip, MachineRow } from '#lib/domain/machines/machine-row.ts';
 
 /**
  * Select mode on the Machines page (SPEC-COMMANDS C1–C5): which machines are ticked, and the
@@ -25,7 +24,9 @@ export class MachineSelection {
 	chips = $state<SelectChip[]>([]);
 	readonly ticked = new SvelteSet<string>();
 
-	start(): void {
+	/** `chips`: what narrows the list at first, carried over from the page's own filter. */
+	start(chips: SelectChip[]): void {
+		this.chips = chips;
 		this.active = true;
 	}
 
@@ -59,7 +60,7 @@ export class MachineSelection {
 	 * C2: groups combine as "in any of these groups"; Windows and Linux as "either system";
 	 * Online narrows further.
 	 */
-	matches(row: MachineRow, groups: readonly SelectGroup[]): boolean {
+	matches(row: MachineRow, groups: readonly MachineGroupChip[]): boolean {
 		const machine = row.machine;
 		const groupIds = this.chips.flatMap((chip) =>
 			chip.startsWith('group:') ? [chip.slice('group:'.length)] : []

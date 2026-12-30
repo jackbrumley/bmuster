@@ -1,3 +1,4 @@
+import { repeat } from '../logs/repeat.ts';
 import { database } from '../../database/app-database.ts';
 import { env } from '../../env.ts';
 import { makeServerUpdates, type ServerUpdates } from './service.ts';
@@ -36,6 +37,5 @@ export function startUpdateChecks(log: (line: string) => void): void {
 		}
 	};
 	check();
-	const timer = setInterval(check, 60_000);
-	timer.unref();
+	repeat('The server update check', 60_000, check);
 }

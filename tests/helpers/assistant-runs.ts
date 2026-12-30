@@ -304,6 +304,23 @@ export async function setUpAssistantRuns() {
 	};
 }
 
+/** Gives Pat's assistant `count` more Linux machines, fleet-1 to fleet-<count>; returns the names. */
+export function addFleet(
+	setup: Pick<Awaited<ReturnType<typeof setUpAssistantRuns>>, 'database' | 'people'>,
+	count: number
+): string[] {
+	const names = Array.from({ length: count }, (_, index) => `fleet-${String(index + 1)}`);
+	grantAccess(setup.database, {
+		adminId: setup.people.admin.id,
+		name: 'Fleet',
+		memberIds: [setup.people.pat.id],
+		machineIds: names.map((name) => enrol(setup.database, name, 'linux')),
+		permissions: ['view', 'ai-commands', 'run-commands'],
+		consent: 'unattended'
+	});
+	return names;
+}
+
 /** Approve as asked: the command and time limit unchanged, the count typed, no password. */
 export function asAsked(command: string, timeoutMs: number, count: number): ApproveRequest {
 	return { command, timeoutMs, confirmCount: count, recheck: { kind: 'none' } };

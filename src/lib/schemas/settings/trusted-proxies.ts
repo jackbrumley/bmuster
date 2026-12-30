@@ -45,6 +45,6 @@ export function addedProxySchema(current: readonly string[]): z.ZodType<string> 
 }
 
 /** POST and DELETE /api/settings/trusted-proxies: one entry; `addedProxySchema` checks a new one. */
-export const trustedProxyRequestSchema = z.object({ proxy: z.string() });
+export const trustedProxyRequestSchema = z.object({ proxy: z.string().max(100) });
 
 export const trustedProxiesReplySchema = z.object({ proxies: z.array(z.string()) });

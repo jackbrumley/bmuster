@@ -46,10 +46,10 @@ describe('audit log (S13)', () => {
 			NOW + 1
 		);
 		if (signedIn.kind !== 'signed-in') throw new Error('sign-in refused');
-		const added = await addUser(
+		const added = addUser(
 			database,
 			changedBy(admin.id),
-			{ name: 'Priya', email: 'priya@example.com', role: 'member', password: null },
+			{ name: 'Priya', email: 'priya@example.com', role: 'member', passwordHash: null },
 			NOW + 2
 		);
 		if (added.kind !== 'done') throw new Error(added.message);

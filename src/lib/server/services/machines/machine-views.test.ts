@@ -1,6 +1,14 @@
 import { inUseLabel } from '#lib/domain/sessions/session.ts';
 import { describe, expect, it } from 'vitest';
-import { enrolFakeAgent, testDatabase, NO_RELEASES } from '#tests/helpers/fake-agent.ts';
+import type { InventoryWire } from '#lib/schemas/agents/agent-protocol.ts';
+import { osLabel } from '#lib/domain/machines/machine.ts';
+import {
+	SAMPLE_INVENTORY,
+	enrolFakeAgent,
+	testDatabase,
+	NO_RELEASES
+} from '#tests/helpers/fake-agent.ts';
+import { machineInventory } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import { sessionRelay } from '../sessions/relay.ts';
 import { findMachine, listMachines, removeMachine } from './machine-views.ts';
@@ -109,5 +117,65 @@ describe('in use (SPEC-SESSIONS T8)', () => {
 			'desktop (control) by Kim, terminal by Lee'
 		);
 		sessionRelay().end(sessionId, 'closed', 'done');
+	});
+});
+
+describe('D16: the operating system name of a stored inventory', () => {
+	function labelOf(os: Partial<InventoryWire['os']>, display: InventoryWire['display']): string {
+		const database = testDatabase();
+		const { machineId } = enrolFakeAgent(database, NOW);
+		const data: InventoryWire = {
+			...SAMPLE_INVENTORY,
+			os: { ...SAMPLE_INVENTORY.os, ...os },
+			display
+		};
+		database
+			.insert(machineInventory)
+			.values({
+				machineId,
+				hash: 'a'.repeat(64),
+				data: JSON.stringify(data),
+				updatedAt: new Date(NOW)
+			})
+			.run();
+		const machine = findMachine(database, machineId, NOW, NO_RELEASES);
+		return machine === undefined ? 'no machine' : osLabel(machine);
+	}
+
+	/** What every Windows agent sends for build 14393, client or server. */
+	const BUILD_14393 = {
+		family: 'windows',
+		name: 'Windows',
+		version: '10 (14393)',
+		build: '14393'
+	} as const;
+
+	function windowsDisplay(edition: string): InventoryWire['display'] {
+		return {
+			kind: 'windows',
+			console: { kind: 'none' },
+			system: {
+				kind: 'reported',
+				build: '14393.7000',
+				edition,
+				consoleSession: { kind: 'none' },
+				secureDesktop: { kind: 'unknown' },
+				outputs: { kind: 'read', list: [] },
+				sasPolicy: { kind: 'not-set' }
+			}
+		};
+	}
+
+	it('names a server and a client on the same build apart, from what installed agents send', () => {
+		expect(labelOf(BUILD_14393, windowsDisplay('ServerStandard'))).toBe('Windows Server 2016');
+		expect(labelOf(BUILD_14393, windowsDisplay('Professional'))).toBe('Windows 10 1607');
+	});
+
+	it('does not guess for an agent too old to send the edition', () => {
+		expect(labelOf(BUILD_14393, { kind: 'unreported' })).toBe('Windows (build 14393)');
+	});
+
+	it('leaves other systems as reported', () => {
+		expect(labelOf({}, SAMPLE_INVENTORY.display)).toBe('Ubuntu 24.04');
 	});
 });

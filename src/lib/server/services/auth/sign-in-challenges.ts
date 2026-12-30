@@ -6,7 +6,8 @@ import type { SignInClient } from './client.ts';
 import { hashSessionToken } from './sessions.ts';
 
 /**
- * The half-signed-in state (SPEC-TWO-FACTOR 2.3): a right password with a second step to go.
+ * The half-signed-in state (SPEC-TWO-FACTOR 2.3): a right password, or a provider's
+ * word for someone (SPEC-ADMIN-SAFETY part 13), with a second step to go.
  * An opaque random token in its own cookie, scoped to /login; only its SHA-256 is stored. It
  * is not a session: no hook, guard or socket reads it, so it grants nothing but the step's page.
  */
@@ -15,6 +16,9 @@ export const CHALLENGE_COOKIE = 'bmuster_sign_in';
 export const CHALLENGE_MS = 5 * 60_000;
 
 export type SignInStep = 'code' | 'set-up';
+
+/** How the sign-in began: what Activity calls it, and whether to stay signed in. */
+export type FirstStep = { method: string; remember: boolean };
 
 export type StartedChallenge = { token: string; expiresAt: Date; step: SignInStep };
 
@@ -30,12 +34,12 @@ export function challengeCookieOptions(expiresAt: Date): ChallengeCookieOptions 
 	return { path: '/login', httpOnly: true, secure: true, sameSite: 'lax', expires: expiresAt };
 }
 
-/** Starts a challenge, keeping whether to stay signed in (`remember`) for the session it leads to; the person's older ones, and everyone's expired ones, are deleted. */
+/** Starts a challenge, keeping the first step for the session it leads to; the person's older ones, and everyone's expired ones, are deleted. */
 export function startChallenge(
 	database: Queryable,
 	userId: string,
 	step: SignInStep,
-	remember: boolean,
+	first: FirstStep,
 	client: SignInClient,
 	now: number
 ): StartedChallenge {
@@ -56,14 +60,15 @@ export function startChallenge(
 			expiresAt,
 			ip: client.ip,
 			userAgent: client.userAgent.slice(0, 300),
-			remember
+			remember: first.remember,
+			method: first.method
 		})
 		.run();
 	return { token, expiresAt, step };
 }
 
 export type FoundChallenge =
-	{ kind: 'none' } | { kind: 'active'; userId: string; remember: boolean };
+	{ kind: 'none' } | { kind: 'active'; userId: string; first: FirstStep };
 
 /** The challenge behind a cookie, if it is for this step and has not run out. */
 export function findChallenge(
@@ -82,7 +87,11 @@ export function findChallenge(
 	if (row === undefined || row.expiresAt.getTime() <= now) {
 		return { kind: 'none' };
 	}
-	return { kind: 'active', userId: row.userId, remember: row.remember };
+	return {
+		kind: 'active',
+		userId: row.userId,
+		first: { method: row.method, remember: row.remember }
+	};
 }
 
 /** Ends every challenge a person has: the sign-in finished, or their two-factor was reset. */

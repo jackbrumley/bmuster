@@ -209,7 +209,7 @@ pub fn request(dir: &Path) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bmuster_desktop::{notice, EndReason, Incoming};
+    use bmuster_desktop::{notice, EndReason, SessionEnd};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -292,14 +292,11 @@ mod tests {
             bmuster_desktop::notice::disconnect_all,
         )
         .unwrap();
-        let (end, inbox) = std::sync::mpsc::channel();
-        let shown = notice::show(None, "Kim", end);
+        let end = SessionEnd::default();
+        let shown = notice::show(None, "Kim", end.clone());
         let ended = exchange(&dir.path().join(SOCKET)).unwrap();
         assert!(ended >= 1, "at least Kim's session was told");
-        assert_eq!(
-            inbox.recv_timeout(Duration::from_secs(5)),
-            Ok(Incoming::End(EndReason::DisconnectedAtMachine))
-        );
+        assert_eq!(end.reason(), Some(EndReason::DisconnectedAtMachine));
         drop(shown);
     }
 

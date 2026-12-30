@@ -1,4 +1,5 @@
 import { and, count, eq, gt, lt, max, min } from 'drizzle-orm';
+import { limitKey } from '#lib/domain/settings/client-address.ts';
 import { supportCodeFailures } from '../../database/schema.ts';
 import type { Queryable } from '../../database/connection.ts';
 
@@ -56,7 +57,7 @@ export function supportCodePause(
 		.from(supportCodeFailures)
 		.where(
 			and(
-				eq(supportCodeFailures.address, address),
+				eq(supportCodeFailures.address, limitKey(address)),
 				gt(supportCodeFailures.failedAt, new Date(now - ADDRESS_LIMIT.windowMs))
 			)
 		)
@@ -86,6 +87,6 @@ export function recordSupportCodeFailure(database: Queryable, address: string, n
 		.run();
 	database
 		.insert(supportCodeFailures)
-		.values({ id: crypto.randomUUID(), address, failedAt: new Date(now) })
+		.values({ id: crypto.randomUUID(), address: limitKey(address), failedAt: new Date(now) })
 		.run();
 }

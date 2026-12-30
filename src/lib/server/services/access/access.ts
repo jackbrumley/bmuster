@@ -235,13 +235,15 @@ export function visibleMachineIds(database: Queryable, user: ConsoleUser): Set<s
 }
 
 /**
- * The machine groups a person picks from in the Machines page's select mode (SPEC-COMMANDS
- * C2): every group for an admin; for a member only the groups their own rules giving
- * `run-commands` name, since members do not see the Groups page (A1–A3).
+ * The machine groups a person picks from on the Machines page: `view` for its filter
+ * (SPEC-ADMIN-SAFETY part 11), `run-commands` for select mode (SPEC-COMMANDS C2). Every group for
+ * an admin; for a member only the groups their own rules giving `permission` name, since members
+ * do not see the Groups page (A1–A3).
  */
-export function commandGroupIdsFor(
+export function machineGroupIdsFor(
 	database: Queryable,
-	user: ConsoleUser
+	user: ConsoleUser,
+	permission: 'view' | 'run-commands'
 ): { kind: 'all' } | { kind: 'some'; groupIds: Set<string> } {
 	switch (user.role) {
 		case 'admin':
@@ -251,7 +253,7 @@ export function commandGroupIdsFor(
 				kind: 'some',
 				groupIds: new Set(
 					rulesFor(database, user.id)
-						.filter((rule) => rule.permissions.includes('run-commands'))
+						.filter((rule) => rule.permissions.includes(permission))
 						.map((rule) => rule.machineGroupId)
 				)
 			};

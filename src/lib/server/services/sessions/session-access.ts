@@ -2,6 +2,7 @@ import type { Permission } from '#lib/domain/access/access.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { asksFirstMessage, permissionsFor, useOf } from '../access/access.ts';
 import { hasOpenSession } from '../auth/sessions.ts';
+import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import { isActiveMachine } from '../machines/machine-views.ts';
 import { findUserById, toConsoleUser } from '../users/users.ts';
@@ -131,8 +132,7 @@ const REVIEW_EVERY_MS = 10_000;
 
 /** Starts the backstop; the server runs it for as long as it runs. */
 export function scheduleSessionReviews(database: AppDatabase, relay: Relay): void {
-	const timer = setInterval(() => {
+	repeat('Checking who may keep a session', REVIEW_EVERY_MS, () => {
 		reviewAllSessions(database, relay, Date.now());
-	}, REVIEW_EVERY_MS);
-	timer.unref();
+	});
 }

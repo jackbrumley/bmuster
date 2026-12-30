@@ -236,6 +236,41 @@ mod tests {
     }
 
     #[test]
+    fn as35_a_message_over_the_limit_ends_the_session() {
+        use crate::socket::SESSION_MESSAGE_BYTES;
+        let (mut client, server) = socket_pair();
+        let (_output, outgoing) = mpsc::sync_channel::<Outgoing>(1);
+        let (seen, sizes) = mpsc::channel();
+        let agent = std::thread::spawn(move || {
+            let stop = AtomicBool::new(false);
+            pump(
+                &mut client,
+                &outgoing,
+                &stop,
+                || true,
+                |message| {
+                    if let Incoming::Bytes(bytes) = message {
+                        seen.send(bytes.len())?;
+                    }
+                    Ok(())
+                },
+            )
+        });
+        let mut server = Server::new(server);
+        server.send_bytes(&vec![0; SESSION_MESSAGE_BYTES]);
+        assert_eq!(
+            sizes.recv_timeout(Duration::from_secs(30)),
+            Ok(SESSION_MESSAGE_BYTES)
+        );
+        // The header alone is enough for the agent to give up, so the rest
+        // may or may not still go out.
+        server.try_send_bytes(&vec![0; SESSION_MESSAGE_BYTES + 1]);
+        let error = agent.join().unwrap().unwrap_err();
+        assert!(format!("{error:#}").contains("too long"), "{error:#}");
+        assert!(sizes.try_recv().is_err());
+    }
+
+    #[test]
     fn the_last_event_is_sent_then_the_socket_closes() {
         let (mut client, server) = socket_pair();
         let (output, outgoing) = mpsc::sync_channel::<Outgoing>(4);

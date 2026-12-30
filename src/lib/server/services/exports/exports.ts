@@ -9,9 +9,12 @@ import { adapterItem, gpuItem, itemText } from '#lib/domain/machines/inventory-i
 import { gpuLabel, osLabel, statusLabel, type Machine } from '#lib/domain/machines/machine.ts';
 import { powerSourceLabel } from '#lib/domain/machines/power.ts';
 import {
+	machinesInGroup,
 	machinesInOrder,
 	machinesMatching,
-	toMachineRow
+	toMachineRow,
+	type GroupChoice,
+	type MachineGroupChip
 } from '#lib/domain/machines/machine-row.ts';
 import { inUseLabel } from '#lib/domain/sessions/session.ts';
 import { roleLabel, signInSummary, type ConsoleUser } from '#lib/domain/users/user.ts';
@@ -20,6 +23,7 @@ import { formatBytes, formatDuration, percentOf } from '#lib/utils/format.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { activityScopeFor, canSeeGroups, visibleMachineIds } from '../access/access.ts';
 import { listMachineGroups, listUserGroups } from '../access/groups.ts';
+import { filterGroupsFor } from '../access/machine-group-chips.ts';
 import { listAccessRules } from '../access/rules.ts';
 import { listAuditBetween, recordAudit } from '../audit/audit.ts';
 import { activeMachineNames, listMachines } from '../machines/machine-views.ts';
@@ -111,8 +115,9 @@ export function exportMachines(
 	const rows = listMachines(database, now, releases)
 		.filter((machine) => visible.has(machine.id))
 		.map(toMachineRow);
+	const filterGroups = filterGroupsFor(database, user, visible);
 	const shown = machinesInOrder(
-		machinesMatching(rows, query.search, query.filter),
+		machinesMatching(machinesInGroup(rows, filterGroups, query.group), query.search, query.filter),
 		query.order,
 		now
 	);
@@ -153,6 +158,7 @@ export function exportMachines(
 	const filters = {
 		...(search === '' ? {} : { search }),
 		...(query.filter === 'all' ? {} : { filter: query.filter }),
+		...groupDetail(filterGroups, query.group),
 		...(query.order.kind === 'column'
 			? { sort: `${query.order.column} ${query.order.direction}` }
 			: {})
@@ -164,6 +170,21 @@ export function exportMachines(
 		{ header, rows: lines, dataRows: lines.length, filters },
 		now
 	);
+}
+
+/** The group filter as the audit entry names it: by its id when the person may not see it. */
+function groupDetail(
+	groups: readonly MachineGroupChip[],
+	choice: GroupChoice
+): Record<string, string> {
+	switch (choice.kind) {
+		case 'any':
+			return {};
+		case 'none':
+			return { group: 'No group' };
+		case 'group':
+			return { group: groups.find((group) => group.id === choice.id)?.name ?? choice.id };
+	}
 }
 
 type KnownInventory = Extract<Machine['inventory'], { kind: 'known' }>;

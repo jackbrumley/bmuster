@@ -115,6 +115,13 @@ const OPENERS = [
 		body: undefined
 	},
 	{
+		name: "the local page's code",
+		folder: 'machines/[id]/local-code',
+		method: 'POST',
+		query: '',
+		body: undefined
+	},
+	{
 		name: 'a share link',
 		folder: 'machines/[id]/share-links',
 		method: 'POST',
@@ -198,6 +205,8 @@ const CHANGES: { folder: string; method: string; body?: unknown }[] = [
 	{ folder: 'machine-groups/[id=uuid]', method: 'PATCH' },
 	{ folder: 'machine-groups/[id=uuid]', method: 'DELETE' },
 	{ folder: 'machines/[id]/groups', method: 'PATCH' },
+	{ folder: 'machines/[id]/reinstall-code', method: 'POST' },
+	{ folder: 'machines/[id]', method: 'DELETE' },
 	{ folder: 'identity-providers', method: 'POST' },
 	{ folder: 'identity-providers/[id=uuid]', method: 'PATCH' },
 	{ folder: 'identity-providers/[id=uuid]', method: 'DELETE' },
@@ -207,6 +216,7 @@ const CHANGES: { folder: string; method: string; body?: unknown }[] = [
 	{ folder: 'settings', method: 'PATCH', body: { key: 'notASetting', value: true } },
 	{ folder: 'settings/trusted-proxies', method: 'POST', body: { proxy: '10.0.0.2' } },
 	{ folder: 'settings/trusted-proxies', method: 'DELETE', body: { proxy: '10.0.0.2' } },
+	{ folder: 'local-certificate', method: 'POST' },
 	{ folder: 'mcp/ai-access', method: 'PUT' },
 	{ folder: 'mcp/settings', method: 'PUT' },
 	{ folder: 'mcp/approvers', method: 'PUT' },
@@ -217,6 +227,7 @@ const CHANGES: { folder: string; method: string; body?: unknown }[] = [
 
 /** Changing requests in the same folders that do not ask, each with why. */
 const NOT_ASKED: Record<string, string> = {
+	'machines/[id] PATCH': 'A name and a description: neither gives nor takes access.',
 	'mcp/stop-all POST': 'The emergency stop: it only takes access away, and must be quick.',
 	'mcp/grants/[id=uuid] DELETE': 'Disconnects an assistant: it only takes access away.',
 	'email/test POST': 'Sends one email with the settings given; changes nothing.',
@@ -232,7 +243,7 @@ const NOT_ASKED: Record<string, string> = {
 
 /** The folders under /api where a changing request is a security change unless listed above. */
 const SECURITY_FOLDERS =
-	/^(users|access-rules|user-groups|machine-groups|identity-providers|email|settings|mcp|diagnostics-tokens|account)(\/|$)|^machines\/\[id\]\/groups$/;
+	/^(users|access-rules|user-groups|machine-groups|identity-providers|email|settings|local-certificate|mcp|diagnostics-tokens|account)(\/|$)|^machines\/\[id\](\/(groups|reinstall-code))?$/;
 
 /** Every page that takes a form post, and why it asks or not: they are outside the table above. */
 const FORM_PAGES: Record<string, string> = {

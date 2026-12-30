@@ -38,6 +38,7 @@ const CONSOLE = {
 	securityAlerts: [],
 	unknownProxy: null,
 	hosting: null,
+	backups: null,
 	signedIn: true
 };
 

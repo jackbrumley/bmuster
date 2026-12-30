@@ -1,5 +1,6 @@
 import type { AppDatabase } from '../../database/connection.ts';
 import { publishLive } from '../live/live-events.ts';
+import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import { findGrant, viaDetail } from '../oauth/grants.ts';
 import { decidedAudience } from './approvers.ts';
@@ -185,5 +186,5 @@ export function schedulePendingSweeps(database: AppDatabase, runner: CommandRunn
 		}
 	};
 	sweep();
-	setInterval(sweep, EVERY_MS).unref();
+	repeat('Expiring AI assistant requests', EVERY_MS, sweep);
 }

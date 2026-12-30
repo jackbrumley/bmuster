@@ -49,7 +49,7 @@ docker exec <container> bmuster-server reset-two-factor --email you@example.com
 
 ### Should I turn on two-factor sign-in?
 
-Yes, if you sign in with a password. Turn it on for yourself on your **Account** page (scan the QR code with an authenticator app and keep the recovery codes), then require it for admins under **Settings → General → Security** (**Two-factor sign-in**). People who sign in through Microsoft 365 or Authentik use that provider's two-factor instead.
+Yes, if you sign in with a password. Turn it on for yourself on your **Account** page (scan the QR code with an authenticator app and keep the recovery codes), then require it for admins under **Settings → General → Security** (**Two-factor sign-in**). People who sign in through Microsoft 365 or Authentik use that provider's two-factor instead, unless you turn on **Also ask after a sign-in provider** there.
 
 ## AI assistants
 
@@ -168,7 +168,7 @@ If the command itself cannot run (an old or locked-down computer), open **If the
 
 ### After a change to local network mode the site shows 502 Bad Gateway.
 
-BMuster and your reverse proxy disagree on http or https. With local network mode **off**, BMuster serves http, so the proxy must forward with http. With it **on**, BMuster serves https with its own certificate, so the proxy must forward with https. In Nginx Proxy Manager, that is the **Scheme** of the proxy host. The server's log says which one it serves when it starts.
+BMuster and your reverse proxy disagree on http or https. If you cannot reach Settings, run `bmuster-server local-network-mode on` or `off` on the server, the same way as `reset-password` above; it prints what to change on the proxy and the command to restart BMuster. With local network mode **off**, BMuster serves http, so the proxy must forward with http. With it **on**, BMuster serves https with its own certificate, so the proxy must forward with https. In Nginx Proxy Manager, that is the **Scheme** of the proxy host. The server's log says which one it serves when it starts.
 
 ### Windows Defender blocked the agent on a new machine.
 

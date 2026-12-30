@@ -5,6 +5,7 @@
 use anyhow::{bail, Context as _, Result};
 use base64::Engine as _;
 use std::io::Write as _;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 
 /// HTTPS port of a fresh install (SPEC-SERVER-INSTALL section 6).
@@ -107,6 +108,17 @@ pub fn listen(text: &str) -> Result<Listen> {
         port,
         https: value(text, "BMUSTER_LOCAL_NETWORK_MODE").as_deref() == Some("on"),
     })
+}
+
+/// Where to ask the server on this computer: loopback, unless HOST in
+/// `server.env` names the one address it listens on.
+pub fn local_host(path: &Path) -> IpAddr {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| value(&text, "HOST"))
+        .and_then(|host| host.parse::<IpAddr>().ok())
+        .filter(|host| !host.is_unspecified())
+        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
 }
 
 /// `listen` for the file at `path`.

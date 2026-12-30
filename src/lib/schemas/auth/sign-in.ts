@@ -35,3 +35,12 @@ export const signInRequestSchema = z.object({
 	/** Keep me signed in on this device. */
 	remember: z.boolean()
 });
+
+/** The current password, or that there is none (SPEC-PHONE-SESSIONS part G). */
+export const currentPasswordSchema = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('password'),
+		password: z.string().min(1, 'Type your password.').max(256)
+	}),
+	z.object({ kind: z.literal('none-set') })
+]);

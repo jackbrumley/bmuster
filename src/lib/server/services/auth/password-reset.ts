@@ -26,6 +26,10 @@ import { endSessionsForUser } from './sessions.ts';
  */
 const RESEND_AFTER_MS = 2 * 60_000;
 
+/** And at most this many a day to one address, whoever asks for them. */
+const MOST_A_DAY = 10;
+const DAY_MS = 24 * 60 * 60_000;
+
 export type ResetRequest = { kind: 'accepted' } | { kind: 'email-off' };
 
 export function requestPasswordReset(
@@ -43,14 +47,9 @@ export function requestPasswordReset(
 		if (user?.disabledAt !== null) {
 			return;
 		}
-		if (
-			queuedSince(
-				transaction,
-				user.email,
-				['password-reset', 'provider-sign-in'],
-				now - RESEND_AFTER_MS
-			)
-		) {
+		const sentWithin = (ms: number): number =>
+			queuedSince(transaction, user.email, ['password-reset', 'provider-sign-in'], now - ms);
+		if (sentWithin(RESEND_AFTER_MS) > 0 || sentWithin(DAY_MS) >= MOST_A_DAY) {
 			return;
 		}
 		if (user.passwordHash === null) {

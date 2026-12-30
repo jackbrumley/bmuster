@@ -7,13 +7,17 @@ import { startTestChannelChecks } from '#lib/server/services/agents/test-builds-
 import { database } from '#lib/server/database/app-database.ts';
 import { scheduleSnapshots } from '#lib/server/database/snapshots.ts';
 import { env } from '#lib/server/env.ts';
+import { bodyLimit } from '#lib/server/hooks/body-limit.ts';
 import { clientAddress } from '#lib/server/hooks/client-address.ts';
 import { errorReference, serverErrorHandler } from '#lib/server/hooks/handle-error.ts';
+import { knownRoutes } from '#lib/server/hooks/known-routes.ts';
 import { originCheck } from '#lib/server/hooks/origin-check.ts';
+import { rateLimit } from '#lib/server/hooks/rate-limit.ts';
 import { securityHeaders } from '#lib/server/hooks/security-headers.ts';
 import { session } from '#lib/server/hooks/session.ts';
 import { setupRedirect } from '#lib/server/hooks/setup-redirect.ts';
 import {
+	followNextCertificate,
 	lanCertificateNames,
 	startupServedCertificate
 } from '#lib/server/services/agents/local-tls.ts';
@@ -36,11 +40,15 @@ import { schedulePendingSweeps } from '#lib/server/services/commands/assistant-p
 import { scheduleCleanupRequestSweeps } from '#lib/server/services/sessions/cleanup-requests.ts';
 import { closeSessionsCutByRestart } from '#lib/server/services/sessions/session-audit.ts';
 import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
+import { repeat } from '#lib/server/services/logs/repeat.ts';
 import { scheduleSessionReviews } from '#lib/server/services/sessions/session-access.ts';
 import { scheduleShareLinkSweeps } from '#lib/server/services/share-links/share-links.ts';
 import { registerSocketRoutes } from '#lib/server/sockets/socket-registry.ts';
 import { SOCKET_ROUTES } from '#lib/server/sockets/socket-route-table.ts';
-import { registerServedCertificate } from '#lib/server/tls/served-certificate.ts';
+import {
+	registerServedCertificate,
+	servedCertificate
+} from '#lib/server/tls/served-certificate.ts';
 
 /**
  * Start-up: socket routes and the certificate to serve (plain HTTP, or the
@@ -89,6 +97,7 @@ export const init: ServerInit = async () => {
 	if (!dev && !building) {
 		startUpdateChecks(serverLogWriter('updates'));
 		startTestChannelChecks(serverLogWriter('updates'));
+		tellAgentsOfHostChanges();
 	}
 	startEmailWorker(database, env.secretsKey);
 	restorePresence(database, Date.now());
@@ -126,13 +135,41 @@ export const init: ServerInit = async () => {
 	scheduleCleanupRequestSweeps(database);
 };
 
+/** How soon agents hear of `bmuster-server local-network-mode`, run beside this server. */
+const HOST_CHANGE_CHECK_MS = 2_000;
+
+/** SPEC-ADMIN-SAFETY part 2: while it runs, and once more when it is asked to stop. */
+function tellAgentsOfHostChanges(): void {
+	const follow = followNextCertificate(database, servedCertificate());
+	repeat('Checking the next certificate', HOST_CHANGE_CHECK_MS, follow);
+	for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+		process.once(signal, () => {
+			try {
+				follow();
+			} catch (caught) {
+				serverLog('error', 'agents', `Could not check the next certificate: ${String(caught)}`);
+			}
+		});
+	}
+}
+
 /**
- * Every request: whose address it comes from, before anything can ask (SPEC-PROXY) → browser
- * security headers on whatever comes back (SPEC-SIGN-IN S20) → who
+ * Every request: browser security headers on whatever comes back (SPEC-SIGN-IN S20) → whether the address exists at all → how much it
+ * may send → whose address it comes from, before anything can ask (SPEC-PROXY) → how often that
+ * address may ask (SPEC-ADMIN-SAFETY part 14) → who
  * is signed in → first-run setup → cross-site writes refused. Access itself is checked by
  * the guard on each route.
  */
-export const handle = sequence(clientAddress, securityHeaders, session, setupRedirect, originCheck);
+export const handle = sequence(
+	securityHeaders,
+	knownRoutes,
+	bodyLimit,
+	clientAddress,
+	rateLimit,
+	session,
+	setupRedirect,
+	originCheck
+);
 
 /**
  * Unexpected errors go to the server log under a reference the error page

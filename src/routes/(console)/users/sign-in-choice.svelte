@@ -7,15 +7,16 @@
 	 * How someone new will sign in (SPEC-EMAIL E5): an invitation to choose
 	 * their own password, a password the admin sets now, or a sign-in
 	 * provider only. `emailReady` says whether the invitation is emailed or
-	 * handed to the admin as a link.
+	 * handed to the admin as a link; both, until `emailWorks`.
 	 */
 	type Choice = 'invite' | 'password' | 'provider';
 
 	let {
 		choice = $bindable(),
 		password = $bindable(),
-		emailReady
-	}: { choice: Choice; password: string; emailReady: boolean } = $props();
+		emailReady,
+		emailWorks
+	}: { choice: Choice; password: string; emailReady: boolean; emailWorks: boolean } = $props();
 
 	const options: { value: Choice; label: string }[] = [
 		{ value: 'invite', label: 'Invite' },
@@ -26,9 +27,14 @@
 	const hint = $derived.by(() => {
 		switch (choice) {
 			case 'invite':
-				return emailReady
-					? 'They get an email with a link to choose their own password. It works once, for 7 days.'
-					: 'Email is not set up, so you get a link to pass on. They choose their own password with it, within 7 days.';
+				if (emailReady) {
+					const emailed =
+						'They get an email with a link to choose their own password. It works once, for 7 days.';
+					return emailWorks
+						? emailed
+						: `${emailed} Email has not worked on this server yet, so you get the link too.`;
+				}
+				return 'Email is not set up, so you get a link to pass on. They choose their own password with it, within 7 days.';
 			case 'password':
 				return 'Tell them the password yourself. They can sign in straight away.';
 			case 'provider':

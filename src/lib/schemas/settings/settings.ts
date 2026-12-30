@@ -4,7 +4,7 @@ import { SETTING_KEYS } from '#lib/domain/settings/settings-definitions.ts';
 /** PATCH /api/settings: one setting; the value is checked against its declared type. */
 export const updateSettingRequestSchema = z.object({
 	key: z.enum(SETTING_KEYS),
-	value: z.union([z.string(), z.boolean()])
+	value: z.union([z.string().max(2000), z.boolean()])
 });
 
 const settingViewSchema = z.object({

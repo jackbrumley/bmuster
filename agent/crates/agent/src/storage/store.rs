@@ -8,15 +8,13 @@
 //! Saving writes `<name>.tmp` (owner-only), flushes it and renames it over
 //! the scan, so a half-written scan never replaces the last complete one.
 
-use super::walk::{Folder, LargeFile, Walked};
+use super::walk::{Folder, LargeFile, Walked, MAX_KEPT_DEPTH};
 use anyhow::{bail, Context as _, Result};
 use sha2::{Digest as _, Sha256};
 use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"BMSTOR\x00\x01";
 const HASH_BYTES: usize = 32;
-/// Deeper than any real path: a file claiming more is damaged.
-const MAX_DEPTH: usize = 4096;
 
 /// A drive's last complete scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,7 +111,7 @@ impl Reader<'_> {
         Ok(String::from_utf8(self.take(length)?.to_vec())?)
     }
     fn folder(&mut self, depth: usize) -> Result<Folder> {
-        if depth > MAX_DEPTH {
+        if depth > MAX_KEPT_DEPTH {
             bail!("the scan file's folders are nested too deep");
         }
         let name = self.text()?;
@@ -304,6 +302,42 @@ pub mod tests {
     fn s4_a_scan_round_trips() {
         let scan = sample();
         assert_eq!(decode(&encode(&scan)).unwrap(), scan);
+    }
+
+    /// Runs `work` on a thread with this much stack.
+    fn with_stack<T: Send + 'static>(bytes: usize, work: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(bytes)
+            .spawn(work)
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    /// A scan whose folders are nested `depth` deep, as bytes.
+    fn nested(depth: usize) -> Vec<u8> {
+        with_stack(256 * 1024 * 1024, move || {
+            let mut scan = sample();
+            scan.root = (0..depth).fold(Folder::default(), |inner, _| Folder {
+                name: "d".into(),
+                children: vec![inner],
+                ..Folder::default()
+            });
+            encode(&scan)
+        })
+    }
+
+    #[test]
+    fn as38_the_deepest_scan_reads_in_half_a_threads_stack() {
+        let bytes = nested(MAX_KEPT_DEPTH);
+        // The service reads scans on threads of 2 MiB.
+        let folders = with_stack(1024 * 1024, move || decode(&bytes).map(|scan| scan.folders));
+        assert_eq!(folders.unwrap(), sample().folders);
+        let deeper = nested(MAX_KEPT_DEPTH + 1);
+        let refused = with_stack(1024 * 1024, move || {
+            decode(&deeper).unwrap_err().to_string()
+        });
+        assert!(refused.contains("nested too deep"), "{refused}");
     }
 
     #[test]

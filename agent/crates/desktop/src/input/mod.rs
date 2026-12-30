@@ -18,6 +18,7 @@ pub mod x11;
 
 use crate::capture::Rect;
 use crate::control::{SpecialKey, WheelMode};
+use crate::inbox::SessionEnd;
 use keymap::KeyPosition;
 
 /// Wheel units per notch, as Windows counts them (`WHEEL_DELTA`).
@@ -26,6 +27,12 @@ pub const WHEEL_NOTCH: i32 = 120;
 const PIXELS_PER_NOTCH: f64 = 100.0;
 /// Browser lines per notch (Firefox sends 3 per notch).
 const LINES_PER_NOTCH: f64 = 3.0;
+/// The furthest one wheel message scrolls, in notches. A real wheel or
+/// touchpad sends a few; X11 scrolls one click at a time, so an endless
+/// distance would keep the machine scrolling for minutes.
+const MAX_NOTCHES: f64 = 100.0;
+/// Units scrolled between two looks at whether the session must end.
+const SCROLL_STEP: i32 = 10 * WHEEL_NOTCH;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputError(pub String);
@@ -124,15 +131,18 @@ pub struct InputController {
     held: Vec<Held>,
     buttons: u8,
     wheel: [f64; 2],
+    /// Typing and scrolling stop part way once this is set.
+    end: SessionEnd,
 }
 
 impl InputController {
-    pub fn new(backend: Box<dyn InputBackend>) -> Self {
+    pub fn new(backend: Box<dyn InputBackend>, end: SessionEnd) -> Self {
         InputController {
             backend,
             held: Vec::new(),
             buttons: 0,
             wheel: [0.0; 2],
+            end,
         }
     }
 
@@ -163,11 +173,15 @@ impl InputController {
             .into_iter()
             .enumerate()
         {
-            self.wheel[index] += delta * f64::from(WHEEL_NOTCH) / per_notch;
+            let notches = (delta / per_notch).clamp(-MAX_NOTCHES, MAX_NOTCHES);
+            self.wheel[index] += notches * f64::from(WHEEL_NOTCH);
             let units = self.wheel[index].trunc();
-            if units != 0.0 {
-                self.wheel[index] -= units;
-                self.backend.scroll(axis, units as i32)?;
+            self.wheel[index] -= units;
+            let mut left = units as i32;
+            while left != 0 && !self.end.is_set() {
+                let step = left.clamp(-SCROLL_STEP, SCROLL_STEP);
+                self.backend.scroll(axis, step)?;
+                left -= step;
             }
         }
         self.backend.flush()
@@ -207,6 +221,9 @@ impl InputController {
     pub fn text(&mut self, text: &str) -> InputResult<()> {
         let mut first_error = None;
         for character in text.chars() {
+            if self.end.is_set() {
+                break;
+            }
             let named = match character {
                 '\n' | '\r' => Some("Enter"),
                 '\t' => Some("Tab"),
@@ -314,9 +331,10 @@ impl Drop for InputController {
 #[cfg(test)]
 pub mod recording {
     use super::*;
+    use crate::control::EndReason;
     use std::sync::{Arc, Mutex};
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Call {
         Move(i32, i32),
         Button(Button, bool),
@@ -335,6 +353,9 @@ pub mod recording {
         pub clipboard: Option<Arc<Mutex<String>>>,
         /// The clipboard as the last `clipboard_changed` saw it.
         pub watched: Arc<Mutex<Option<String>>>,
+        /// Orders the session to end once this many calls were recorded, as
+        /// a Disconnect in the middle of a message does.
+        pub end_after: Option<(usize, SessionEnd)>,
     }
 
     impl Recorder {
@@ -343,7 +364,13 @@ pub mod recording {
         }
 
         fn push(&self, call: Call) -> InputResult<()> {
-            self.calls.lock().unwrap().push(call);
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(call);
+            if let Some((count, end)) = &self.end_after {
+                if calls.len() >= *count {
+                    end.end(EndReason::DisconnectedAtMachine);
+                }
+            }
             Ok(())
         }
     }
@@ -411,7 +438,53 @@ mod tests {
 
     fn controller() -> (InputController, Recorder) {
         let recorder = Recorder::default();
-        (InputController::new(Box::new(recorder.clone())), recorder)
+        (
+            InputController::new(Box::new(recorder.clone()), SessionEnd::default()),
+            recorder,
+        )
+    }
+
+    #[test]
+    fn as31_one_wheel_message_scrolls_a_hundred_notches_at_most() {
+        let (mut input, rec) = controller();
+        let scrolled = |rec: &Recorder| {
+            rec.take().iter().fold([0, 0], |[h, v], call| match call {
+                Call::Scroll(Axis::Horizontal, units) => [h + units, v],
+                Call::Scroll(Axis::Vertical, units) => [h, v + units],
+                other => panic!("{other:?}"),
+            })
+        };
+        input.wheel(-1e300, 1e300, WheelMode::Pixel).unwrap();
+        assert_eq!(scrolled(&rec), [-12_000, 12_000]);
+        input.wheel(f64::MAX, f64::MIN, WheelMode::Line).unwrap();
+        assert_eq!(scrolled(&rec), [12_000, -12_000]);
+        // Nothing of the rest is owed to the next message.
+        input.wheel(0.0, 100.0, WheelMode::Pixel).unwrap();
+        assert_eq!(scrolled(&rec), [0, 120]);
+    }
+
+    #[test]
+    fn as30_the_end_stops_typing_and_scrolling_part_way() {
+        let end = SessionEnd::default();
+        let recorder = Recorder {
+            end_after: Some((3, end.clone())),
+            ..Recorder::default()
+        };
+        let mut input = InputController::new(Box::new(recorder.clone()), end);
+        input.text("abcdefgh").unwrap();
+        assert_eq!(
+            recorder.take(),
+            [Call::Char('a'), Call::Char('b'), Call::Char('c')]
+        );
+
+        let end = SessionEnd::default();
+        let recorder = Recorder {
+            end_after: Some((2, end.clone())),
+            ..Recorder::default()
+        };
+        let mut input = InputController::new(Box::new(recorder.clone()), end);
+        input.wheel(1e9, 1e9, WheelMode::Pixel).unwrap();
+        assert_eq!(recorder.take(), [Call::Scroll(Axis::Horizontal, 1200); 2]);
     }
 
     #[test]
@@ -550,7 +623,7 @@ mod tests {
             has_sas: true,
             ..Recorder::default()
         };
-        let mut input = InputController::new(Box::new(recorder.clone()));
+        let mut input = InputController::new(Box::new(recorder.clone()), SessionEnd::default());
         input.special(SpecialKey::CtrlAltDel).unwrap();
         assert_eq!(recorder.take(), vec![Call::Sas]);
     }

@@ -13,7 +13,7 @@
 		type ApprovalMachine,
 		type ApprovalView
 	} from '#lib/domain/commands/assistant-runs.ts';
-	import { commandShellLabel } from '#lib/domain/commands/commands.ts';
+	import { COMMAND_LIMITS, commandShellLabel } from '#lib/domain/commands/commands.ts';
 	import { decidedReplySchema } from '#lib/schemas/commands/approvals.ts';
 	import { commandScriptSchema } from '#lib/schemas/commands/commands.ts';
 	import Button from '#lib/ui/button.svelte';
@@ -58,6 +58,12 @@
 	const characters = $derived(Array.from(shown).length);
 	const runsAs = $derived(view.osFamily === 'windows' ? 'SYSTEM' : 'root');
 	const count = $derived(view.machines.length);
+	/** The names, or how many when the names would push the command off the screen; the list has them all. */
+	const heading = $derived(
+		count > COMMAND_LIMITS.typedCountAbove
+			? `${String(count)} machines`
+			: view.machines.map((machine) => machine.name).join(', ')
+	);
 
 	/** What would run; Approve is re-armed whenever it changes (M25). */
 	const armKey = $derived(`${String(shownLimit)} ${shown}`);
@@ -153,7 +159,7 @@
 			title: `Run on ${String(count)} ${count === 1 ? 'machine' : 'machines'}?`,
 			message: `${edited ? 'Your edited command' : 'The command shown'} runs on ${where} as ${runsAs}, with a time limit of ${limitText(shownLimit)}.`,
 			confirmLabel: 'Approve and run',
-			typedCount: null,
+			typedCount: count > COMMAND_LIMITS.typedCountAbove ? count : null,
 			recheck: recheckAsk(view.decide.signIn)
 		});
 		if (answer.kind === 'no') {
@@ -204,7 +210,7 @@
 	<div class="card">
 		<Panel heading={undefined} actions={undefined} tone="normal" padding="normal">
 			<div class="band">
-				<h2 class="machines">{view.machines.map((machine) => machine.name).join(', ')}</h2>
+				<h2 class="machines">{heading}</h2>
 				<ul class="machine-list" aria-label="Machines">
 					{#each view.machines as machine (machine.id)}
 						<li class="machine">

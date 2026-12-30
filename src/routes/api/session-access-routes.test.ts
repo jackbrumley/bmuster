@@ -93,7 +93,9 @@ describe('access taken away ends sessions at once (SPEC-PHONE-SESSIONS C3)', () 
 
 	it('PS8: removing the machine', async () => {
 		const { admin, adminToken, machineId, sessionId } = await setUp();
-		const event = request(admin, { id: machineId }, adminToken, {});
+		const event = request(admin, { id: machineId }, adminToken, {
+			recheck: { kind: 'password', password: PASSWORD }
+		});
 		const response = await removeMachine(event as Parameters<typeof removeMachine>[0]);
 		expect(response.status).toBe(200);
 		expect(sessionRelay().endedSession(sessionId)?.reason).toBe('permission-removed');

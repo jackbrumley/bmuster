@@ -26,7 +26,7 @@ param(
 	[string]$DataDir = '',
 	# Install the files and settings only: no service, no Administrator needed.
 	[switch]$NoService,
-	# Install this release archive instead of downloading one.
+	# Install this release archive instead of downloading one; needs the release's SHA256SUMS beside it.
 	[string]$Archive = ''
 )
 
@@ -90,7 +90,8 @@ try {
 		if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { Fail "$Archive does not exist" }
 		Copy-Item -LiteralPath $Archive -Destination $zip
 		$sums = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Archive)) 'SHA256SUMS'
-		if (Test-Path -LiteralPath $sums) { Test-Sha256 $zip $sums } else { Say "No SHA256SUMS beside $Archive, so it was not checked." }
+		if (-not (Test-Path -LiteralPath $sums)) { Fail "there is no SHA256SUMS beside $Archive, so it cannot be checked. Download SHA256SUMS from the same release into that folder. Nothing was installed" }
+		Test-Sha256 $zip $sums
 	} else {
 		# Asset names carry no version, so the newest release needs no GitHub API call.
 		$base = if ($Version -ne '') { "https://github.com/$Repo/releases/download/$Version" } else { "https://github.com/$Repo/releases/latest/download" }

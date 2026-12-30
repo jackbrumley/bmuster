@@ -273,7 +273,7 @@ describe('keep me signed in (SPEC-PHONE-SESSIONS part B)', () => {
 		expect(findChallenge(database, next.challenge.token, 'set-up', NOW)).toEqual({
 			kind: 'active',
 			userId: user.id,
-			remember: false
+			first: { method: 'password', remember: false }
 		});
 	});
 });

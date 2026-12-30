@@ -1,11 +1,13 @@
 //! Who may use the local page: a 6-digit code (TOTP), each person's own
 //! from the console (or the shared machine code until the server sends a
-//! list of people), at most 5 wrong codes before a 5-minute pause, sessions
+//! list of people), at most 5 wrong codes before a pause (5 minutes, doubling
+//! with each pause up to a day until a right code: attempts.rs), sessions
 //! that end 1 hour after the last action and 12 hours after sign-in, forms
 //! only from the page itself, and (while it listens only on this machine)
 //! only the local names. Sign-ins, wrong codes, lockouts, sign-outs and
 //! ended sessions go to the event journal (SPEC-AGENT-LOCAL 7).
 
+use super::attempts::{Attempts, Counted};
 use super::journal::Journal;
 use super::people::{Mode, People};
 use crate::totp;
@@ -13,11 +15,10 @@ use bmuster_protocol::{CodeOwners, LocalEvent};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const COOKIE: &str = "bmuster_local_session";
-pub const MAX_FAILURES: u32 = 5;
-pub const PAUSE_MS: u64 = 5 * 60_000;
 pub const IDLE_LIMIT_MS: u64 = 60 * 60_000;
 pub const MAX_SESSION_MS: u64 = 12 * 60 * 60_000;
 /// Sessions beyond this many push out the oldest.
@@ -49,10 +50,8 @@ struct Session {
     codes: CodeOwners,
 }
 
-#[derive(Default)]
 struct State {
-    failures: u32,
-    paused_until_ms: u64,
+    attempts: Attempts,
     /// The newest code step that signed someone in, whoever's code it was;
     /// a step works once per machine.
     last_step: Option<u64>,
@@ -72,12 +71,22 @@ fn token_hash(token: &str) -> String {
 }
 
 impl Gate {
-    pub fn new(machine_secret: &[u8], people: Arc<People>, journal: Arc<Journal>) -> Self {
+    /// `dir` is the data folder, where the wrong codes are counted.
+    pub fn new(
+        machine_secret: &[u8],
+        dir: &Path,
+        people: Arc<People>,
+        journal: Arc<Journal>,
+    ) -> Self {
         Self {
             machine_secret: machine_secret.to_vec(),
             people,
             journal,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                attempts: Attempts::load(dir),
+                last_step: None,
+                sessions: HashMap::new(),
+            }),
         }
     }
 
@@ -127,10 +136,8 @@ impl Gate {
     /// Checks a typed code (spaces ignored) at `now_ms` (Unix milliseconds).
     pub fn sign_in(&self, typed: &str, now_ms: u64) -> SignIn {
         let mut state = self.lock();
-        if now_ms < state.paused_until_ms {
-            return SignIn::Paused {
-                seconds: (state.paused_until_ms - now_ms).div_ceil(1000),
-            };
+        if let Some(seconds) = state.attempts.paused_seconds(now_ms) {
+            return SignIn::Paused { seconds };
         }
         let code: String = typed.chars().filter(|c| !c.is_whitespace()).collect();
         match self.matching(&code, now_ms / 1000) {
@@ -138,7 +145,7 @@ impl Gate {
                 SignIn::AlreadyUsed
             }
             Some((step, codes)) => {
-                state.failures = 0;
+                state.attempts.right_code();
                 state.last_step = Some(step);
                 let token = new_token();
                 self.end_sessions(&mut state, now_ms);
@@ -170,25 +177,16 @@ impl Gate {
                     .record_at(LocalEvent::SignedIn { codes }, now_ms);
                 SignIn::SignedIn { token }
             }
-            None => {
-                state.failures += 1;
-                if state.failures >= MAX_FAILURES {
-                    state.failures = 0;
-                    state.paused_until_ms = now_ms + PAUSE_MS;
-                    log::warn!(
-                        "Local page: {MAX_FAILURES} wrong codes; sign-in is paused for 5 minutes."
-                    );
+            None => match state.attempts.wrong_code(now_ms) {
+                Counted::Paused { seconds } => {
                     self.journal.record_at(LocalEvent::LockedOut, now_ms);
-                    SignIn::LockedOut {
-                        seconds: PAUSE_MS / 1000,
-                    }
-                } else {
-                    self.journal.record_at(LocalEvent::WrongCode, now_ms);
-                    SignIn::Wrong {
-                        left: MAX_FAILURES - state.failures,
-                    }
+                    SignIn::LockedOut { seconds }
                 }
-            }
+                Counted::Left(left) => {
+                    self.journal.record_at(LocalEvent::WrongCode, now_ms);
+                    SignIn::Wrong { left }
+                }
+            },
         }
     }
 
@@ -345,6 +343,7 @@ pub fn same_origin(origin: Option<&str>, host: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::attempts::{MAX_FAILURES, PAUSE_MS};
     use super::*;
     use bmuster_protocol::{LocalUser, LocalUsersUpdate};
 
@@ -364,7 +363,12 @@ mod tests {
         let people = Arc::new(People::load(dir.path()));
         let journal = Arc::new(Journal::open(dir.path()));
         Fixture {
-            gate: Gate::new(SECRET, Arc::clone(&people), Arc::clone(&journal)),
+            gate: Gate::new(
+                SECRET,
+                dir.path(),
+                Arc::clone(&people),
+                Arc::clone(&journal),
+            ),
             _dir: dir,
             people,
             journal,
@@ -544,6 +548,7 @@ mod tests {
             .unwrap();
         let gate = Gate::new(
             SECRET,
+            f._dir.path(),
             Arc::new(People::load(f._dir.path())),
             Arc::clone(&f.journal),
         );
@@ -588,6 +593,53 @@ mod tests {
             ]
         );
         assert_eq!(recorded.len(), 6, "a paused try is not an event");
+    }
+
+    /// AS19: codes cannot be guessed slowly either. Each pause is twice the
+    /// last, up to a day, a restart changes nothing, and a right code ends it.
+    #[test]
+    fn as19_each_pause_is_longer_until_a_right_code_even_after_a_restart() {
+        let f = fixture();
+        let restarted = || {
+            Gate::new(
+                SECRET,
+                f._dir.path(),
+                Arc::clone(&f.people),
+                Arc::clone(&f.journal),
+            )
+        };
+        let mut at = NOW_MS;
+        let mut pauses = Vec::new();
+        for _ in 0..11 {
+            let wrong = wrong_code(at);
+            for left in (1..MAX_FAILURES).rev() {
+                assert_eq!(restarted().sign_in(&wrong, at), SignIn::Wrong { left });
+            }
+            let SignIn::LockedOut { seconds } = restarted().sign_in(&wrong, at) else {
+                panic!("the fifth wrong code did not pause sign-in");
+            };
+            assert_eq!(
+                restarted().sign_in(&code_at(at), at),
+                SignIn::Paused { seconds }
+            );
+            pauses.push(seconds / 60);
+            at += seconds * 1000;
+        }
+        assert_eq!(pauses, [5, 10, 20, 40, 80, 160, 320, 640, 1280, 1440, 1440]);
+        assert!(matches!(
+            restarted().sign_in(&code_at(at), at),
+            SignIn::SignedIn { .. }
+        ));
+        let gate = restarted();
+        let wrong = wrong_code(at);
+        for _ in 1..MAX_FAILURES {
+            gate.sign_in(&wrong, at);
+        }
+        assert_eq!(
+            gate.sign_in(&wrong, at),
+            SignIn::LockedOut { seconds: 300 },
+            "a right code starts the pauses again at five minutes"
+        );
     }
 
     #[test]

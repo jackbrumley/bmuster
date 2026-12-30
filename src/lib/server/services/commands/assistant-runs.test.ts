@@ -82,12 +82,12 @@ describe('a run waiting for approval (SPEC-MCP M17)', () => {
 		).toMatchObject({ kind: 'ok' });
 	});
 
-	it('M17: 1 to 10 machines, and the Commands limits (C7)', async () => {
+	it('M17, AS1: 1 to 100 machines, and the Commands limits (C7)', async () => {
 		const { assistantOf, tools } = await setUpAssistantRuns();
 		const pat = await assistantOf('pat');
 		expect(
 			runCommandInput.safeParse({
-				machines: Array.from({ length: 11 }, (_, index) => `m${String(index)}`),
+				machines: Array.from({ length: 101 }, (_, index) => `m${String(index)}`),
 				shell: 'bash',
 				command: 'uptime',
 				reason: 'r'

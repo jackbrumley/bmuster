@@ -120,6 +120,14 @@
 		};
 	}
 
+	/** Names who is left with no way in when the provider goes; empty when nobody is. */
+	function lockedOut(provider: IdentityProviderView): string {
+		const names = data.onlyWayIn[provider.id] ?? [];
+		return names.length === 0
+			? ''
+			: `It is the only way in for ${names.join(', ')}. Give them a password on the Users page first.`;
+	}
+
 	async function save(): Promise<void> {
 		secretError =
 			editing !== undefined &&
@@ -129,6 +137,16 @@
 				: undefined;
 		if (secretError !== undefined) {
 			return;
+		}
+		if (editing?.enabled === true && enabled === 'off' && lockedOut(editing) !== '') {
+			const yes = await confirmAction({
+				title: `Turn off ${editing.name}?`,
+				message: lockedOut(editing),
+				confirmLabel: 'Turn off'
+			});
+			if (!yes) {
+				return;
+			}
 		}
 		busy = true;
 		const result =
@@ -172,7 +190,7 @@
 		const yes = await confirmAction({
 			title: `Delete ${provider.name}?`,
 			message:
-				'People can no longer sign in with it. Their accounts stay; anyone without a password needs another way in.',
+				`People can no longer sign in with it. Their accounts stay. ${lockedOut(provider)}`.trim(),
 			confirmLabel: 'Delete'
 		});
 		if (!yes) {
@@ -311,6 +329,9 @@
 		error={secretError}
 		bind:value={clientSecret}
 	/>
+	<p class="hint">
+		Saving checks the issuer URL, but not the secret. Sign in with the provider once to check that.
+	</p>
 	<TextField
 		label="Scopes"
 		name="scopes"

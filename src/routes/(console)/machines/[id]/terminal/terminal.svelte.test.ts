@@ -10,6 +10,7 @@ import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import TerminalTab from './+page.svelte';
 import TerminalInFrame from './terminal-in-frame.svelte';
 import { presenceOf, underMachineLayout } from '#tests/helpers/machine-presence.ts';
+import { QUIET_CONSOLE } from '#tests/helpers/quiet-console.ts';
 
 const SESSION_ID = '22222222-2222-4222-8222-222222222222';
 
@@ -52,16 +53,8 @@ function props() {
 		form: undefined,
 		data: {
 			user: { id: 'a', name: 'Ada', email: 'ada@example.com', role: 'admin' as const },
-			localNetworkMode: false,
+			...QUIET_CONSOLE,
 			canUpdateAgents: true,
-			serverUpdate: null,
-			runCommands: false,
-			assistant: { kind: 'none' as const },
-			approvals: { kind: 'hidden' as const },
-			securityAlerts: [],
-			unknownProxy: null,
-			hosting: null,
-			signedIn: true,
 			now: Date.parse('2026-11-07T12:00:00.000Z'),
 			machine: MACHINE,
 			grants: GRANTS

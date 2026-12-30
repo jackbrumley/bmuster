@@ -1,9 +1,9 @@
 import { endReasonLabel, type SessionEndReason } from '#lib/domain/sessions/session.ts';
 import {
 	agentClipboardReplySchema,
-	agentClipboardSharedSchema,
-	viewerClipboardRequestSchema
+	agentClipboardSharedSchema
 } from '#lib/schemas/desktop/desktop.ts';
+import { controlMessageSchema, watchMessageSchema } from '#lib/schemas/desktop/viewer-messages.ts';
 import type { ClipboardTransfer, SharedClipboard } from './session-record.ts';
 
 /**
@@ -11,9 +11,15 @@ import type { ClipboardTransfer, SharedClipboard } from './session-record.ts';
  * copy and paste (section 21), and the agent's end of the session.
  */
 
-/** A viewer's copy or paste request, which needs control (SPEC-DESKTOP 21.6). */
-export function isClipboardRequest(json: unknown): boolean {
-	return viewerClipboardRequestSchema.safeParse(json).success;
+/**
+ * A viewer's message as the agent may have it, or undefined for one it must not: anything unknown,
+ * and typing, clicking, copying or pasting by someone who only watches (SPEC-DESKTOP 7, 21.6). The
+ * agent checks the same again.
+ */
+export function viewerMessageFor(mode: 'control' | 'watch', json: unknown): string | undefined {
+	const schema = mode === 'control' ? controlMessageSchema : watchMessageSchema;
+	const message = schema.safeParse(json);
+	return message.success ? JSON.stringify(message.data) : undefined;
 }
 
 /** A copy or paste the agent confirmed, for the audit: its direction and size, never the text. */

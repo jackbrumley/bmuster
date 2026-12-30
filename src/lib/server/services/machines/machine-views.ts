@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { inventorySchema } from '#lib/schemas/agents/agent-protocol.ts';
+import { inventorySchema, type InventoryWire } from '#lib/schemas/agents/agent-protocol.ts';
 import type { MachineUpdateState } from '#lib/domain/machines/agent-updates.ts';
 import type {
 	LiveFigures,
@@ -8,6 +8,7 @@ import type {
 	OsFamily,
 	SignedInUser
 } from '#lib/domain/machines/machine.ts';
+import { windowsName } from '#lib/domain/machines/windows-name.ts';
 import { lowDiskDrives, type LowDisk } from '#lib/domain/storage/storage.ts';
 import { storedDrivesSchema } from '#lib/schemas/storage/storage.ts';
 import {
@@ -294,16 +295,31 @@ function parseSignedInUser(json: string): SignedInUser {
 	throw new Error('machine_status.signed_in_user holds an unknown shape');
 }
 
+/**
+ * The operating system's name and version. A Windows agent's own `os` is only the kernel's
+ * major version and build ("10 (14393)"), the same on a client and a server, so Windows is
+ * named here from the build and the edition in its display report (agents from 0.4.3).
+ */
+function osNameOf({ os, display }: InventoryWire): { name: string; version: string } {
+	if (os.family !== 'windows') {
+		return { name: os.name, version: os.version };
+	}
+	const edition =
+		display.kind === 'windows' && display.system.kind === 'reported' ? display.system.edition : '';
+	return windowsName(os.build, edition);
+}
+
 function toInventory(row: InventoryRow | null): MachineInventory {
 	if (row === null) {
 		return { kind: 'pending' };
 	}
 	// Stored after validation at check-in; parsing again keeps the types honest.
 	const data = inventorySchema.parse(JSON.parse(row.data));
+	const os = osNameOf(data);
 	return {
 		kind: 'known',
-		osName: data.os.name,
-		osVersion: data.os.version,
+		osName: os.name,
+		osVersion: os.version,
 		osBuild: data.os.build,
 		updates: data.os.updatesPending,
 		cpuModel: data.cpu.model,

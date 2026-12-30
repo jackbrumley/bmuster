@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 
 /// Kept folders per drive at most.
 pub const MAX_FOLDERS: usize = 100_000;
+/// How deep a kept folder may be; deeper ones are folded into the last kept
+/// one above them. No real drive comes near it, but anyone who may write to
+/// a drive can nest thousands of folders, and the kept tree is read,
+/// written and dropped one call inside another.
+pub const MAX_KEPT_DEPTH: usize = 256;
 /// Folders under this many bytes are folded to start with.
 pub const FIRST_THRESHOLD: u64 = 1024 * 1024;
 /// How much the threshold rises when too many folders are kept.
@@ -335,11 +340,18 @@ pub fn walk_with(mount: &Path, threshold: u64, hooks: &mut impl Hooks) -> Option
                 let Some(done) = stack.pop() else {
                     break;
                 };
+                let depth = stack.len();
                 match stack.last_mut() {
                     Some(parent) => {
-                        let kept = done.folder.bytes >= walk.threshold;
+                        // The drive's root is at depth 0.
+                        let threshold = if depth > MAX_KEPT_DEPTH {
+                            u64::MAX
+                        } else {
+                            walk.threshold
+                        };
+                        let kept = done.folder.bytes >= threshold;
                         let inside = done.folder.kept() - 1;
-                        parent.folder.adopt(done.folder, walk.threshold);
+                        parent.folder.adopt(done.folder, threshold);
                         if kept {
                             walk.kept += 1;
                         } else {
@@ -365,6 +377,42 @@ pub fn walk_with(mount: &Path, threshold: u64, hooks: &mut impl Hooks) -> Option
         }
     }
     None
+}
+
+#[cfg(test)]
+mod deep {
+    use super::*;
+
+    struct On;
+
+    impl Hooks for On {
+        fn between_folders(&mut self, _counted: u64) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn as38_folders_nested_too_deep_fold_into_the_last_kept_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut path = dir.path().to_path_buf();
+        path.extend(std::iter::repeat_n("d", MAX_KEPT_DEPTH + 50));
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("big.bin"), vec![7u8; 100_000]).unwrap();
+
+        let walked = walk_with(dir.path(), 1, &mut On).unwrap();
+        assert_eq!(walked.folders, MAX_KEPT_DEPTH as u64 + 51);
+        let mut last = &walked.root;
+        let mut depth = 0;
+        while let Some(child) = last.children.first() {
+            last = child;
+            depth += 1;
+        }
+        assert_eq!(depth, MAX_KEPT_DEPTH);
+        assert_eq!(last.folded_folders, 50);
+        assert!(last.folded_bytes >= 100_000, "{}", last.folded_bytes);
+        assert_eq!(walked.root.bytes, last.folded_bytes, "nothing is lost");
+        assert_eq!(walked.root.files, 1);
+    }
 }
 
 #[cfg(all(test, unix))]

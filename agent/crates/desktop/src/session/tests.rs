@@ -631,9 +631,9 @@ fn session_slots_allow_four() {
 fn session_run_loop_answers_and_ends_when_the_socket_goes() {
     let h = harness(Mode::Watch);
     let mut session = h.session;
-    let (sender, receiver) = std::sync::mpsc::channel();
-    sender.send(Incoming::Text(HELLO.to_string())).unwrap();
-    sender.send(Incoming::End(EndReason::NoBrowser)).unwrap();
+    let end = session.end_order();
+    let (sender, receiver) = crate::inbox::inbox();
+    sender.send(HELLO.to_string()).unwrap();
     let mut sent = Vec::new();
     let stop = std::sync::atomic::AtomicBool::new(false);
     let reason = run(
@@ -641,6 +641,7 @@ fn session_run_loop_answers_and_ends_when_the_socket_goes() {
         &receiver,
         &mut |m| {
             sent.push(m);
+            end.end(EndReason::NoBrowser);
             Ok(())
         },
         &stop,
@@ -652,11 +653,95 @@ fn session_run_loop_answers_and_ends_when_the_socket_goes() {
     assert_eq!(types(&sent).last().map(String::as_str), Some("ended"));
 }
 
+/// Disconnect at the machine while a thousand messages of typing wait: the
+/// character being typed is the last, and the held key comes up.
+#[test]
+fn as30_disconnect_drops_waiting_input_and_releases_held_keys() {
+    let mut h = harness(Mode::Control);
+    let end = h.session.end_order();
+    // Someone presses Disconnect after the fifth call.
+    let recorder = Recorder {
+        end_after: Some((5, end.clone())),
+        ..Recorder::default()
+    };
+    h.session.input = Some(InputController::new(Box::new(recorder.clone()), end));
+    let (sender, receiver) = crate::inbox::inbox();
+    sender.send(HELLO.to_string()).unwrap();
+    sender
+        .send(r#"{"type":"key","code":"ShiftLeft","key":"Shift","down":true,"altGr":false}"#.into())
+        .unwrap();
+    for _ in 0..1000 {
+        sender
+            .send(format!(r#"{{"type":"text","text":"{}"}}"#, "x".repeat(256)))
+            .unwrap();
+    }
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut sent = Vec::new();
+    let reason = run(
+        &mut h.session,
+        &receiver,
+        &mut |m| {
+            sent.push(m);
+            Ok(())
+        },
+        &stop,
+        FIGURES_EVERY,
+        &mut |_| {},
+    );
+    assert_eq!(reason, EndReason::DisconnectedAtMachine);
+    assert_eq!(types(&sent).last().map(String::as_str), Some("ended"));
+    let mut expected = vec![Call::Key("ShiftLeft", true)];
+    expected.extend([Call::Char('x'); 4]);
+    expected.push(Call::Key("ShiftLeft", false));
+    assert_eq!(recorder.take(), expected);
+}
+
+#[test]
+fn as32_unknown_message_types_are_few_short_and_then_bad() {
+    let mut h = harness(Mode::Watch);
+    // The same one again and again is a newer console: always ignored.
+    for _ in 0..100 {
+        assert!(h.send(r#"{"type":"from-the-future"}"#).is_empty());
+    }
+    let long = "z".repeat(100_000);
+    assert!(h.send(&format!(r#"{{"type":"{long}"}}"#)).is_empty());
+    assert!(h
+        .session
+        .logged_types
+        .iter()
+        .all(|kind| kind.chars().count() <= MAX_UNKNOWN_CHARS));
+    for n in 2..MAX_UNKNOWN_TYPES {
+        assert!(h.send(&format!(r#"{{"type":"new-{n}"}}"#)).is_empty());
+    }
+    let out = h.send(r#"{"type":"one-more"}"#);
+    assert_eq!(texts(&out)[0]["code"], "bad-message");
+    assert_eq!(h.session.logged_types.len(), MAX_UNKNOWN_TYPES);
+    let ends = (0..MAX_BAD_MESSAGES)
+        .find(|n| types(&h.send(&format!(r#"{{"type":"more-{n}"}}"#))).contains(&"ended".into()));
+    assert!(ends.is_some(), "it ends like any stream of bad messages");
+}
+
+#[test]
+fn as32_a_bad_messages_reason_quotes_little_of_it() {
+    let mut h = harness(Mode::Watch);
+    h.send(HELLO);
+    let out = h.send(&format!(
+        r#"{{"type":"select-display","display":"{}"}}"#,
+        "d".repeat(100_000)
+    ));
+    let message = texts(&out)[0]["message"].as_str().unwrap().to_string();
+    assert!(
+        message.chars().count() <= MAX_REASON_CHARS,
+        "{}",
+        message.len()
+    );
+}
+
 #[test]
 fn session_run_loop_stops_when_the_agent_stops() {
     let h = harness(Mode::Control);
     let mut session = h.session;
-    let (_sender, receiver) = std::sync::mpsc::channel();
+    let (_sender, receiver) = crate::inbox::inbox();
     let stop = std::sync::atomic::AtomicBool::new(true);
     let mut sent = Vec::new();
     let reason = run(

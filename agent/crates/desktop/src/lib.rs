@@ -3,7 +3,7 @@
 //! socket code drives.
 //!
 //! - [`session::DesktopSession`]: browser text frames in, binary frames and
-//!   JSON control messages out; [`session::run`] loops it over a channel.
+//!   JSON control messages out; [`session::run`] loops it over an [`inbox`].
 //! - [`capture`]: X11 (XShm, XDamage, RandR, XFixes), the Linux console
 //!   through KMS (SPEC-CONSOLE-CAPTURE) and Windows (DXGI Desktop
 //!   Duplication, GDI fallback).
@@ -27,6 +27,7 @@ pub mod control;
 pub mod encode;
 pub mod follow;
 pub mod frame;
+pub mod inbox;
 pub mod input;
 #[cfg(target_os = "linux")]
 mod ioctl;
@@ -37,7 +38,8 @@ pub mod winsession;
 
 pub use control::{EndReason, Mode};
 pub use follow::{Look, ScreenWatch, Waker};
-pub use session::{run, DesktopSession, Incoming, Outgoing, SessionSlot};
+pub use inbox::{inbox, Inbox, InboxSender, SessionEnd};
+pub use session::{run, DesktopSession, Outgoing, SessionSlot};
 
 use capture::Capturer;
 use input::{InputBackend, InputResult};

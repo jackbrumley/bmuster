@@ -159,7 +159,7 @@ describe('who may open a terminal (T2)', () => {
 
 	it('SPEC-PRESENCE P9: refuses a reconnecting machine, saying so', async () => {
 		const { database, admin, machineId, relay } = await setUp();
-		socketOpened(database, machineId, Date.now());
+		socketOpened(database, machineId, null, Date.now());
 		socketClosed(database, machineId, Date.now());
 		expect(
 			openTerminalSession(

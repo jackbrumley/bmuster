@@ -43,7 +43,7 @@
 	{:else if data.step.kind === 'key'}
 		<h1>Set up two-factor sign-in</h1>
 		<p class="intro">
-			This server asks for a code from an authenticator app after your password. Set it up now to
+			This server asks for a code from an authenticator app when you sign in. Set it up now to
 			finish signing in.
 		</p>
 		<TwoFactorKey twoFactorKey={data.step.twoFactorKey} />

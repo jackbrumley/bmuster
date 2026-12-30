@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { UserView } from '#lib/domain/users/user.ts';
+import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import { toasts } from '#lib/ui/toast.svelte.ts';
 import { QUIET_CONSOLE } from '#tests/helpers/quiet-console.ts';
 import UsersPage from './+page.svelte';
@@ -42,7 +43,10 @@ beforeEach(() => {
 	);
 });
 
-function show(myPassword: boolean) {
+function show(
+	myPassword: boolean,
+	users = [person(ME, 'Ada', myPassword), person(BEA, 'Bea', true)]
+) {
 	return render(UsersPage, {
 		params: {},
 		form: undefined,
@@ -51,9 +55,11 @@ function show(myPassword: boolean) {
 			...QUIET_CONSOLE,
 			now: NOW,
 			me: ME,
-			users: [person(ME, 'Ada', myPassword), person(BEA, 'Bea', true)],
+			users,
 			userGroups: [],
 			emailReady: false,
+			emailWorks: false,
+			providerTwoFactor: false,
 			twoFactorOn: {}
 		}
 	});
@@ -106,6 +112,7 @@ describe('passwords on the Users page (SPEC-PHONE-SESSIONS part G)', () => {
 		await screen.getByRole('button', { name: /^B Bea/ }).click();
 		await screen.getByRole('button', { name: 'Edit' }).click();
 		expect(screen.getByLabelText('Current password').elements()).toHaveLength(0);
+		await screen.getByRole('button', { name: 'New password' }).click();
 		await screen.getByLabelText(/^New password/).fill('a brand new password');
 		await screen.getByRole('button', { name: 'Save' }).click();
 		await expect
@@ -151,5 +158,57 @@ describe('adding a person (SPEC-ADMIN-GUIDANCE AG6)', () => {
 		expect(toasts.list.some(({ message }) => message.includes('sees no machines'))).toBe(
 			asked.told
 		);
+	});
+});
+
+describe('how someone signs in, in the Edit form (SPEC-ADMIN-SAFETY part 12)', () => {
+	async function edit(name: RegExp, users: UserView[]) {
+		await render(ConfirmDialog);
+		const screen = await show(true, users);
+		await screen.getByRole('button', { name }).click();
+		await screen.getByRole('button', { name: 'Edit' }).click();
+		return screen;
+	}
+	const linked = (user: UserView): UserView => ({ ...user, providerNames: ['Microsoft 365'] });
+
+	it('AS17: provider only asks first, then sends that alone', async () => {
+		const screen = await edit(/^B Bea/, [
+			person(ME, 'Ada', true),
+			linked(person(BEA, 'Bea', true))
+		]);
+		await screen.getByRole('button', { name: 'Provider only' }).click();
+		await screen.getByRole('button', { name: 'Save' }).click();
+		expect(calls).toEqual([]);
+		await screen.getByRole('button', { name: 'Remove password' }).click();
+		await expect
+			.poll(() => calls.map((call) => call.body))
+			.toEqual([{ action: 'use-provider-only' }]);
+	});
+
+	it('AS17: a member with no password can be sent a link', async () => {
+		const screen = await edit(/^B Bea/, [
+			person(ME, 'Ada', true),
+			linked(person(BEA, 'Bea', false))
+		]);
+		expect(screen.getByRole('button', { name: 'Provider only' }).elements()).toHaveLength(0);
+		await screen.getByRole('button', { name: 'Send a link' }).click();
+		await screen.getByRole('button', { name: 'Save' }).click();
+		await expect
+			.poll(() => calls.map((call) => call.url))
+			.toEqual([`/api/users/${BEA}/invitation`]);
+	});
+
+	it('AS17: your own is offered only with a provider linked, and another admin’s never', async () => {
+		const other = { ...linked(person(BEA, 'Bea', true)), role: 'admin' as const };
+		const screen = await edit(/^A Ada/, [person(ME, 'Ada', true), other]);
+		expect(screen.getByRole('button', { name: 'Provider only' }).elements()).toHaveLength(0);
+		await screen.getByRole('button', { name: 'Cancel' }).click();
+		await screen.getByRole('button', { name: 'Close' }).first().click();
+		await screen.getByRole('button', { name: /^B Bea/ }).click();
+		await screen.getByRole('button', { name: 'Edit' }).click();
+		await expect
+			.element(screen.getByText(/Admins change how they sign in themselves/))
+			.toBeVisible();
+		expect(screen.getByRole('button', { name: 'Provider only' }).elements()).toHaveLength(0);
 	});
 });

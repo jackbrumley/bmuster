@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	EMAIL_SETTING_DEFINITIONS,
@@ -108,6 +108,33 @@ export function emailReadiness(database: Queryable): EmailReadiness {
 		.filter((key) => current[key] === '')
 		.map((key) => EMAIL_SETTING_DEFINITIONS[key].label);
 	return missing.length === 0 ? { kind: 'ready' } : { kind: 'incomplete', missing };
+}
+
+/** The settings a mail server accepts or refuses an email by. */
+const DELIVERY_KEYS = [
+	'fromAddress',
+	'smtpHost',
+	'smtpPort',
+	'smtpSecurity',
+	'smtpUsername',
+	'smtpPassword'
+] as const;
+
+/** When a setting that decides whether email is accepted last changed. */
+export function deliverySettingsChangedAt(database: Queryable): Date {
+	const newest = database
+		.select({ updatedAt: settings.updatedAt })
+		.from(settings)
+		.where(
+			inArray(
+				settings.key,
+				DELIVERY_KEYS.map((key) => EMAIL_SETTING_DEFINITIONS[key].storedAs)
+			)
+		)
+		.orderBy(desc(settings.updatedAt))
+		.limit(1)
+		.get();
+	return newest?.updatedAt ?? new Date(0);
 }
 
 /** Everything the sender needs, with the password opened. Only for sending. */

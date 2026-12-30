@@ -2,7 +2,9 @@ import { turnOffRequestSchema, turnOnRequestSchema } from '#lib/schemas/auth/two
 import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { route } from '#lib/server/guards/route.ts';
-import { confirmTotpSetUp, turnOffTwoFactor } from '#lib/server/services/auth/two-factor.ts';
+import { turnOnOwnTwoFactor } from '#lib/server/services/auth/own-two-factor.ts';
+import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
+import { turnOffTwoFactor } from '#lib/server/services/auth/two-factor.ts';
 import { findUserById } from '#lib/server/services/users/users.ts';
 import { invalidRequest, readJson } from '../../replies.server.ts';
 import type { RequestHandler } from './$types';
@@ -17,12 +19,15 @@ export const POST: RequestHandler = route.user(async (event, { user }) => {
 	if (row === undefined) {
 		return Response.json({ message: 'No user with this id.' }, { status: 404 });
 	}
-	const result = await confirmTotpSetUp(
+	const result = await turnOnOwnTwoFactor(
 		database,
 		env.secretsKey,
 		row,
-		{ code: parsed.data.code, password: { kind: 'given', password: parsed.data.password } },
-		{ ip: event.getClientAddress(), where: 'account' },
+		{
+			...parsed.data,
+			token: event.cookies.get(SESSION_COOKIE) ?? '',
+			ip: event.getClientAddress()
+		},
 		Date.now()
 	);
 	return result.kind === 'on'

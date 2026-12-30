@@ -7,7 +7,7 @@
 
 import { compareAgentVersions } from '../machines/agent-version.ts';
 
-const DESKTOP_QUALITIES = ['auto', 'low', 'medium', 'high', 'extra-high'] as const;
+export const DESKTOP_QUALITIES = ['auto', 'low', 'medium', 'high', 'extra-high'] as const;
 export type DesktopQuality = (typeof DESKTOP_QUALITIES)[number];
 
 /**

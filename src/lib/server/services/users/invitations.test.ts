@@ -1,17 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emailMessages } from '../../database/schema.ts';
 import type { AppDatabase } from '../../database/connection.ts';
+import { done } from '#tests/helpers/access.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { CONSOLE_URL, SECRETS_KEY, setUpEmail } from '#tests/helpers/email.ts';
 import { addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { readableBody, startSmtpSink, type SmtpSink } from '#tests/helpers/smtp-sink.ts';
+import { createGroup, listUserGroups } from '../access/groups.ts';
 import { listAudit } from '../audit/audit.ts';
 import { signInWithPassword } from '../auth/password-sign-in.ts';
 import { deliverDueEmails } from '../email/email-queue.ts';
 import { sendSmtp } from '../email/smtp.ts';
 import { updateSettingAsSystem } from '../settings/settings.ts';
 import { acceptInvitation, addUserAndInvite, inviteUser, lookUpInvitation } from './invitations.ts';
-import { toConsoleUser } from './users.ts';
+import { listUsers, toConsoleUser } from './users.ts';
 
 let sink: SmtpSink;
 
@@ -66,13 +68,24 @@ describe('invitations (E5)', () => {
 		const added = await addUserAndInvite(
 			database,
 			admin,
-			{ name: 'Ada', email: 'ada@example.test', role: 'member', signIn: { kind: 'invite' } },
+			{
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'member',
+				signIn: { kind: 'invite' },
+				userGroupIds: []
+			},
 			context,
 			NOW
 		);
 		expect(added).toMatchObject({
 			kind: 'done',
-			invitation: { kind: 'emailed', to: 'ada@example.test' }
+			// Email has not worked yet, so the admin gets the link too (SPEC-ADMIN-SAFETY AS9).
+			invitation: {
+				kind: 'emailed-and-link',
+				to: 'ada@example.test',
+				url: expect.stringContaining(`${CONSOLE_URL}/invite/`) as unknown
+			}
 		});
 		const url = await deliverAndReadInvite(database);
 		expect(url.startsWith(`${CONSOLE_URL}/invite/`)).toBe(true);
@@ -109,7 +122,13 @@ describe('invitations (E5)', () => {
 		const added = await addUserAndInvite(
 			database,
 			admin,
-			{ name: 'Ada', email: 'ada@example.test', role: 'member', signIn: { kind: 'invite' } },
+			{
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'member',
+				signIn: { kind: 'invite' },
+				userGroupIds: []
+			},
 			context,
 			NOW
 		);
@@ -141,7 +160,7 @@ describe('invitations (E5)', () => {
 			const added = await addUserAndInvite(
 				database,
 				admin,
-				{ name: email, email, role: 'member', signIn: { kind: 'invite' } },
+				{ name: email, email, role: 'member', signIn: { kind: 'invite' }, userGroupIds: [] },
 				context,
 				NOW
 			);
@@ -167,7 +186,13 @@ describe('invitations (E5)', () => {
 		const added = await addUserAndInvite(
 			database,
 			admin,
-			{ name: 'Ada', email: 'ada@example.test', role: 'member', signIn: { kind: 'invite' } },
+			{
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'member',
+				signIn: { kind: 'invite' },
+				userGroupIds: []
+			},
 			context,
 			NOW
 		);
@@ -182,7 +207,13 @@ describe('invitations (E5)', () => {
 		const added = await addUserAndInvite(
 			database,
 			admin,
-			{ name: 'Bo', email: 'bo@example.test', role: 'member', signIn: { kind: 'provider' } },
+			{
+				name: 'Bo',
+				email: 'bo@example.test',
+				role: 'member',
+				signIn: { kind: 'provider' },
+				userGroupIds: []
+			},
 			context,
 			NOW
 		);
@@ -203,7 +234,8 @@ describe('invitations (E5)', () => {
 				name: 'Cy',
 				email: 'cy@example.test',
 				role: 'member',
-				signIn: { kind: 'password', value: 'a password set now' }
+				signIn: { kind: 'password', value: 'a password set now' },
+				userGroupIds: []
 			},
 			context,
 			NOW
@@ -217,7 +249,13 @@ describe('invitations (E5)', () => {
 		const added = await addUserAndInvite(
 			database,
 			admin,
-			{ name: 'Ada', email: 'ada@example.test', role: 'member', signIn: { kind: 'invite' } },
+			{
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'member',
+				signIn: { kind: 'invite' },
+				userGroupIds: []
+			},
 			context,
 			NOW
 		);
@@ -231,6 +269,31 @@ describe('invitations (E5)', () => {
 		);
 	});
 
+	it('AS9: once an email has been accepted, the admin no longer gets the link', async () => {
+		const { database, admin } = await setUp('on');
+		const added = await addUserAndInvite(
+			database,
+			admin,
+			{
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'member',
+				signIn: { kind: 'invite' },
+				userGroupIds: []
+			},
+			context,
+			NOW
+		);
+		if (added.kind !== 'done') {
+			throw new Error('Expected a user');
+		}
+		expect(added.invitation.kind).toBe('emailed-and-link');
+		await deliverDueEmails(database, SECRETS_KEY, sendSmtp, () => NOW);
+		expect(inviteUser(database, admin, added.user.id, context, NOW + 1000)).toMatchObject({
+			invitation: { kind: 'emailed', to: 'ada@example.test' }
+		});
+	});
+
 	it('refuses to invite someone who already has a password', async () => {
 		const { database, admin } = await setUp('off');
 		const person = await addTestUser(database, {
@@ -242,5 +305,56 @@ describe('invitations (E5)', () => {
 			kind: 'refused',
 			status: 409
 		});
+	});
+});
+
+describe('groups when adding someone (SPEC-ADMIN-SAFETY part 10)', () => {
+	const ada = {
+		name: 'Ada',
+		email: 'ada@example.test',
+		role: 'member' as const,
+		signIn: { kind: 'invite' as const }
+	};
+
+	it('AS14: they are in the chosen groups from the start, and each is audited', async () => {
+		const { database, admin } = await setUp('off');
+		const support = done(
+			createGroup(database, 'user', admin.id, { name: 'Support', description: '' }, NOW)
+		);
+		done(createGroup(database, 'user', admin.id, { name: 'Office', description: '' }, NOW));
+		const added = await addUserAndInvite(
+			database,
+			admin,
+			{ ...ada, userGroupIds: [support] },
+			context,
+			NOW
+		);
+		if (added.kind !== 'done') throw new Error(added.message);
+		expect(added.invitation.kind).toBe('link');
+		expect(
+			listUserGroups(database)
+				.filter((group) => group.memberIds.includes(added.user.id))
+				.map((group) => group.name)
+		).toEqual(['Support']);
+		expect(listAudit(database, 10).map((entry) => entry.kind)).toEqual(
+			expect.arrayContaining(['user-added', 'user-group-member-added'])
+		);
+	});
+
+	it('AS14: a group that is gone adds nobody and sends nothing', async () => {
+		const { database, admin } = await setUp('on');
+		const before = listAudit(database, 50).length;
+		expect(
+			await addUserAndInvite(
+				database,
+				admin,
+				{ ...ada, userGroupIds: [crypto.randomUUID()] },
+				context,
+				NOW
+			)
+		).toMatchObject({ kind: 'refused', status: 404 });
+		expect(listUsers(database)).toHaveLength(1);
+		expect(listAudit(database, 50)).toHaveLength(before);
+		expect(database.select().from(emailMessages).all()).toHaveLength(0);
 	});
 });

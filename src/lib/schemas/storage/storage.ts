@@ -4,6 +4,7 @@
  * is agent/crates/protocol/src/storage.rs; both must change together.
  */
 import { z } from 'zod';
+import { fileTimeMsSchema, timestampMsSchema as ms } from '../time.ts';
 import type {
 	DriveSummary,
 	FolderView,
@@ -14,7 +15,6 @@ import { filePathSchema } from '../files/files.ts';
 import { cleanupRunSchema } from './cleanup.ts';
 
 const bytes = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
-const ms = z.int();
 
 const driveSummarySchema: z.ZodType<DriveSummary> = z.object({
 	mount: z.string().max(4096),
@@ -78,7 +78,7 @@ export const folderViewReplySchema: z.ZodType<FolderView> = z.object({
 const largeFileSchema: z.ZodType<LargeFile> = z.object({
 	path: z.string(),
 	bytes,
-	modifiedMs: ms.nullable()
+	modifiedMs: fileTimeMsSchema
 });
 
 /** `GET /api/machines/[id]/storage/largest` */

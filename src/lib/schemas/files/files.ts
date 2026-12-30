@@ -4,6 +4,7 @@
  * agent/crates/protocol/src/files.rs; both must change together.
  */
 import { z } from 'zod';
+import { fileTimeMsSchema } from '../time.ts';
 import {
 	ENTRY_KINDS,
 	FILE_ERROR_CODES,
@@ -35,7 +36,7 @@ const fileEntrySchema: z.ZodType<FileEntry> = z.object({
 	name: z.string(),
 	kind: z.enum(ENTRY_KINDS),
 	size: bytes,
-	modifiedMs: z.int().nullable(),
+	modifiedMs: fileTimeMsSchema,
 	hidden: z.boolean(),
 	linkTarget: z.string().nullable()
 });
@@ -137,7 +138,7 @@ export const agentFilesReplySchema = z.discriminatedUnion('type', [
 export const agentStatSchema = z.object({
 	kind: z.enum(ENTRY_KINDS),
 	size: bytes,
-	modifiedMs: z.int().nullable()
+	modifiedMs: fileTimeMsSchema
 });
 
 export const agentReadDoneSchema = z.object({ bytes });

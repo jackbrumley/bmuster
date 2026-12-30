@@ -172,12 +172,13 @@ Trust only the proxies, and keep ranges small (`/16` is the widest for IPv4, `/4
 
 The same steps, in plain words for people who aren't hosting experts, are in the public [questions and answers](https://bmuster.com/faq#getting-back-in).
 
-Two commands get an admin back in. They run on the server's machine, against its database, as someone who can already read the database and `SECRETS_KEY`. Both are recorded on the Activity page with the actor _System_. The server can keep running: SQLite lets both write, and the change applies to the next sign-in.
+Three commands get an admin back in. They run on the server's machine, against its database, as someone who can already read the database and `SECRETS_KEY`. All are recorded on the Activity page with the actor _System_. The server can keep running: SQLite lets both write, and the change applies to the next sign-in.
 
 | Command                                | Does                                                                                                                                                                                                                              |
 | :------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `reset-password --email <admin email>` | Sets a new password for an enabled admin, prints it once and ends their sessions ([SPEC-SIGN-IN](specs/SPEC-SIGN-IN.md) S19).                                                                                                     |
 | `reset-two-factor --email <email>`     | Turns off two-factor sign-in for any account, for someone who lost their phone and their recovery codes ([SPEC-TWO-FACTOR](specs/SPEC-TWO-FACTOR.md) 2.9). If it is required, they set it up again straight after their password. |
+| `local-network-mode on` or `off`       | Changes local network mode when a wrong proxy setting keeps everyone out ([SPEC-ADMIN-SAFETY](specs/SPEC-ADMIN-SAFETY.md) part 2). It prints what to change on the proxy and the restart command.                                 |
 
 Try the gentler ways first: a recovery code at sign-in, or another admin's **Reset two-factor** on the Users page.
 

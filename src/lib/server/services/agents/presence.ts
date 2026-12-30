@@ -114,8 +114,19 @@ function offlineSince(at: number): MachineStatus {
 	return { kind: 'offline', sinceIso: new Date(at).toISOString() };
 }
 
-/** The agent's live socket opened: online, and "came back online" if it had gone offline. */
-export function socketOpened(database: AppDatabase, machineId: string, now: number): void {
+/** A host name or address, with a port or not; anything else an agent sends is not kept. */
+const HOST = /^[\w.:[\]-]{1,255}$/;
+
+/**
+ * The agent's live socket opened: online, and "came back online" if it had gone offline. `host`
+ * is the address it asked for (SPEC-ADMIN-SAFETY part 9).
+ */
+export function socketOpened(
+	database: AppDatabase,
+	machineId: string,
+	host: string | null,
+	now: number
+): void {
 	const previous = presences.get(machineId);
 	if (previous?.kind === 'grace') {
 		clearTimeout(previous.timer);
@@ -137,6 +148,7 @@ export function socketOpened(database: AppDatabase, machineId: string, now: numb
 		tx.update(machines)
 			.set({
 				socketConnectedAt: new Date(now),
+				connectedHost: host !== null && HOST.test(host) ? host.toLowerCase() : null,
 				socketOfflineSince: null,
 				lastSeenAt: new Date(now)
 			})

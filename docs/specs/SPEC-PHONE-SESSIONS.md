@@ -72,7 +72,7 @@ Approved by the developer on 2026-12-28, from the security review of v0.5.6.
 4. **The email must be verified.** `email_verified` must be `true`. Microsoft Entra does not send it, so for that kind a missing value is accepted, `false` never.
 5. **Account has a Link button** for each enabled provider not linked yet. It needs a sign-in checked within the last 10 minutes, like commands. The flow is bound to the person who started it, and the callback refuses if someone else, or nobody, is signed in. A subject already linked to another account is refused. Linking is audited.
 6. **File sessions (`files`) do not need an open console session** (part C): every request on one is already checked, and an AI assistant's storage scan may belong to someone with no browser signed in. Every other check in part C still applies to them.
-7. **Signing a release waits for the maintainer.** The jobs that use the release key run in the GitHub environment `release-signing`, which needs an approval.
+7. **Signing a release waits for the maintainer.** The jobs that use the release key run in the GitHub environment `release-signing`, which needs an approval. Since 0.8.0 those jobs only sign (SPEC-ADMIN-SAFETY part 14).
 
 ## Acceptance criteria
 

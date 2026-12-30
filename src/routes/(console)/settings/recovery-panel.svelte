@@ -8,7 +8,14 @@
 	 * for a lost password or authenticator, and the disk encryption tip. The paths and commands
 	 * are this server's own. Admins only: the Settings page is.
 	 */
-	let { facts }: { facts: RecoveryFacts } = $props();
+	let {
+		facts,
+		newestCopyIso
+	}: {
+		facts: RecoveryFacts;
+		/** When the newest nightly copy was made; null when there is none. */
+		newestCopyIso: string | null;
+	} = $props();
 
 	function daysText(days: number): string {
 		return days === 1 ? '1 day' : `${String(days)} days`;
@@ -61,6 +68,11 @@
 				{`A whole copy of the database is written here every night and kept for ${daysText(facts.snapshots.keep)}:`}
 			</p>
 			<CopyField value={facts.snapshots.folder} label="the snapshot folder" />
+			<p class="text">
+				{newestCopyIso === null
+					? 'There is no copy yet.'
+					: `The newest copy is from ${new Date(newestCopyIso).toLocaleString()}.`}
+			</p>
 			<p class="hint">
 				They sit on the same disk as the server, so a failed disk takes them too. Copy the folder to
 				another machine or storage regularly.

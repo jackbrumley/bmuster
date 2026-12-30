@@ -17,9 +17,13 @@ const LINUX: RecoveryFacts = {
 
 describe('the Recovery panel in Settings (SPEC-SERVER-INSTALL I17)', () => {
 	it('I17: names what to back up with its real paths, the two host commands, disk encryption and the FAQ', async () => {
-		const screen = await render(RecoveryPanel, { facts: LINUX });
+		const screen = await render(RecoveryPanel, {
+			facts: LINUX,
+			newestCopyIso: '2026-11-20T03:00:00.000Z'
+		});
 		await expect.element(screen.getByRole('heading', { name: 'Recovery' })).toBeVisible();
 		await expect.element(screen.getByText('/var/lib/bmuster-server/server.env')).toBeVisible();
+		await expect.element(screen.getByText(/^The newest copy is from/)).toBeVisible();
 		await expect.element(screen.getByText(/SECRETS_KEY/).first()).toBeVisible();
 		await expect.element(screen.getByText('/var/lib/bmuster-server/backups')).toBeVisible();
 		await expect.element(screen.getByText(/14 days/)).toBeVisible();
@@ -32,6 +36,7 @@ describe('the Recovery panel in Settings (SPEC-SERVER-INSTALL I17)', () => {
 
 	it('I17: in a container the key is a container variable, and snapshots that are off say so', async () => {
 		const screen = await render(RecoveryPanel, {
+			newestCopyIso: null,
 			facts: {
 				deployment: 'docker',
 				secrets: { kind: 'container-variable' },

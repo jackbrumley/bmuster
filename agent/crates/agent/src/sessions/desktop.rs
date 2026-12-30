@@ -15,19 +15,53 @@ use anyhow::{anyhow, bail, Context as _, Result};
 use bmuster_desktop::control::{AgentMessage, ErrorCode};
 use bmuster_desktop::session::{FiguresReport, FIGURES_EVERY};
 use bmuster_desktop::{
-    notice, Console, DesktopSession, EndReason, Incoming, Mode, Outgoing, Platform, SessionSlot,
+    inbox, notice, Console, DesktopSession, EndReason, Mode, Outgoing, Platform, SessionEnd,
+    SessionSlot,
 };
 use bmuster_protocol::checks::{SessionStats, STATS_EVERY_MS};
 use bmuster_protocol::session::Consent;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tungstenite::Message;
 
 /// Frames waiting for the socket before the desktop loop waits too. The
 /// pacing window (2–3 frames, each maybe several batches) fits well inside.
 const OUTPUT_QUEUE: usize = 16;
+
+/// How long a session that must end still waits for a socket that takes
+/// nothing (a viewer who stopped reading), to say `ended`.
+const LAST_WORD: Duration = Duration::from_millis(500);
+/// How often a full output queue is tried again.
+const FULL_RETRY: Duration = Duration::from_millis(2);
+
+/// Hands `message` to the socket's queue, waiting while it is full. Fails
+/// once the socket is gone, or when the session must end and the queue stays
+/// full: held keys and the notice must not wait for the viewer.
+fn hand_over(
+    output: &SyncSender<ToServer>,
+    message: ToServer,
+    end: &SessionEnd,
+) -> std::io::Result<()> {
+    let gone = || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the socket is gone");
+    let mut message = message;
+    let mut ending_since = None;
+    loop {
+        match output.try_send(message) {
+            Ok(()) => return Ok(()),
+            Err(TrySendError::Disconnected(_)) => return Err(gone()),
+            Err(TrySendError::Full(back)) => message = back,
+        }
+        if end.is_set() {
+            let since = *ending_since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= LAST_WORD {
+                return Err(gone());
+            }
+        }
+        std::thread::sleep(FULL_RETRY);
+    }
+}
 
 /// What the ticket asks for.
 pub struct Request<'a> {
@@ -133,11 +167,13 @@ pub fn run(
     #[cfg(windows)]
     let _display = display_on(session.mode());
     let (output, outgoing) = mpsc::sync_channel::<ToServer>(OUTPUT_QUEUE);
-    let (to_session, incoming) = mpsc::channel::<Incoming>();
-    let shown = notice.map(|target| notice::show(target.as_ref(), viewer, to_session.clone()));
+    let (to_session, incoming) = inbox();
+    let end = session.end_order();
+    let shown = notice.map(|target| notice::show(target.as_ref(), viewer, end.clone()));
     let timeline = crate::timeline::current();
     let worker = {
         let stop = Arc::clone(stop);
+        let end = end.clone();
         std::thread::Builder::new()
             .name("desktop".into())
             .spawn(move || {
@@ -151,9 +187,7 @@ pub fn run(
                         Outgoing::Binary(bytes) => ToServer::Bytes(bytes),
                         Outgoing::Text(text) => ToServer::Text(text),
                     };
-                    output.send(message).map_err(|_| {
-                        std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the socket is gone")
-                    })
+                    hand_over(&output, message, &end)
                 };
                 let mut backend = String::new();
                 let mut on_figures = |report: FiguresReport| {
@@ -187,7 +221,6 @@ pub fn run(
             .context("could not start the desktop thread")?
     };
 
-    let closer: Sender<Incoming> = to_session.clone();
     let ended = pump(
         socket,
         &outgoing,
@@ -195,18 +228,23 @@ pub fn run(
         || true,
         |message| {
             if let FromServer::Text(text) = message {
-                // The loop only stops listening once it has ended.
-                let _ = to_session.send(Incoming::Text(text));
+                if to_session.send(text).is_err() && !end.is_set() {
+                    log::warn!(
+                        "Ending the desktop session for {viewer}: it sends more than the screen can take"
+                    );
+                    end.end(EndReason::Closed);
+                }
             }
             Ok(())
         },
     );
-    // The server closed or the socket broke: end the loop (it releases every
-    // held key), and let a send it is blocked on fail.
-    let _ = closer.send(Incoming::End(match &ended {
+    // The server closed or the socket broke: end the loop at once, whatever
+    // input still waits (it releases every held key), and let a send it is
+    // blocked on fail.
+    end.end(match &ended {
         Ok(Ended::ServerClosed) => EndReason::Closed,
         Ok(Ended::Finished) | Ok(Ended::Stopped) | Err(_) => EndReason::AgentLost,
-    }));
+    });
     drop(outgoing);
     match worker.join() {
         Ok(reason) => log::info!("Desktop session for {viewer} ended: {reason:?}"),
@@ -344,6 +382,37 @@ pub(super) fn stats_of(session_id: &str, report: &FiguresReport) -> SessionStats
         readable_ms_avg: average(figures.views.readable_time, figures.views.readable),
         sharp_ms_avg: average(figures.views.sharp_time, figures.views.sharp),
         backend: report.backend.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod last_word {
+    use super::*;
+
+    #[test]
+    fn as30_a_viewer_who_stops_reading_cannot_hold_up_the_end() {
+        let (output, outgoing) = mpsc::sync_channel(1);
+        let end = SessionEnd::default();
+        let text = || ToServer::Text("frame".into());
+        hand_over(&output, text(), &end).unwrap();
+        let ending = {
+            let end = end.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                end.end(EndReason::DisconnectedAtMachine);
+            })
+        };
+        let started = Instant::now();
+        assert!(hand_over(&output, text(), &end).is_err());
+        let waited = started.elapsed();
+        assert!(waited >= LAST_WORD, "{waited:?}");
+        assert!(waited < Duration::from_secs(5), "{waited:?}");
+        ending.join().unwrap();
+        // With room, the last word still goes out.
+        outgoing.recv().unwrap();
+        hand_over(&output, text(), &end).unwrap();
+        drop(outgoing);
+        assert!(hand_over(&output, text(), &SessionEnd::default()).is_err());
     }
 }
 

@@ -12,10 +12,16 @@ import { MIN_PASSWORD_LENGTH } from '#lib/schemas/auth/sign-in.ts';
  */
 const MAX_AT_ONCE = 4;
 
+/** Past this many waiting, another is refused rather than queued for minutes. */
+const MAX_WAITING = 100;
+
 let running = 0;
 const waiting: (() => void)[] = [];
 
 async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+	if (waiting.length >= MAX_WAITING) {
+		throw new Error('Too many passwords are being checked at once. Try again in a minute.');
+	}
 	if (running >= MAX_AT_ONCE) {
 		// Whoever finishes hands its place over, so `running` does not change.
 		await new Promise<void>((resolve) => {

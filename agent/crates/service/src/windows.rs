@@ -33,6 +33,9 @@ pub const LOCAL_SERVICE_SID: &str = "S-1-5-19";
 /// SID of the local Administrators group.
 pub const ADMINISTRATORS_SID: &str = "S-1-5-32-544";
 
+/// SID of the local Users group: everyone who can sign in to the computer.
+pub const USERS_SID: &str = "S-1-5-32-545";
+
 /// A Windows known folder from its environment variable; never guessed.
 pub fn known_folder(variable: &str) -> Result<PathBuf> {
     match std::env::var_os(variable) {

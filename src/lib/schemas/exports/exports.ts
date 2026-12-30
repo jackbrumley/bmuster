@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
 	MACHINE_FILTERS,
 	MACHINE_SORT_KEYS,
+	type GroupChoice,
 	type MachineOrder
 } from '#lib/domain/machines/machine-row.ts';
 
@@ -10,17 +11,28 @@ import {
  * what the access check already allows; none widens it.
  */
 
+function groupChoice(group: string | undefined): GroupChoice {
+	return group === undefined
+		? { kind: 'any' }
+		: group === 'none'
+			? { kind: 'none' }
+			: { kind: 'group', id: group };
+}
+
 /** GET /api/exports/machines: the page's search and filter, and the table's sort (none in Cards view). */
 export const machinesExportQuerySchema = z
 	.object({
 		search: z.string().max(200).default(''),
 		filter: z.enum(MACHINE_FILTERS).default('all'),
+		/** A group's id, or `none` for the machines in no group (SPEC-ADMIN-SAFETY part 11). */
+		group: z.union([z.literal('none'), z.uuid()]).optional(),
 		sort: z.enum(MACHINE_SORT_KEYS).optional(),
 		direction: z.enum(['asc', 'desc']).default('asc')
 	})
-	.transform(({ search, filter, sort, direction }) => ({
+	.transform(({ search, filter, group, sort, direction }) => ({
 		search,
 		filter,
+		group: groupChoice(group),
 		order:
 			sort === undefined
 				? ({ kind: 'list' } satisfies MachineOrder)

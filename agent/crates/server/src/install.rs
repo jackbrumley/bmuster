@@ -3,10 +3,11 @@
 //! keeps, `releases/<version>` and `current`, from an unpacked bundle.
 
 use crate::bundle;
+use crate::config::Listen;
 use crate::layout::{self, bundle_version, check_bundle, Layout};
 use crate::releases::{self, current_version, point_current, releases_dir, CURRENT};
 use crate::updater::files;
-use crate::{address, config, data_privacy, platform, preflight};
+use crate::{address, config, data_privacy, platform, preflight, serving};
 use anyhow::{bail, Context as _, Result};
 use std::fs;
 use std::path::Path;
@@ -38,10 +39,34 @@ fn program_kind(prefix: &Path) -> Result<Program> {
     )
 }
 
+/// Who may change the program folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Whoever the folder above lets in: a program somebody runs themselves.
+    Inherited,
+    /// Administrators alone, because a service runs it (Windows; on Linux the
+    /// folder root makes is root's).
+    AdministratorsOnly,
+}
+
+impl Access {
+    /// Makes `folder`, or gives an existing one these rules.
+    fn make(self, folder: &Path) -> Result<()> {
+        #[cfg(windows)]
+        if self == Access::AdministratorsOnly {
+            return bmuster_service::windows::create_restricted_dir(
+                folder,
+                &crate::service_windows::program_grants(),
+            );
+        }
+        fs::create_dir_all(folder).with_context(|| format!("could not create {}", folder.display()))
+    }
+}
+
 /// Puts the bundle in `source` into `prefix` as `releases/<version>` and
 /// points `current` at it, keeping the release that ran before and no
 /// other. A v0.3.x program folder is replaced whole.
-pub fn place_program(source: &Path, prefix: &Path) -> Result<String> {
+pub fn place_program(source: &Path, prefix: &Path, access: Access) -> Result<String> {
     check_bundle(source)?;
     let version = bundle_version(source);
     releases::checked_version(&version)
@@ -49,6 +74,7 @@ pub fn place_program(source: &Path, prefix: &Path) -> Result<String> {
     match program_kind(prefix)? {
         Program::Releases => {
             let before = current_version(prefix)?;
+            access.make(prefix)?;
             releases::place(source, prefix, &version)?;
             point_current(prefix, &version)?;
             let mut keep = vec![version.as_str()];
@@ -61,7 +87,7 @@ pub fn place_program(source: &Path, prefix: &Path) -> Result<String> {
                 fs::remove_dir_all(&staged)
                     .with_context(|| format!("could not remove {}", staged.display()))?;
             }
-            fs::create_dir_all(&staged)?;
+            access.make(&staged)?;
             releases::place(source, &staged, &version)?;
             point_current(&staged, &version)?;
             if prefix.exists() && fs::read_dir(prefix)?.next().is_none() {
@@ -104,7 +130,12 @@ fn install_from(source: &Path, target: &Layout, port: Option<u16>, no_service: b
     if !no_service && platform::stop_service()? {
         println!("Stopped the running server for the upgrade.");
     }
-    let version = place_program(source, &target.program)?;
+    let access = if no_service {
+        Access::Inherited
+    } else {
+        Access::AdministratorsOnly
+    };
+    let version = place_program(source, &target.program, access)?;
     // The installer is the source of truth: an update it interrupted is over.
     files::remove(&target.switch_record())?;
     println!(
@@ -175,8 +206,12 @@ pub fn refresh_units(target: &Layout, no_service: bool) -> Result<()> {
     }
     platform::require_admin()?;
     platform::refresh_units(target)?;
-    // Every upgrade runs this as root or SYSTEM: the data lockdown is
-    // repaired whatever happened to it since the install (I16).
+    // Every upgrade runs this as root or SYSTEM: the lockdown of both folders
+    // is repaired whatever happened to it since the install (I16). The program
+    // folder's rules are also new to installs from before 0.8.0.
+    #[cfg(windows)]
+    Access::AdministratorsOnly.make(&target.program)?;
+    files::check_data_dir(&target.data)?;
     data_privacy::lock(&target.data)
 }
 
@@ -215,6 +250,17 @@ pub fn uninstall(target: &Layout, purge: bool) -> Result<()> {
     platform::remove_user()
 }
 
+/// The address as the running server serves it (SPEC-ADMIN-SAFETY part 7).
+/// `server.env` cannot say: Settings changes http and https without it.
+fn address_line(port: u16, answered: Option<Listen>) -> String {
+    match answered {
+        Some(listen) => format!("{} (answering)", address::best_url(listen)),
+        None => {
+            format!("no answer from BMuster on port {port} of this computer; see the log below")
+        }
+    }
+}
+
 pub fn status(target: &Layout) {
     let running = current_version(&target.program)
         .ok()
@@ -225,7 +271,13 @@ pub fn status(target: &Layout) {
     println!("Data folder:    {}", target.data.display());
     println!("Service:        {}", platform::service_state());
     match config::read_listen(&target.env_file()) {
-        Ok(listen) => println!("Address:        {}", address::best_url(listen)),
+        Ok(listen) => println!(
+            "Address:        {}",
+            address_line(
+                listen.port,
+                serving::ask(config::local_host(&target.env_file()), listen.port)
+            )
+        ),
         Err(e) => println!("Address:        unknown ({e:#})"),
     }
     match files::read_status(target) {
@@ -243,13 +295,27 @@ mod tests {
     use crate::releases::release_dir;
 
     #[test]
+    fn as11_status_shows_what_the_server_answered_over() {
+        let https = Listen {
+            port: 8443,
+            https: true,
+        };
+        let line = address_line(8443, Some(https));
+        assert!(line.starts_with("https://") && line.ends_with(":8443 (answering)"));
+        assert!(address_line(8443, None).starts_with("no answer from BMuster on port 8443"));
+    }
+
+    #[test]
     fn layout_and_units() {
         let root = scratch("install-layout");
         let prefix = root.join("opt").join("bmuster-server");
 
         // A fresh install: releases/<version> and current.
         let first = fake_bundle_named(&root, "first", "1.0.0");
-        assert_eq!(place_program(&first, &prefix).unwrap(), "1.0.0");
+        assert_eq!(
+            place_program(&first, &prefix, Access::Inherited).unwrap(),
+            "1.0.0"
+        );
         assert_eq!(current_version(&prefix).unwrap().as_deref(), Some("1.0.0"));
         check_program(&prefix).unwrap();
         assert!(!root.join("opt").join("bmuster-server.new").exists());
@@ -257,21 +323,21 @@ mod tests {
         // Newer installs keep the release before and prune the rest.
         for version in ["1.1.0", "1.2.0"] {
             let bundle = fake_bundle_named(&root, version, version);
-            place_program(&bundle, &prefix).unwrap();
+            place_program(&bundle, &prefix, Access::Inherited).unwrap();
         }
         assert_eq!(current_version(&prefix).unwrap().as_deref(), Some("1.2.0"));
         assert!(release_dir(&prefix, "1.1.0").exists());
         assert!(!release_dir(&prefix, "1.0.0").exists());
 
         // Re-running the installer from the installed release changes nothing.
-        place_program(&release_dir(&prefix, "1.2.0"), &prefix).unwrap();
+        place_program(&release_dir(&prefix, "1.2.0"), &prefix, Access::Inherited).unwrap();
         assert_eq!(current_version(&prefix).unwrap().as_deref(), Some("1.2.0"));
 
         // A v0.3.x folder (the bundle copied straight in) is replaced whole.
         let old = root.join("old-opt");
         bundle::copy_tree(&fake_bundle_named(&root, "v1", "0.3.3"), &old).unwrap();
         check_program(&old).unwrap();
-        place_program(&first, &old).unwrap();
+        place_program(&first, &old, Access::Inherited).unwrap();
         assert_eq!(current_version(&old).unwrap().as_deref(), Some("1.0.0"));
         assert!(!old.join("app").exists());
 
@@ -279,7 +345,7 @@ mod tests {
         let other = root.join("other");
         fs::create_dir_all(&other).unwrap();
         fs::write(other.join("notes.txt"), b"mine").unwrap();
-        assert!(place_program(&first, &other).is_err());
+        assert!(place_program(&first, &other, Access::Inherited).is_err());
         assert!(check_program(&other).is_err());
         assert_eq!(fs::read(other.join("notes.txt")).unwrap(), b"mine");
         fs::remove_dir_all(&root).unwrap();

@@ -1,5 +1,6 @@
 /**
  * node scripts/account-recovery.ts reset-password | reset-two-factor --email <email>
+ * node scripts/account-recovery.ts local-network-mode on | off
  *
  * The way back in for someone with a shell on the server (see scripts/account-recovery/cli.ts).
  * From a checkout it runs as `npm run admin:reset` and `npm run two-factor:reset`; the release
@@ -8,11 +9,17 @@
  */
 import { openDatabase } from '../src/lib/server/database/connection.ts';
 import { env } from '../src/lib/server/env.ts';
+import { hostCommands } from '../src/lib/server/services/settings/host-commands.ts';
 import { runAccountRecovery } from './account-recovery/cli.ts';
 
 process.exitCode = await runAccountRecovery(
 	process.argv.slice(2),
 	() => openDatabase(env.databasePath),
+	{
+		secretsKey: env.secretsKey,
+		restart: hostCommands(env.launcher).restart,
+		localNetworkModeAtFirstRun: env.localNetworkModeAtFirstRun
+	},
 	{
 		out: (line) => {
 			console.log(line);

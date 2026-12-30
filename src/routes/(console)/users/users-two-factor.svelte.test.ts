@@ -52,6 +52,8 @@ function show() {
 			users: [person(ME, 'Ada'), person(BEA, 'Bea')],
 			userGroups: [],
 			emailReady: false,
+			emailWorks: false,
+			providerTwoFactor: false,
 			twoFactorOn: { [ME]: '2026-11-10T10:00:00.000Z', [BEA]: '2026-11-12T10:00:00.000Z' }
 		}
 	});

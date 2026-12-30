@@ -11,6 +11,7 @@ import {
 	type UserChange
 } from '#lib/server/services/users/users.ts';
 import { setOwnPassword } from '#lib/server/services/auth/own-password.ts';
+import { useProviderOnly } from '#lib/server/services/auth/provider-only.ts';
 import { SESSION_COOKIE } from '#lib/server/services/auth/sessions.ts';
 import { endIneligibleGrants } from '#lib/server/services/oauth/grants.ts';
 import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
@@ -83,6 +84,14 @@ export const PATCH: RequestHandler = route.admin(
 				);
 				break;
 			}
+			case 'use-provider-only':
+				result = useProviderOnly(
+					database,
+					{ ...by, token: event.cookies.get(SESSION_COOKIE) ?? '' },
+					params.id,
+					now
+				);
+				break;
 		}
 		// Their running sessions end at once if this took their access or sign-in away (SPEC-PHONE-SESSIONS part C).
 		reviewAllSessions(database, sessionRelay(), now);

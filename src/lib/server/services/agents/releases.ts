@@ -209,7 +209,7 @@ export function releaseFile(
 	version: string,
 	target: AgentTarget,
 	serve: ServedBuilds
-): { body: Uint8Array<ArrayBuffer>; size: number; fileName: string } | undefined {
+): { path: string; size: number; fileName: string } | undefined {
 	if (!isAgentVersion(version)) {
 		return undefined;
 	}
@@ -221,6 +221,5 @@ export function releaseFile(
 	if (path === undefined) {
 		return undefined;
 	}
-	const body = new Uint8Array(readFileSync(path));
-	return { body, size: body.byteLength, fileName: binaryName(target) };
+	return { path, size: statSync(path).size, fileName: binaryName(target) };
 }

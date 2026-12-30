@@ -8,6 +8,7 @@ import {
 } from '#lib/schemas/mcp/tools.ts';
 import { done } from '#tests/helpers/access.ts';
 import {
+	addFleet,
 	agentAnswers,
 	asAsked,
 	connect,
@@ -270,5 +271,29 @@ describe('expiry and withdrawal (SPEC-MCP M21)', () => {
 		disconnectGrant(database, { userId: people.pat.id, admin: false }, pat.grantId, clock.now);
 		expect(settleEndedGrantRuns({ database, runner, now: clock.now })).toBe(1);
 		expect(findRun(database, runId)?.status).toBe('cancelled');
+	});
+});
+
+describe('one approval for many machines (SPEC-ADMIN-SAFETY part 1)', () => {
+	it('AS1: 100 machines wait as one request, and only the right count approves it', async () => {
+		const setUp = await setUpAssistantRuns();
+		const names = addFleet(setUp, 100);
+		const pat = await setUp.assistantOf('pat');
+		const asked = await runCommandTool(setUp.tools(pat), ask(names));
+		if (asked.kind !== 'ok') throw new Error(asked.message);
+		const { runId } = asked.output;
+		expect(listApprovals(setUp.consoleAs('pat'))).toHaveLength(1);
+		expect(approvalViewFor(setUp.consoleAs('pat'), runId)?.machines).toHaveLength(100);
+		expect(
+			await approveRun(setUp.consoleAs('pat'), runId, asAsked('uptime', 60_000, 10))
+		).toMatchObject({
+			kind: 'refused',
+			status: 400,
+			message: 'Type 100, the number of machines, to confirm.'
+		});
+		expect(findRun(setUp.database, runId)?.status).toBe('pending-approval');
+		expect(await approveRun(setUp.consoleAs('pat'), runId, asAsked('uptime', 60_000, 100))).toEqual(
+			{ kind: 'approved', runId }
+		);
 	});
 });

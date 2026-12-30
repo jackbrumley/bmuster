@@ -7,15 +7,15 @@
 //! checks the size and SHA-256 before renaming it into place. The part file
 //! is never opened through a link, so nobody can point an upload elsewhere.
 
-use super::paths::{check_path, child, display, NameUse, HOST};
+use super::part::{create_part, forget, length_of, open_part, upload_paths, Writing};
+use super::paths::{check_path, display, HOST};
 use super::roots::space;
 use super::FileError;
-use bmuster_protocol::files::{ErrorCode, FilesResult, PART_SUFFIX, READ_FRAME_BYTES, READ_WINDOW};
+use bmuster_protocol::files::{ErrorCode, FilesResult, READ_FRAME_BYTES, READ_WINDOW};
 use sha2::{Digest as _, Sha256};
-use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -88,6 +88,19 @@ impl Credit {
     }
 }
 
+/// Opens a file to download. A pipe opens at once, to be refused as not a
+/// file: waiting for its other end would hold this thread for good.
+fn open_to_read(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    options.open(path)
+}
+
 /// Sends `length` bytes of `path` from `offset` (fewer at the end), each
 /// frame through `send`, which says false once nobody is listening.
 pub fn read(
@@ -99,7 +112,7 @@ pub fn read(
     mut send: impl FnMut(Vec<u8>) -> bool,
 ) -> Result<FilesResult, FileError> {
     let file_path = check_path(HOST, path)?;
-    let mut file = File::open(&file_path).map_err(|e| FileError::io(&e, path))?;
+    let mut file = open_to_read(&file_path).map_err(|e| FileError::io(&e, path))?;
     let metadata = file.metadata().map_err(|e| FileError::io(&e, path))?;
     if !metadata.is_file() {
         return Err(FileError::invalid(format!("{path} is not a file.")));
@@ -145,77 +158,6 @@ pub fn read(
     Ok(FilesResult::Read { bytes: sent })
 }
 
-/// Part files being written right now: one chunk at a time per file.
-static WRITING: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
-
-/// Holds a part file for one chunk; let go when dropped.
-struct Writing(PathBuf);
-
-impl Writing {
-    fn claim(part: &Path) -> Result<Self, FileError> {
-        let mut writing = lock(&WRITING);
-        let held = writing.get_or_insert_with(HashSet::new);
-        if !held.insert(part.to_path_buf()) {
-            return Err(FileError::new(
-                ErrorCode::Busy,
-                format!("{} is being written already.", display(part)),
-            ));
-        }
-        Ok(Self(part.to_path_buf()))
-    }
-}
-
-impl Drop for Writing {
-    fn drop(&mut self) {
-        if let Some(held) = lock(&WRITING).as_mut() {
-            held.remove(&self.0);
-        }
-    }
-}
-
-/// The finished file's path and its part file's.
-fn upload_paths(dir: &str, name: &str) -> Result<(PathBuf, PathBuf), FileError> {
-    let target = child(HOST, dir, name, NameUse::New)?;
-    let part = child(HOST, dir, &format!("{name}{PART_SUFFIX}"), NameUse::New)?;
-    Ok((target, part))
-}
-
-/// The part file's length; 0 when there is none. A link where the part file
-/// should be is removed, never written through.
-fn part_size(part: &Path) -> Result<u64, FileError> {
-    match fs::symlink_metadata(part) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            fs::remove_file(part).map_err(|e| FileError::io(&e, &display(part)))?;
-            Ok(0)
-        }
-        Ok(metadata) if metadata.is_file() => Ok(metadata.len()),
-        Ok(_) => Err(FileError::new(
-            ErrorCode::Exists,
-            format!("{} is in the way of the upload.", display(part)),
-        )),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(e) => Err(FileError::io(&e, &display(part))),
-    }
-}
-
-/// Opens the part file for writing without following a link.
-fn open_part(part: &Path) -> std::io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    options.open(part)
-}
-
 /// Starts or resumes an upload of `size` bytes: how much is already there.
 pub fn begin(dir: &str, name: &str, size: u64, replace: bool) -> Result<FilesResult, FileError> {
     let (target, part) = upload_paths(dir, name)?;
@@ -240,8 +182,14 @@ pub fn begin(dir: &str, name: &str, size: u64, replace: bool) -> Result<FilesRes
         }
         _ => {}
     }
-    let mut have = part_size(&part)?;
+    let _writing = Writing::claim(&part)?;
+    let mut left = open_part(&part)?;
+    let mut have = match &left {
+        Some(file) => length_of(file, &part)?,
+        None => 0,
+    };
     if have > size {
+        left = None;
         fs::remove_file(&part).map_err(|e| FileError::io(&e, &display(&part)))?;
         have = 0;
     }
@@ -257,7 +205,9 @@ pub fn begin(dir: &str, name: &str, size: u64, replace: bool) -> Result<FilesRes
         }
     }
     // The part file exists from the start, so an empty upload has one to finish.
-    open_part(&part).map_err(|e| FileError::io(&e, &display(&part)))?;
+    if left.is_none() {
+        create_part(&part)?;
+    }
     Ok(FilesResult::Part { part_size: have })
 }
 
@@ -265,7 +215,11 @@ pub fn begin(dir: &str, name: &str, size: u64, replace: bool) -> Result<FilesRes
 pub fn chunk(dir: &str, name: &str, offset: u64, data: &[u8]) -> Result<FilesResult, FileError> {
     let (_, part) = upload_paths(dir, name)?;
     let _writing = Writing::claim(&part)?;
-    let have = part_size(&part)?;
+    let left = open_part(&part)?;
+    let have = match &left {
+        Some(file) => length_of(file, &part)?,
+        None => 0,
+    };
     if offset != have {
         return Err(FileError::new(
             ErrorCode::Offset,
@@ -273,7 +227,10 @@ pub fn chunk(dir: &str, name: &str, offset: u64, data: &[u8]) -> Result<FilesRes
         ));
     }
     let shown = display(&part);
-    let mut file = open_part(&part).map_err(|e| FileError::io(&e, &shown))?;
+    let mut file = match left {
+        Some(file) => file,
+        None => create_part(&part)?,
+    };
     file.seek(SeekFrom::Start(offset))
         .map_err(|e| FileError::io(&e, &shown))?;
     file.write_all(data)
@@ -284,8 +241,9 @@ pub fn chunk(dir: &str, name: &str, offset: u64, data: &[u8]) -> Result<FilesRes
     })
 }
 
-fn sha256_of(path: &Path) -> std::io::Result<String> {
-    let mut file = File::open(path)?;
+/// The SHA-256 of all of `file`, whatever was read or written before.
+fn sha256_of(file: &mut File) -> std::io::Result<String> {
+    file.seek(SeekFrom::Start(0))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];
     loop {
@@ -297,19 +255,26 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// Checks the finished part file and renames it into place.
+/// Checks the finished part file and renames it into place. The bytes come
+/// from the open file whose owner was checked, not from the name again: in a
+/// folder where others may only create files, nobody else can put another
+/// file there or write to this one.
 pub fn end(dir: &str, name: &str, size: u64, sha256: &str) -> Result<FilesResult, FileError> {
     let (target, part) = upload_paths(dir, name)?;
     let _writing = Writing::claim(&part)?;
-    let have = part_size(&part)?;
-    if have != size {
+    let mut left = open_part(&part)?;
+    let have = match &left {
+        Some(file) => length_of(file, &part)?,
+        None => 0,
+    };
+    let Some(file) = left.as_mut().filter(|_| have == size) else {
         return Err(FileError::new(
             ErrorCode::Mismatch,
             format!("The upload has {have} of {size} bytes."),
         ));
-    }
+    };
     let shown = display(&part);
-    let actual = sha256_of(&part).map_err(|e| FileError::io(&e, &shown))?;
+    let actual = sha256_of(file).map_err(|e| FileError::io(&e, &shown))?;
     if !actual.eq_ignore_ascii_case(sha256) {
         let _ = fs::remove_file(&part);
         return Err(FileError::new(
@@ -319,6 +284,7 @@ pub fn end(dir: &str, name: &str, size: u64, sha256: &str) -> Result<FilesResult
         ));
     }
     fs::rename(&part, &target).map_err(|e| FileError::io(&e, &display(&target)))?;
+    forget(&part);
     Ok(FilesResult::Written {
         path: display(&target),
         size,
@@ -330,6 +296,7 @@ pub fn end(dir: &str, name: &str, size: u64, sha256: &str) -> Result<FilesResult
 pub fn cancel(dir: &str, name: &str) -> Result<FilesResult, FileError> {
     let (_, part) = upload_paths(dir, name)?;
     let _writing = Writing::claim(&part)?;
+    forget(&part);
     match fs::remove_file(&part) {
         Ok(()) => Ok(FilesResult::Nothing {}),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FilesResult::Nothing {}),
@@ -340,6 +307,25 @@ pub fn cancel(dir: &str, name: &str) -> Result<FilesResult, FileError> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn as37_a_pipe_is_refused_without_waiting_for_its_other_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pipe");
+        let name = std::ffi::CString::new(display(&path)).unwrap();
+        // SAFETY: a NUL-terminated path in our own folder.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let stop = AtomicBool::new(false);
+            let outcome = read(&display(&path), 0, 1, &Credit::default(), &stop, |_| true);
+            let _ = done.send(outcome.map_err(|e| e.code));
+        });
+        assert_eq!(
+            finished.recv_timeout(Duration::from_secs(5)),
+            Ok(Err(ErrorCode::Invalid))
+        );
+    }
     use std::sync::Arc;
 
     fn text(path: &Path) -> String {

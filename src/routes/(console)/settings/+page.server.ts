@@ -3,6 +3,7 @@ import { env } from '#lib/server/env.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { clientTrace } from '#lib/server/hooks/client-address.ts';
 import { localTlsStatus } from '#lib/server/services/agents/local-tls.ts';
+import { machineAddresses } from '#lib/server/services/machines/machine-addresses.ts';
 import { recoveryFacts } from '#lib/server/services/settings/recovery.ts';
 import { listSettings } from '#lib/server/services/settings/settings.ts';
 import { trustedProxies } from '#lib/server/services/settings/trusted-proxies.ts';
@@ -16,6 +17,7 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = page.admin((event, { user }) => ({
 	settings: listSettings(database),
 	localTls: localTlsStatus(database, servedCertificate()),
+	machines: machineAddresses(database),
 	proxies: { trusted: trustedProxies(database), you: clientTrace(event) },
 	recovery: recoveryFacts({
 		launcher: env.launcher,

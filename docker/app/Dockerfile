@@ -68,7 +68,7 @@ ENV BMUSTER_DEPLOYMENT=docker
 
 # Account recovery (docs/hosting.md section 8, SPEC-SERVER-INSTALL I15):
 # `docker exec <container> bmuster-server reset-password | reset-two-factor
-# --email <email>`, the installed server's commands, run as the image user
+# --email <email>` or `local-network-mode on | off`, the installed server's commands, run as the image user
 # with the container's settings. Root is refused so no file beside the
 # database ends up root's.
 COPY --chmod=755 <<'EOF' /usr/local/bin/bmuster-server

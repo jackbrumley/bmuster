@@ -152,7 +152,7 @@ describe('Machines export (X5, X6)', () => {
 
 	it('SPEC-PRESENCE P9: a machine whose socket just closed exports as Reconnecting', async () => {
 		const { database, admin, reception } = await setUp();
-		socketOpened(database, reception, NOW);
+		socketOpened(database, reception, null, NOW);
 		socketClosed(database, reception, NOW);
 		const result = exportMachines(database, admin, machinesQuery({}), NOW + 1000, NO_RELEASES);
 		const row = result.rows.find((cells) => cells[0] === 'Reception PC');

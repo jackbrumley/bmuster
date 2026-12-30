@@ -4,11 +4,12 @@ import { database } from '#lib/server/database/app-database.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { areChosenMachineGroups } from '#lib/server/services/access/groups.ts';
 import { createJoinCode } from '#lib/server/services/agents/join-codes.ts';
+import { readJson } from '../replies.server.ts';
 import type { RequestHandler } from './$types';
 
 /** POST /api/join-codes: make a join code (admins), naming the groups machines join (SPEC-ACCESS A7). */
 export const POST: RequestHandler = route.admin(async ({ request }, { user }) => {
-	const parsed = createJoinCodeRequestSchema.safeParse(await request.json());
+	const parsed = createJoinCodeRequestSchema.safeParse(await readJson(request));
 	if (!parsed.success) {
 		error(400, 'Uses must be 1 to 100 and minutes 1 to 10080.');
 	}

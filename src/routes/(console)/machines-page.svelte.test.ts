@@ -71,7 +71,8 @@ function renderPage(
 	machines: Machine[] = MACHINES,
 	rollout: Rollout = { kind: 'none' },
 	canUpdateAgents = true,
-	role: ConsoleRole = 'admin'
+	role: ConsoleRole = 'admin',
+	groups: PageData['groups'] = []
 ) {
 	return render(MachinesPage, {
 		params: {},
@@ -87,11 +88,13 @@ function renderPage(
 			securityAlerts: [],
 			unknownProxy: null,
 			hosting: null,
+			backups: null,
 			signedIn: true,
 			now: NOW,
 			rollout,
 			view: { kind: 'machines', machines },
 			commands: { kind: 'none' },
+			groups,
 			donate: { kind: 'hidden' }
 		}
 	});
@@ -104,6 +107,17 @@ beforeEach(async () => {
 	localStorage.clear();
 	await page.viewport(1280, 800);
 });
+
+/** The links the Export button downloads, caught before the browser follows them. */
+function catchDownloads(): string[] {
+	const links: string[] = [];
+	vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+		this: HTMLAnchorElement
+	) {
+		links.push(this.getAttribute('href') ?? '');
+	});
+	return links;
+}
 
 describe('Machines list (D6, D7)', () => {
 	it('D6: search covers name, hostname, description and operating system', async () => {
@@ -131,6 +145,58 @@ describe('Machines list (D6, D7)', () => {
 		const screen = await renderPage();
 		await expect.element(screen.getByText('Last user: sarah.k, 2 days ago')).toBeVisible();
 		expect(screen.container.querySelectorAll('.last-user')).toHaveLength(1);
+	});
+});
+
+describe('filter by group (SPEC-ADMIN-SAFETY part 11)', () => {
+	const [first, second, third] = fleet(3);
+	if (first === undefined || second === undefined || third === undefined) {
+		throw new Error('fleet(3) makes three');
+	}
+	const HOSTS = {
+		id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+		name: 'Hosts',
+		machineIds: [first.id, second.id]
+	};
+	const show = (role: ConsoleRole, groups: PageData['groups']) =>
+		renderPage([first, second, third], { kind: 'none' }, true, role, groups);
+
+	it('AS15: a group shows only its machines, with the status counts and the export to match', async () => {
+		const screen = await show('admin', [HOSTS]);
+		const groups = screen.getByRole('group', { name: 'Filter by group' });
+		await expect.element(groups.getByRole('button', { name: 'Hosts 2' })).toBeVisible();
+		await groups.getByRole('button', { name: 'Hosts 2' }).click();
+		await expect
+			.element(screen.getByRole('heading', { name: 'Machine 003' }))
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByRole('heading', { name: 'Machine 001' })).toBeVisible();
+		await screen.getByRole('button', { name: 'Offline 1' }).click();
+		await expect
+			.element(screen.getByRole('heading', { name: 'Machine 001' }))
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByRole('heading', { name: 'Machine 002' })).toBeVisible();
+		const links = catchDownloads();
+		await screen.getByRole('button', { name: 'Export' }).click();
+		expect(links).toEqual([`/api/exports/machines?filter=offline&group=${HOSTS.id}`]);
+	});
+
+	it('AS15: an admin can find the machines in no group', async () => {
+		const screen = await show('admin', [HOSTS]);
+		await screen.getByRole('button', { name: 'No group 1' }).click();
+		await expect.element(screen.getByRole('heading', { name: 'Machine 003' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('heading', { name: 'Machine 001' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('AS15: a member is not told about machines in no group; with no groups there is no filter', async () => {
+		const member = await show('member', [HOSTS]);
+		await expect.element(member.getByRole('button', { name: 'Hosts 2' })).toBeVisible();
+		expect(member.getByRole('button', { name: /^No group/ }).elements()).toHaveLength(0);
+		await member.unmount();
+		const none = await show('admin', []);
+		await expect.element(none.getByRole('heading', { name: 'Machine 001' })).toBeVisible();
+		expect(none.getByRole('group', { name: 'Filter by group' }).elements()).toHaveLength(0);
 	});
 });
 
@@ -404,17 +470,6 @@ describe('Machines views: cards and table', () => {
 });
 
 describe('Machines export (SPEC-CSV-EXPORT X1, X6)', () => {
-	/** The links the Export button downloads, caught before the browser follows them. */
-	function catchDownloads(): string[] {
-		const links: string[] = [];
-		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-			this: HTMLAnchorElement
-		) {
-			links.push(this.getAttribute('href') ?? '');
-		});
-		return links;
-	}
-
 	it('X1: sits next to the Cards / Table switch in the header', async () => {
 		const screen = await renderPage();
 		const header = screen.container.querySelector('header .actions');

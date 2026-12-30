@@ -86,6 +86,7 @@ async function connect(button: 'Connect' | 'Watch only') {
 				securityAlerts: [],
 				unknownProxy: null,
 				hosting: null,
+				backups: null,
 				signedIn: true,
 				now: loadedAt,
 				machine: TEST_MACHINE,

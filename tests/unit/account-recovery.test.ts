@@ -9,10 +9,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openDatabase, MIGRATIONS_FOLDER } from '#lib/server/database/connection.ts';
+import {
+	openDatabase,
+	MIGRATIONS_FOLDER,
+	type AppDatabase
+} from '#lib/server/database/connection.ts';
+import { localCertificates } from '#lib/server/database/schema.ts';
 import { listAudit } from '#lib/server/services/audit/audit.ts';
 import { verifyPassword } from '#lib/server/services/auth/passwords.ts';
 import { isTwoFactorOn } from '#lib/server/services/auth/two-factor.ts';
+import { unseenAlerts } from '#lib/server/services/notifications/security-alerts.ts';
+import { getSetting } from '#lib/server/services/settings/settings.ts';
 import { findUserByEmail } from '#lib/server/services/users/users.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { addTestUser, NOW, PASSWORD } from '#tests/helpers/people.ts';
@@ -35,6 +42,12 @@ function captured() {
 	};
 }
 
+const SETTINGS = {
+	secretsKey: Buffer.alloc(32, 1),
+	restart: 'restart it',
+	localNetworkModeAtFirstRun: false
+};
+
 describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 	it('shows the usage, and opens no database, for a missing or unknown command or email', async () => {
 		for (const argv of [
@@ -43,7 +56,11 @@ describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 			['reset-two-factor'],
 			['reset-two-factor', '--email', '  '],
 			['reset-password', 'ada@example.com'],
-			['reset-password', '--email', 'ada@example.com', '--force']
+			['reset-password', '--email', 'ada@example.com', '--force'],
+			['local-network-mode'],
+			['local-network-mode', 'maybe'],
+			['local-network-mode', 'on', 'off'],
+			['local-network-mode', 'on', '--email', 'ada@example.com']
 		]) {
 			const { out, err, io } = captured();
 			const code = await runAccountRecovery(
@@ -51,6 +68,7 @@ describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 				() => {
 					throw new Error('opened the database');
 				},
+				SETTINGS,
 				io,
 				NOW
 			);
@@ -72,13 +90,14 @@ describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 		const code = await runAccountRecovery(
 			['reset-two-factor', '--email', ' Ada@Example.com '],
 			() => database,
+			SETTINGS,
 			io,
 			NOW
 		);
 		expect(err).toEqual([]);
 		expect(code).toBe(0);
 		expect(out).toEqual([
-			'Two-factor sign-in is off for ada@example.com. They sign in with their password; if the server requires two-factor, they set it up again straight away.'
+			'Two-factor sign-in is off for ada@example.com. They sign in without a code; if the server requires two-factor, they set it up again straight away.'
 		]);
 		expect(isTwoFactorOn(database, ada.id)).toBe(false);
 		expect(listAudit(database, 1)[0]).toMatchObject({
@@ -96,6 +115,7 @@ describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 			await runAccountRecovery(
 				['reset-password', '--email', 'ada@example.com'],
 				() => database,
+				SETTINGS,
 				reset.io,
 				NOW
 			)
@@ -111,12 +131,67 @@ describe('the account recovery command line (SPEC-SERVER-INSTALL I15)', () => {
 			await runAccountRecovery(
 				['reset-two-factor', '--email', 'nobody@example.com'],
 				() => database,
+				SETTINGS,
 				unknown.io,
 				NOW
 			)
 		).toBe(1);
 		expect(unknown.err).toEqual(['reset-two-factor: No account has the email nobody@example.com.']);
 		expect(listAudit(database, 50)).toHaveLength(before);
+	});
+});
+
+describe('bmuster-server local-network-mode (SPEC-ADMIN-SAFETY part 2)', () => {
+	async function run(database: AppDatabase, argv: string[], settings = SETTINGS) {
+		const { out, err, io } = captured();
+		const code = await runAccountRecovery(
+			['local-network-mode', ...argv],
+			() => database,
+			settings,
+			io,
+			NOW
+		);
+		expect(err).toEqual([]);
+		expect(code).toBe(0);
+		return out.join('\n');
+	}
+
+	it('AS4: on makes the certificate, is audited as system, and alerts the admins', async () => {
+		const database = testDatabase();
+		const ada = await addTestUser(database, {
+			email: 'ada@example.com',
+			role: 'admin',
+			password: PASSWORD
+		});
+		const said = await run(database, ['on', '--restart', 'sudo systemctl restart it']);
+		expect(said).toContain('Local network mode is on.');
+		expect(said).toContain('forward with https');
+		expect(said).toContain('sudo systemctl restart it');
+		expect(getSetting(database, 'localNetworkMode')).toBe(true);
+		expect(database.select().from(localCertificates).all()).toHaveLength(1);
+		expect(listAudit(database, 1)[0]).toMatchObject({
+			kind: 'setting-changed',
+			actorUserId: null,
+			detail: { from: 'false', to: 'true', source: 'the server command line' }
+		});
+		expect(unseenAlerts(database, ada.id)).toMatchObject([{ madeBy: 'the server command line' }]);
+
+		const entries = listAudit(database, 50).length;
+		expect(await run(database, ['on'])).toContain('is on already.');
+		expect(listAudit(database, 50)).toHaveLength(entries);
+		expect(unseenAlerts(database, ada.id)).toHaveLength(1);
+
+		const off = await run(database, ['off']);
+		expect(off).toContain('forward with http,');
+		expect(off).toContain('restart it');
+		expect(getSetting(database, 'localNetworkMode')).toBe(false);
+	});
+
+	it('AS4: off says when the settings file would turn it on again', async () => {
+		const database = testDatabase();
+		await run(database, ['on']);
+		const settings = { ...SETTINGS, localNetworkModeAtFirstRun: true };
+		expect(await run(database, ['off'], settings)).toContain('Remove that line first.');
 	});
 });
 

@@ -243,6 +243,18 @@ pub enum Parsed {
     Bad(String),
 }
 
+/// The buttons held in a `pointer` message, `None` for any other. Only a
+/// short text is looked into: a pointer message is about 60 bytes.
+pub fn pointer_buttons(text: &str) -> Option<u8> {
+    if text.len() > 256 || !text.contains("pointer") {
+        return None;
+    }
+    match parse(text) {
+        Parsed::Message(ClientMessage::Pointer { buttons, .. }) => Some(buttons),
+        _ => None,
+    }
+}
+
 pub fn parse(text: &str) -> Parsed {
     match serde_json::from_str::<ClientMessage>(text) {
         Ok(message) => match message.validate() {

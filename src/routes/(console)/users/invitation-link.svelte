@@ -1,17 +1,18 @@
 <script lang="ts">
+	import type { InvitationLinkDialog } from '#lib/domain/users/invitation.ts';
 	import Button from '#lib/ui/button.svelte';
 	import CopyField from '#lib/ui/copy-field.svelte';
 	import Modal from '#lib/ui/modal.svelte';
 
 	/**
 	 * The invitation link to pass on, while email is not set up (SPEC-EMAIL
-	 * E5). It is shown once; a new one can be made from the person's record.
+	 * E5) or has not worked yet (SPEC-ADMIN-SAFETY part 5). It is shown once; a new one can be made from the person's record.
 	 */
 	let {
 		link,
 		onclose
 	}: {
-		link: { kind: 'closed' } | { kind: 'open'; name: string; url: string; expiresIso: string };
+		link: InvitationLinkDialog;
 		onclose: () => void;
 	} = $props();
 </script>
@@ -24,7 +25,11 @@
 			to them.
 		</p>
 		<CopyField value={link.url} label="Invitation link" />
-		<p class="hint">Set up email in Settings → Email and invitations are sent for you.</p>
+		<p class="hint">
+			{link.emailedTo === null
+				? 'Set up email in Settings → Email and invitations are sent for you.'
+				: `It is also being emailed to ${link.emailedTo}, but email has not worked on this server yet. Send a test email in Settings → Email.`}
+		</p>
 	{/if}
 	{#snippet footer()}
 		<Button variant="primary" size="compact" type="button" onclick={onclose}>Done</Button>

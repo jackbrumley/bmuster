@@ -18,6 +18,8 @@ pub const LOCAL_PAGE_KEY_FILE: &str = "local-page.key";
 /// The people who may sign in to the local page with their own code, from
 /// the server (private; SPEC-AGENT-LOCAL 7).
 pub const LOCAL_USERS_FILE: &str = "local-users.json";
+/// Wrong codes on the local page and the pause they led to (private).
+pub const LOCAL_PAGE_ATTEMPTS_FILE: &str = "local-page-attempts.json";
 /// Local page events waiting to be sent to the server (private).
 pub const LOCAL_EVENTS_FILE: &str = "local-events.json";
 

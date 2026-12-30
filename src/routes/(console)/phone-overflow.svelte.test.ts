@@ -94,6 +94,9 @@ function machinesPage(view: 'cards' | 'table') {
 				rollout: { kind: 'none' },
 				view: { kind: 'machines', machines: MACHINES },
 				commands: SELECTION,
+				groups: [
+					{ id: MACHINE_GROUP_ID, name: LONG_GROUP, machineIds: MACHINES.map((entry) => entry.id) }
+				],
 				donate: { kind: 'hidden' },
 				canUpdateAgents: true
 			}
@@ -336,6 +339,8 @@ const PAGES: PhonePage[] = [
 						],
 						userGroups: USER_GROUPS,
 						emailReady: true,
+						emailWorks: false,
+						providerTwoFactor: false,
 						// The Two-factor badge beside the long name (SPEC-TWO-FACTOR 2.8).
 						twoFactorOn: { [ADMIN.id]: '2026-11-10T00:00:00.000Z' }
 					}
@@ -367,7 +372,8 @@ const PAGES: PhonePage[] = [
 								enabled: true,
 								createdIso: '2026-11-01T00:00:00.000Z'
 							}
-						]
+						],
+						onlyWayIn: { '12121212-1212-4212-8212-121212121212': [LONG_GROUP] }
 					}
 				},
 				IN_CONSOLE
@@ -396,6 +402,7 @@ const PAGES: PhonePage[] = [
 							setting('localNetworkMode', true)
 						],
 						localTls: LOCAL_TLS,
+						machines: [{ name: LONG_GROUP, host: LONG_HOSTNAME }],
 						proxies: {
 							trusted: ['2001:db8:ffff:ffff:ffff:ffff:ffff:fff0/124'],
 							you: {
@@ -447,6 +454,12 @@ const PAGES: PhonePage[] = [
 							password: { kind: 'set' }
 						},
 						readiness: { kind: 'ready' },
+						delivery: {
+							kind: 'failed',
+							atIso: '2026-11-01T00:00:00.000Z',
+							error: `550 ${LONG_WORD}`
+						},
+						machines: [{ name: LONG_GROUP, host: LONG_HOSTNAME }],
 						recent: [
 							{
 								id: '13131313-1313-4313-8313-131313131313',

@@ -55,8 +55,8 @@ describe('live machine status feed (SPEC-PRESENCE P5)', () => {
 			machineFeed(database, memberToken, (event) => toMember.push(event), vi.fn()),
 			machineFeed(database, adminToken, (event) => toAdmin.push(event), vi.fn())
 		];
-		socketOpened(database, seen, NOW);
-		socketOpened(database, hidden, NOW);
+		socketOpened(database, seen, null, NOW);
+		socketOpened(database, hidden, null, NOW);
 		for (const stop of stops) {
 			stop();
 		}
@@ -69,7 +69,7 @@ describe('live machine status feed (SPEC-PRESENCE P5)', () => {
 		const sent: MachineStatusEvent[] = [];
 		const end = vi.fn();
 		machineFeed(database, memberToken, (event) => sent.push(event), end);
-		socketOpened(database, seen, NOW);
+		socketOpened(database, seen, null, NOW);
 		endSession(database, memberToken);
 		socketClosed(database, seen, NOW);
 		vi.advanceTimersByTime(PRESENCE_GRACE_MS);
@@ -81,7 +81,7 @@ describe('live machine status feed (SPEC-PRESENCE P5)', () => {
 		const { database, seen, memberToken } = await setUp();
 		const sent: MachineStatusEvent[] = [];
 		const stop = machineFeed(database, memberToken, (event) => sent.push(event), vi.fn());
-		socketOpened(database, seen, NOW);
+		socketOpened(database, seen, null, NOW);
 		socketClosed(database, seen, NOW);
 		vi.advanceTimersByTime(PRESENCE_GRACE_MS);
 		stop();
@@ -96,8 +96,8 @@ describe('live machine status feed (SPEC-PRESENCE P5)', () => {
 	it('streams server-sent events: a retry delay, then each visible change', async () => {
 		const { database, seen, hidden, memberToken } = await setUp();
 		const reader = machineFeedStream(database, memberToken).getReader();
-		socketOpened(database, hidden, NOW);
-		socketOpened(database, seen, NOW);
+		socketOpened(database, hidden, null, NOW);
+		socketOpened(database, seen, null, NOW);
 		const decoder = new TextDecoder();
 		const chunks: string[] = [];
 		for (let index = 0; index < 2; index += 1) {

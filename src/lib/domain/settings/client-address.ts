@@ -123,6 +123,18 @@ function addressText({ family, bits }: Address): string {
 				.replace(/^:/, '')}`;
 }
 
+/**
+ * What the limits count an address by: an IPv6 address by its first 64 bits, because one connection
+ * is handed all the rest and could use a new address for every try. The audit log keeps the whole one.
+ */
+export function limitKey(address: string): string {
+	const parsed = parseAddress(address);
+	if (parsed === undefined || parsed.family === 4) {
+		return address;
+	}
+	return `${addressText({ family: 6, bits: (parsed.bits >> 64n) << 64n })}/64`;
+}
+
 const single = (address: Address): AddressRange => ({
 	...address,
 	prefix: WIDTH[address.family]

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackupNotice from '#lib/shell/backup-notice.svelte';
 	import ProxyNotice from '#lib/shell/proxy-notice.svelte';
 	import RestartNotice from '#lib/shell/restart-notice.svelte';
 	import SecurityAlertsNotice from '#lib/shell/security-alerts-notice.svelte';
@@ -18,6 +19,7 @@
 >
 	<SecurityAlertsNotice alerts={data.securityAlerts} />
 	<RestartNotice hosting={data.hosting} />
+	<BackupNotice health={data.backups} />
 	<ProxyNotice unknown={data.unknownProxy} />
 	<ServerUpdateNotice initial={data.serverUpdate} />
 	{@render children()}

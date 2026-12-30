@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { CONSOLE_ROLES } from '#lib/domain/users/user.ts';
-import { emailSchema, passwordSchema, personNameSchema } from '../auth/sign-in.ts';
+import {
+	currentPasswordSchema,
+	emailSchema,
+	passwordSchema,
+	personNameSchema
+} from '../auth/sign-in.ts';
 
 const roleSchema = z.enum(CONSOLE_ROLES);
 
@@ -16,7 +21,9 @@ export const createUserRequestSchema = z.object({
 		z.object({ kind: z.literal('password'), value: passwordSchema }),
 		z.object({ kind: z.literal('invite') }),
 		z.object({ kind: z.literal('provider') })
-	])
+	]),
+	/** The groups they are in from the start (SPEC-ADMIN-SAFETY part 10). */
+	userGroupIds: z.array(z.uuid()).max(1000)
 });
 
 /** PATCH /api/users/<id>: one change at a time. */
@@ -30,12 +37,11 @@ export const updateUserRequestSchema = z.discriminatedUnion('action', [
 	/** Your own, with the current one (SPEC-PHONE-SESSIONS part G). */
 	z.object({
 		action: z.literal('set-own-password'),
-		current: z.discriminatedUnion('kind', [
-			z.object({ kind: z.literal('password'), password: z.string().min(1).max(256) }),
-			z.object({ kind: z.literal('none-set') })
-		]),
+		current: currentPasswordSchema,
 		password: passwordSchema
-	})
+	}),
+	/** Their password goes; they sign in through a provider (SPEC-ADMIN-SAFETY part 12). */
+	z.object({ action: z.literal('use-provider-only') })
 ]);
 
 const userViewSchema = z.object({
@@ -61,6 +67,12 @@ export const userReplySchema = z.object({ user: userViewSchema });
 const invitationSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('none') }),
 	z.object({ kind: z.literal('emailed'), to: z.string() }),
+	z.object({
+		kind: z.literal('emailed-and-link'),
+		to: z.string(),
+		url: z.url(),
+		expiresIso: z.iso.datetime()
+	}),
 	z.object({ kind: z.literal('link'), url: z.url(), expiresIso: z.iso.datetime() })
 ]);
 

@@ -18,6 +18,7 @@
 	} from '#lib/domain/settings/settings-definitions.ts';
 	import { TRUSTED_PROXIES_ANCHOR } from '#lib/domain/settings/trusted-proxies.ts';
 	import LocalNetworkMode from './local-network-mode.svelte';
+	import { newestCopyIso } from '#lib/domain/settings/backup-health.ts';
 	import RecoveryPanel from './recovery-panel.svelte';
 	import SettingText from './setting-text.svelte';
 	import SettingsTabs from './settings-tabs.svelte';
@@ -120,6 +121,8 @@
 			<LocalNetworkMode
 				localTls={data.localTls}
 				arrival={data.hosting?.arrival ?? { kind: 'direct', host: page.url.host }}
+				here={page.url.host}
+				machines={data.machines}
 				save={async (on: boolean) => {
 					await save(
 						setting,
@@ -168,7 +171,7 @@
 	{/if}
 {/each}
 
-<RecoveryPanel facts={data.recovery} />
+<RecoveryPanel facts={data.recovery} newestCopyIso={newestCopyIso(data.backups)} />
 
 <style>
 	.setting {

@@ -336,24 +336,19 @@ mod platform {
 #[cfg(windows)]
 mod win {
     use super::*;
+    use crate::files::owner::{check_owner, is_me};
     use std::fs::{File, OpenOptions};
     use std::io;
     use std::os::windows::ffi::OsStrExt as _;
     use std::os::windows::fs::OpenOptionsExt as _;
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
-    use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
-    use windows::Win32::Security::{
-        EqualSid, GetTokenInformation, TokenUser, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PSID, TOKEN_QUERY, TOKEN_USER,
-    };
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, GetDiskFreeSpaceExW, GetFileInformationByHandle, MoveFileExW,
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
         FILE_SHARE_READ, FILE_SHARE_WRITE, MOVE_FILE_FLAGS, OPEN_EXISTING, READ_CONTROL,
     };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     /// `FILE_FLAG_OPEN_REPARSE_POINT`, for files opened inside the folder.
     const NO_REPARSE: u32 = FILE_FLAG_OPEN_REPARSE_POINT.0;
@@ -382,60 +377,6 @@ mod win {
 
     fn wide(path: &Path) -> Vec<u16> {
         path.as_os_str().encode_wide().chain(Some(0)).collect()
-    }
-
-    /// Whether the security descriptor's owner is this process's user.
-    fn owned_by_me(handle: HANDLE) -> Result<bool, String> {
-        let mut owner = PSID::default();
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: out-parameters; the descriptor is freed once below, and
-        // `owner` points into it.
-        unsafe {
-            GetSecurityInfo(
-                handle,
-                SE_FILE_OBJECT,
-                OWNER_SECURITY_INFORMATION,
-                Some(&mut owner),
-                None,
-                None,
-                None,
-                Some(&mut descriptor),
-            )
-            .ok()
-            .map_err(|e| format!("GetSecurityInfo: {e}"))?;
-            let mine = me_equals(owner);
-            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
-            mine
-        }
-    }
-
-    /// Whether `sid` is this process's token user.
-    ///
-    /// # Safety
-    /// `sid` must point to a valid SID.
-    unsafe fn me_equals(sid: PSID) -> Result<bool, String> {
-        let mut token = HANDLE::default();
-        // SAFETY: our own process token, owned at once.
-        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }
-            .map_err(|e| format!("OpenProcessToken: {e}"))?;
-        let token = Owned(token);
-        let mut length = 0u32;
-        // SAFETY: the first call reports the size; the second writes a
-        // TOKEN_USER into an aligned buffer of that size.
-        unsafe {
-            let _ = GetTokenInformation(token.0, TokenUser, None, 0, &mut length);
-            let mut buffer = vec![0u64; (length as usize).div_ceil(8)];
-            GetTokenInformation(
-                token.0,
-                TokenUser,
-                Some(buffer.as_mut_ptr().cast()),
-                length,
-                &mut length,
-            )
-            .map_err(|e| format!("GetTokenInformation: {e}"))?;
-            let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
-            Ok(EqualSid(user.User.Sid, sid).is_ok())
-        }
     }
 
     impl Folder {
@@ -468,7 +409,7 @@ mod win {
             let attributes = info.dwFileAttributes;
             if attributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0
                 || attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
-                || !owned_by_me(held.0).map_err(|e| failed(io::Error::other(e)))?
+                || !check_owner(held.0, is_me).map_err(failed)?
             {
                 return Err(not_owned(&user, &label));
             }

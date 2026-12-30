@@ -81,16 +81,19 @@ export function signInCheck(
 	return { kind: proofOf(database, userId) };
 }
 
-/** What this person can give to prove it is them; with no password, only a fresh sign-in. */
+/**
+ * What this person can give to prove it is them: a code with two-factor on, else their password.
+ * With neither, only a fresh sign-in.
+ */
 export function proofOf(
 	database: Queryable,
 	userId: string
 ): 'password' | 'code' | 'sign-in-again' {
-	const user = findUserById(database, userId);
-	if (user === undefined || user.passwordHash === null) {
-		return 'sign-in-again';
+	if (isTwoFactorOn(database, userId)) {
+		return 'code';
 	}
-	return isTwoFactorOn(database, userId) ? 'code' : 'password';
+	const user = findUserById(database, userId);
+	return user === undefined || user.passwordHash === null ? 'sign-in-again' : 'password';
 }
 
 export type Reconfirmed =
@@ -111,10 +114,10 @@ export async function reconfirmSignIn(
 	now: number
 ): Promise<Reconfirmed> {
 	const user = findUserById(database, attempt.userId);
-	if (user === undefined || user.passwordHash === null) {
+	const twoFactor = isTwoFactorOn(database, attempt.userId);
+	if (user === undefined || (user.passwordHash === null && !twoFactor)) {
 		return { kind: 'refused', status: 403, message: SIGN_IN_AGAIN };
 	}
-	const twoFactor = isTwoFactorOn(database, user.id);
 	const trying: AttemptContext = {
 		ip: attempt.ip,
 		counter: 'signed-in',
@@ -145,7 +148,9 @@ export async function reconfirmSignIn(
 		}
 	} else {
 		const right =
-			recheck.kind === 'password' && (await verifyPassword(user.passwordHash, recheck.password));
+			recheck.kind === 'password' &&
+			user.passwordHash !== null &&
+			(await verifyPassword(user.passwordHash, recheck.password));
 		if (!right) {
 			recordRefusedAttempt(database, user, trying, 'wrong-password', now);
 			return { kind: 'refused', status: 403, message: WRONG_PASSWORD };

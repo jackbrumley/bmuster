@@ -10,7 +10,7 @@ use crate::socket::Socket;
 use crate::storage;
 use anyhow::Result;
 use bmuster_protocol::files::{
-    frame, split_frame, ErrorCode, FilesOp, FilesReply, FilesRequest, FilesResult,
+    frame, split_frame, ErrorCode, FilesOp, FilesReply, FilesRequest, FilesResult, MAX_CHUNK_BYTES,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,9 @@ use std::sync::{Arc, Mutex};
 pub const OUTPUT_QUEUE: usize = 32;
 /// Requests running at once in one session.
 const MAX_RUNNING: usize = 16;
+/// Chunks whose data has not come yet. The server sends a chunk's data
+/// straight after its request, so there is seldom more than one.
+const MAX_AWAITING: usize = 32;
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -92,6 +95,26 @@ fn reply(output: &SyncSender<Outgoing>, id: u32, outcome: Result<FilesResult, Fi
             let _ = output.send(Outgoing::Text(text));
         }
         Err(e) => log::error!("Could not write a files reply: {e}"),
+    }
+}
+
+/// Refuses a request on the thread that also empties the output queue: with
+/// the queue full it must not wait for room.
+fn refuse(output: &SyncSender<Outgoing>, id: u32, code: ErrorCode, message: &str) {
+    let refusal = FilesReply::Error {
+        id,
+        code,
+        message: message.to_string(),
+    };
+    let sent = serde_json::to_string(&refusal)
+        .map_err(|e| e.to_string())
+        .and_then(|text| {
+            output
+                .try_send(Outgoing::Text(text))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = sent {
+        log::warn!("Could not refuse files request {id} ({message}): {e}");
     }
 }
 
@@ -195,6 +218,12 @@ impl Requests {
             },
             Incoming::Bytes(bytes) => match split_frame(&bytes) {
                 Some((id, data)) => match self.awaiting.remove(&id) {
+                    Some(_) if data.len() > MAX_CHUNK_BYTES => refuse(
+                        &self.shared.output,
+                        id,
+                        ErrorCode::Invalid,
+                        "The chunk is larger than 8 MB.",
+                    ),
                     Some((dir, name, offset)) => {
                         let data = data.to_vec();
                         self.shared
@@ -256,10 +285,77 @@ fn dispatch(
             offset,
             length,
         } => shared.read(id, path, offset, length),
+        FilesOp::WriteChunk { .. }
+            if awaiting.len() >= MAX_AWAITING && !awaiting.contains_key(&id) =>
+        {
+            refuse(
+                &shared.output,
+                id,
+                ErrorCode::Busy,
+                "Too many chunks are waiting for their data.",
+            );
+        }
         FilesOp::WriteChunk { dir, name, offset } => {
             awaiting.insert(id, (dir, name, offset));
         }
         op => shared.spawn(id, move |shared| handle(&op, &shared.data_dir)),
+    }
+}
+
+/// What one session may keep waiting, without a socket.
+#[cfg(test)]
+mod limits {
+    use super::*;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn as36_chunks_are_bounded_in_size_and_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let (output, outgoing) = mpsc::sync_channel(OUTPUT_QUEUE);
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut requests = Requests::new(output, stop, dir.path().join("no-storage"));
+        let base = dir.path().to_string_lossy().into_owned();
+        let announce = |requests: &mut Requests, id: u32| {
+            requests.take(Incoming::Text(
+                json!({ "id": id, "op": "write-chunk", "dir": base, "name": "a.bin", "offset": 0 })
+                    .to_string(),
+            ));
+        };
+        let answer = || -> Value {
+            match outgoing.recv_timeout(std::time::Duration::from_secs(10)) {
+                Ok(Outgoing::Text(text)) => serde_json::from_str(&text).unwrap(),
+                _ => panic!("no answer"),
+            }
+        };
+
+        announce(&mut requests, 1);
+        requests.take(Incoming::Bytes(frame(1, &vec![0; MAX_CHUNK_BYTES + 1])));
+        let refused = answer();
+        assert_eq!(
+            (&refused["id"], &refused["code"]),
+            (&json!(1), &json!("invalid"))
+        );
+        assert!(!dir.path().join("a.bin.bmuster-part").exists());
+
+        announce(&mut requests, 2);
+        requests.take(Incoming::Bytes(frame(2, &vec![0; MAX_CHUNK_BYTES])));
+        assert_eq!(answer()["result"]["partSize"], json!(MAX_CHUNK_BYTES));
+
+        for id in 100..100 + MAX_AWAITING as u32 {
+            announce(&mut requests, id);
+        }
+        announce(&mut requests, 100);
+        announce(&mut requests, 999);
+        let refused = answer();
+        assert_eq!(
+            (&refused["id"], &refused["code"]),
+            (&json!(999), &json!("busy"))
+        );
+        assert_eq!(requests.awaiting.len(), MAX_AWAITING);
+        // Nobody empties the queue: a flood is still taken without waiting.
+        for id in 1000..1000 + 2 * OUTPUT_QUEUE as u32 {
+            announce(&mut requests, id);
+        }
     }
 }
 

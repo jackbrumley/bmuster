@@ -12,6 +12,7 @@
 
 mod about;
 mod actions;
+mod attempts;
 mod certificate;
 mod gate;
 mod http;
@@ -233,6 +234,7 @@ fn try_start(setup: Setup) -> Result<Reporter> {
         insecure_dev_tls: setup.insecure_dev_tls,
         gate: Gate::new(
             &secret,
+            &setup.data_dir,
             Arc::clone(&setup.people),
             Arc::clone(&setup.journal),
         ),

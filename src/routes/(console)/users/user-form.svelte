@@ -5,27 +5,20 @@
 
 	/**
 	 * The fields of the add and edit forms. `email` is read-only for someone a
-	 * provider signs in (the provider keeps it); a password is offered only
-	 * where an admin may reset one. A new user's sign-in is chosen in
-	 * sign-in-choice.svelte, and one's own password in own-password.svelte.
+	 * provider signs in (the provider keeps it). How they sign in is
+	 * chosen in sign-in-choice.svelte for someone new, sign-in-change.svelte
+	 * for a member, and own-password.svelte for oneself.
 	 */
 	let {
 		name = $bindable(),
 		email = $bindable(),
 		role = $bindable(),
-		password = $bindable(),
-		emailEditable,
-		passwordMode
+		emailEditable
 	}: {
 		name: string;
 		email: string;
 		role: ConsoleRole;
-		password: string;
 		emailEditable: { kind: 'yes' } | { kind: 'no'; providerNames: string[] };
-		passwordMode:
-			| { kind: 'chosen-separately' }
-			| { kind: 'optional-reset' }
-			| { kind: 'not-here'; reason: string };
 	} = $props();
 
 	const roles: { value: ConsoleRole; label: string }[] = [
@@ -63,20 +56,6 @@
 	</div>
 {/if}
 <SegmentedControl label="Role" options={roles} bind:value={role} />
-{#if passwordMode.kind === 'not-here'}
-	<p class="hint">{passwordMode.reason}</p>
-{:else if passwordMode.kind === 'optional-reset'}
-	<TextField
-		label="New password (leave empty to keep the current one)"
-		name="password"
-		type="password"
-		autocomplete="new-password"
-		autocapitalize="off"
-		required={false}
-		error={undefined}
-		bind:value={password}
-	/>
-{/if}
 
 <style>
 	.fixed {

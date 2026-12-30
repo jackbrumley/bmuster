@@ -109,6 +109,13 @@ export type EmailSettingsView = EmailSettingsFields & {
 export type EmailReadiness =
 	{ kind: 'off' } | { kind: 'incomplete'; missing: string[] } | { kind: 'ready' };
 
+/**
+ * Whether the mail server has taken an email since the settings that reach it last changed
+ * (SPEC-ADMIN-SAFETY part 5). `failed` is the last try, whether or not one worked before it.
+ */
+export type EmailDelivery =
+	{ kind: 'untested' } | { kind: 'working' } | { kind: 'failed'; atIso: string; error: string };
+
 type EmailServer = Pick<
 	EmailSettingsFields,
 	'smtpHost' | 'smtpPort' | 'smtpSecurity' | 'smtpUsername'

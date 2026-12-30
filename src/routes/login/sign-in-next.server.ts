@@ -8,7 +8,7 @@ import {
 import type { SignInNext } from '#lib/server/services/auth/sign-in-steps.ts';
 
 /**
- * After a right password (sign-in, first-run setup, an invitation): the session cookie and the
+ * After a right password (sign-in, first-run setup, an invitation) or a provider's callback: the session cookie and the
  * page they asked for, or the challenge cookie and the two-factor step (SPEC-TWO-FACTOR 2.3).
  * `returnTo` must already be a safe same-origin path.
  */

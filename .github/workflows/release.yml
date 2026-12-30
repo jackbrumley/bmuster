@@ -87,8 +87,6 @@ jobs:
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    # Holds the release key; the maintainer approves each run (SPEC-PHONE-SESSIONS G7).
-    environment: release-signing
     defaults:
       run:
         shell: bash
@@ -146,8 +144,6 @@ jobs:
             fi
           done
 
-      # Release signature for automatic agent updates (SPEC-AGENT-UPDATES).
-      # A release or dry run without the key must fail closed.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -157,7 +153,41 @@ jobs:
         if: runner.os == 'Windows'
         run: node scripts/windows-start-check.ts binaries/${{ matrix.target }}/*.exe
 
-      - name: Sign the agent
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: binaries/
+          retention-days: 7
+
+  # The release key exists only in the two signing jobs (SPEC-ADMIN-SAFETY part 14). They compile
+  # nothing and run no package's install scripts, so a build tool or a dependency that turns bad
+  # never runs beside the key. The maintainer approves each (SPEC-PHONE-SESSIONS G7).
+  sign-agents:
+    name: Sign the agents
+    needs: binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          # Nothing another job could have left in a cache runs beside the key.
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-*
+          path: binaries
+          merge-multiple: true
+
+      # For automatic agent updates (SPEC-AGENT-UPDATES). A release or dry run without the key
+      # must fail closed.
+      - name: Sign the agents
         env:
           BMUSTER_RELEASE_SIGNING_KEY: ${{ secrets.BMUSTER_RELEASE_SIGNING_KEY }}
         run: |
@@ -165,19 +195,22 @@ jobs:
             echo "::error::BMUSTER_RELEASE_SIGNING_KEY is required for every release build"
             exit 1
           fi
-          ext=""
-          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
-          node scripts/agent-sign.ts --target "${{ matrix.target }}" "binaries/${{ matrix.target }}/bmuster-agent${ext}"
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            ext=""
+            case "$target" in *windows*) ext=".exe" ;; esac
+            node scripts/agent-sign.ts --target "$target" "binaries/$target/bmuster-agent$ext"
+            test -s "binaries/$target/bmuster-agent$ext.sig"
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: binaries-${{ matrix.target }}
+          name: signed-binaries
           path: binaries/
           retention-days: 7
 
   package:
     name: Archive (${{ matrix.platform }})
-    needs: [check, binaries]
+    needs: [check, sign-agents]
     if: needs.check.outputs.kind == 'release'
     strategy:
       matrix:
@@ -194,8 +227,6 @@ jobs:
     # Native runners: node_modules holds native modules for its platform.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    # Holds the release key; the maintainer approves each run (SPEC-PHONE-SESSIONS G7).
-    environment: release-signing
     defaults:
       run:
         shell: bash
@@ -213,19 +244,11 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: binaries-*
+          name: signed-binaries
           path: dist/binaries
-          merge-multiple: true
 
       - name: Build the archive
         run: node scripts/release-server.ts --binaries dist/binaries
-
-      # The manifest install.sh, the root updater and v0.3.x servers check.
-      # Without the key there is no release.
-      - name: Sign the server release
-        env:
-          BMUSTER_RELEASE_SIGNING_KEY: ${{ secrets.BMUSTER_RELEASE_SIGNING_KEY }}
-        run: node scripts/server-update-sign.ts --target "${{ matrix.target }}" --archive "dist/release/bmuster-app-${{ matrix.target }}.tar.gz"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -233,9 +256,54 @@ jobs:
           path: dist/release/*
           retention-days: 7
 
+  sign-archives:
+    name: Sign the server archives
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          # Nothing another job could have left in a cache runs beside the key.
+          package-manager-cache: false
+
+      # The signing script checks what it signs with zod.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          path: dist/release
+          merge-multiple: true
+
+      # The manifest install.sh, the root updater and v0.3.x servers check.
+      # Without the key there is no release.
+      - name: Sign the server release
+        env:
+          BMUSTER_RELEASE_SIGNING_KEY: ${{ secrets.BMUSTER_RELEASE_SIGNING_KEY }}
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            node scripts/server-update-sign.ts --target "$target" --archive "dist/release/bmuster-app-$target.tar.gz"
+            test -s "dist/release/bmuster-app-$target.json"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-manifests
+          path: dist/release/*.json
+          if-no-files-found: error
+          retention-days: 7
+
   sums:
     name: Checksums
-    needs: package
+    needs: sign-archives
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -304,6 +372,12 @@ jobs:
           systemctl is-active bmuster-server-update.path
           systemctl is-enabled bmuster-server-recover.service
           test -f /etc/systemd/system/bmuster-server-update.service
+
+      # SPEC-ADMIN-SAFETY AS11, against a real server with its own certificate.
+      - name: Status shows the address the server really uses
+        run: |
+          sudo /opt/bmuster-server/current/bmuster-server status | tee status.txt
+          grep -Eq '^Address: +https://.*:8443 \(answering\)$' status.txt
 
       # SPEC-SERVER-INSTALL I20: under the hardened unit too, Node uses the
       # library the release carries. This runner has one of its own.
@@ -435,6 +509,8 @@ jobs:
           curl.exe -fsk https://127.0.0.1:8443/readyz
           if ($LASTEXITCODE -ne 0) { throw 'not ready' }
           if ((Get-Service BMusterServer).Status -ne 'Running') { throw 'service not running' }
+          $status = & 'C:\Program Files\BMuster Server\current\bmuster-server.exe' status
+          if (-not ($status -match '^Address: +https://.*:8443 \(answering\)$')) { throw ($status -join "`n") }
 
       - name: Account recovery runs as Administrator
         run: |
@@ -513,7 +589,7 @@ jobs:
   # the latest stable release, so it never reaches a server.
   publish-test-build:
     name: Publish the test build
-    needs: [check, binaries]
+    needs: [check, sign-agents]
     if: github.event_name == 'push' && needs.check.outputs.kind == 'prerelease'
     runs-on: ubuntu-24.04
     permissions:
@@ -521,9 +597,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: binaries-*
+          name: signed-binaries
           path: binaries
-          merge-multiple: true
 
       # The asset names the server looks for: bmuster-agent-<target>[.exe] and .sig.
       - name: Name the signed agent builds
