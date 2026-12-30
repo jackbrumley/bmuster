@@ -71,7 +71,7 @@ Contributor notes are in [AGENTS.md](AGENTS.md).
 
 ## Code signing
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) ([code signing policy](https://bmuster.com/code-signing-policy)). Every release is also signed with the project's own Ed25519 key, and the server and agents refuse any update without a valid signature.
+The Windows programs are not code signed yet. Signing is being arranged through [SignPath.io](https://about.signpath.io/) with a certificate from [SignPath Foundation](https://signpath.org/) ([code signing policy](https://bmuster.com/code-signing-policy)). Every release is signed with the project's own Ed25519 key, and the server and agents refuse any update without a valid signature.
 
 ## Support
 
