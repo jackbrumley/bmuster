@@ -259,7 +259,10 @@ let result = spawnSync(
 	['update', '--prefix', prefix, '--data-dir', data],
 	{ env: updaterEnv, encoding: 'utf8' }
 );
-check(result.status === 0 && result.stdout.includes('NothingToDo'), 'no flag: nothing to do');
+check(
+	result.status === 0 && result.stdout.includes('nothing to do; no update was asked for'),
+	'no flag: nothing to do'
+);
 
 publish('0.90.1', { broken: false, rollbackFrom: ['0.90.0'], signer: releaseKey.privateKey });
 result = update();
@@ -333,7 +336,11 @@ result = spawnSync(
 	['update', '--recover', '--prefix', prefix, '--data-dir', data],
 	{ env: updaterEnv, encoding: 'utf8' }
 );
-check(result.status === 0 && result.stdout.includes('Recovered'), 'recover: ran at boot');
+check(
+	result.status === 0 &&
+		result.stdout.includes('an update that was interrupted has been put right'),
+	'recover: ran at boot'
+);
 check(current() === 'releases/0.90.1', 'recover: the rollback was finished');
 check(!existsSync(join(prefix, 'update-switch.json')), 'recover: the switch record is gone');
 check(!running(), 'recover: the service was left for boot to start');

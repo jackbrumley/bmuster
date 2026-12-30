@@ -559,7 +559,15 @@ jobs:
   # and smoke-tested, never pushed. Self-contained: it changes no other job.
   image:
     name: Container image
-    needs: [check, install-test-linux, install-test-windows, windows-tests]
+    needs:
+      [
+        check,
+        install-test-linux,
+        minimal-linux-test,
+        install-test-windows,
+        update-test-linux,
+        windows-tests
+      ]
     if: needs.check.outputs.kind == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
