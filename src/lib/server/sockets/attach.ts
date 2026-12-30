@@ -1,6 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { rawVisit } from '../http/request-gate.ts';
+import { addressWatch } from '../services/limits/refusals.ts';
 import { serverLog } from '../services/logs/server-log.ts';
 import { isSocketRefusal, matchSocketPath, type SocketRoute } from './socket-route.ts';
 
@@ -59,6 +61,11 @@ export function attachSocketRoutes(
 		) {
 			return;
 		}
+		// Sockets do not pass the first look at a request (request-gate.ts), so a block is asked here.
+		if (unmatched === 'refuse' && addressWatch()?.turnsAway(rawVisit(incoming)) === true) {
+			reject(stream, 403, { reason: 'forbidden', message: 'Forbidden' });
+			return;
+		}
 		upgrade(incoming, stream, head).catch((error: unknown) => {
 			serverLog('error', 'relay', `Socket upgrade failed: ${String(error)}`);
 			reject(stream, 500, { reason: 'server-error', message: 'Internal Server Error' });
@@ -73,6 +80,7 @@ export function attachSocketRoutes(
 			.find((candidate) => candidate.params !== undefined);
 		if (matched?.params === undefined) {
 			if (unmatched === 'refuse') {
+				addressWatch()?.rawRefused(rawVisit(incoming), 'unknown-address');
 				reject(stream, 404, { reason: 'not-found', message: 'Not Found' });
 			}
 			return;

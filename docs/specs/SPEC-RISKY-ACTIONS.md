@@ -1,6 +1,6 @@
 # SPEC-RISKY-ACTIONS: Noticing an intruder, holding what they run, and pausing the account
 
-**Status:** `DRAFT`, for the release after 0.8.0. Nothing is built. Asked for by Jack, 2026-12-30. Code starts only after the open questions are answered and this spec is approved.
+**Status:** `IMPLEMENTED (v0.9.0)` · approved 2026-12-30 (Jack: "build the suspicious command detection into it too, go with your security conscious recommendations for sensible defaults"). It is released with SPEC-SECURITY-TAB.
 
 > **Security work.** This adds a check in front of commands, file actions and terminal input, and a state that stops an account. It gives nobody new access. The access rules, the sign-in checks, the approval of AI commands and the agent's own checks all stay as they are.
 
@@ -114,22 +114,22 @@ New tables and nullable columns only, so the release before it still runs on the
 
 ## Acceptance criteria
 
-| #    | Criterion                                                                                                |
-| ---- | -------------------------------------------------------------------------------------------------------- |
-| RA1  | Each built-in rule has examples it matches and ordinary support commands it does not.                    |
-| RA2  | With **On**, a command that matches a hold rule reaches no machine before a different admin approves it. |
-| RA3  | The person who asked cannot approve their own held action while another active admin exists.             |
-| RA4  | A check that throws holds the action.                                                                    |
-| RA5  | A held file action does nothing on the machine before it is approved.                                    |
-| RA6  | In a terminal, a matching line typed, recalled from history or completed with Tab does not run.          |
-| RA7  | No typed text, command or path is in `risk_events`, the audit log or the server's log.                   |
-| RA8  | The first values above pause an account, and ordinary use just under them does not.                      |
-| RA9  | A pause ends sessions, cancels waiting commands, and refuses AI, share links and every changing route.   |
-| RA10 | The last active admin is never paused automatically.                                                     |
-| RA11 | Lifting a pause needs another admin with a recent sign-in, or the server command.                        |
-| RA12 | **Watch only** records and changes nothing.                                                              |
-| RA13 | Changing a rule or the setting asks who you are, is audited and alerts all admins.                       |
-| RA14 | The longest allowed command is checked against all rules in under 50 ms.                                 |
+| #    | Criterion                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------- |
+| RA1  | Each built-in rule has examples it matches and ordinary support commands it does not.                                     |
+| RA2  | With **On**, a command that matches a hold rule reaches no machine before a different admin approves it.                  |
+| RA3  | The person who asked cannot approve their own held action while another active admin exists.                              |
+| RA4  | A check that throws holds the action.                                                                                     |
+| RA5  | A held file action does nothing on the machine before it is approved.                                                     |
+| RA6  | In a terminal, a matching line typed, recalled from history or completed with Tab is recorded and alerts, and still runs. |
+| RA7  | No typed text, command or path is in `risk_events`, the audit log or the server's log.                                    |
+| RA8  | The first values above pause an account, and ordinary use just under them does not.                                       |
+| RA9  | A pause ends sessions, cancels waiting commands, and refuses AI, share links and every changing route.                    |
+| RA10 | The last active admin is never paused automatically.                                                                      |
+| RA11 | Lifting a pause needs another admin with a recent sign-in, or the server command.                                         |
+| RA12 | **Watch only** records and changes nothing.                                                                               |
+| RA13 | Changing a rule or the setting asks who you are, is audited and alerts all admins.                                        |
+| RA14 | The longest allowed command is checked against all rules in under 50 ms.                                                  |
 
 Tests: `domain/risk/rules.test.ts` (RA1, RA14), `services/risk/*.test.ts` (RA2 to RA4, RA7 to RA13), the files and relay tests (RA5, RA6).
 
@@ -142,15 +142,28 @@ Tests: `domain/risk/rules.test.ts` (RA1, RA14), `services/risk/*.test.ts` (RA2 t
 
 Steps 1 to 3 are server-side only and need no agent update. Step 4 is planned the same way.
 
-## Open questions
+## Decisions
 
-1. **Who approves a held action?** Recommended: any other admin. The alternative is a chosen group, as AI requests can have.
-2. **Terminal in the first version, or after?** Recommended: watch only in the first version, holding in the next, because it is the part most likely to get in the way of real work.
-3. **May a pause happen without a person?** Recommended: yes, once **On**, because an intruder is fastest at night.
-4. **Bait.** A file on a machine that nobody has a reason to open, such as a false password list, gives almost no false alarms. Recommended: later, as its own small part.
-5. **Tell the person why an action was held?** Recommended: yes. Hiding it would confuse staff far more often than it would fool an intruder.
+1. Any other admin approves a held action.
+2. The terminal is **watched only** in this version, whatever the setting says: a match is recorded, alerts admins and counts towards a pause, but the line runs. Holding the Enter key follows once the watching has shown how many false alarms there are.
+3. A pause happens without a person once the setting is **On**.
+4. Bait files come later, as a part of their own.
+5. The person is told why their action was held.
+6. **Defaults.** A server that updates starts on **Watch only**, so an update never stops anybody's work. A new server starts **On**, and so does its address blocking.
 
 ## Out of scope
 
 - Recording sessions, and reading the screen of a desktop session.
-- Blocking addresses, known devices and sending security logs by syslog. They are planned for the same release in a spec of their own; a pause should use the known-device check when it exists.
+- Blocking addresses, known devices and sending security logs by syslog. They are in SPEC-SECURITY-TAB, in the same release; a pause uses its known-device check.
+
+## As built
+
+- Rules: `domain/risk/` (what each one looks for, with its examples in `rule-examples.ts`). Holding and pausing: `services/risk/` and `services/users/account-pause.ts`.
+- **An added rule is a plain phrase**, never a pattern, so nobody can write one that stalls the server.
+- **Known false alarms**, held although they are often ordinary work: `curl … | sh` installers, the usual Chocolatey one-line install, `cat .env`, adding a Defender exclusion, and `rm -rf` of a folder called backup. Allow the exact version of a saved command for work you do often.
+- **Known gaps:** a forwarded port over SSH, turning on Remote Desktop, reading LAPS or BitLocker keys, and anything hidden in variables or a script. `cp` or `mv` of an application's secret file (such as `.env`) is not held; in Files, a rename that hides one is. Files copied through a desktop session meet no rule, and neither does what is typed there. The rules are not a promise.
+- A request that a pause ends is shown as **Cancelled**, not as something nobody approved.
+- Older versions do not know a pause: a server put back to 0.8.0 lets a paused account act again. Disable the account first.
+- An approved upload is for that file, size and place, and for replacing or not replacing. BMuster does not look at what is in it, and the request says so.
+- A pause also refuses to set up two-factor, so whoever caused it cannot add a way back in. When the only admin would be paused, their sessions, assistants, tokens and share links end instead.
+- Activity of 0.8.0 cannot show entries it does not know. After a rollback its Activity page can fail until you update again. From 0.9.0 on, such an entry shows as something only a newer version knows.

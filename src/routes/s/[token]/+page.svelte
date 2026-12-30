@@ -10,4 +10,9 @@
 	<meta name="referrer" content="same-origin" />
 </svelte:head>
 
-<GuestPage token={data.token} guest={data.guest} loadedAtMs={data.nowMs} />
+<GuestPage
+	token={data.token}
+	guest={data.guest}
+	connected={data.connected}
+	loadedAtMs={data.nowMs}
+/>

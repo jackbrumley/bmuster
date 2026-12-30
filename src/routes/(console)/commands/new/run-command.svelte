@@ -48,18 +48,21 @@
 	let step = $state<'write' | 'review'>('write');
 	let running = $state(false);
 
+	/** Who runs and who is skipped, as the server sees it now. */
+	async function loadPlan(): Promise<void> {
+		const result = await apiRequest({
+			method: 'POST',
+			url: resolve('/api/commands/plan'),
+			body: { machineIds: draft.machineIds },
+			reply: planReplySchema
+		});
+		plan = result.ok
+			? { kind: 'ready', machines: result.data.machines, signIn: result.data.signIn }
+			: { kind: 'failed', message: result.message };
+	}
+
 	onMount(() => {
-		void (async () => {
-			const result = await apiRequest({
-				method: 'POST',
-				url: resolve('/api/commands/plan'),
-				body: { machineIds: draft.machineIds },
-				reply: planReplySchema
-			});
-			plan = result.ok
-				? { kind: 'ready', machines: result.data.machines, signIn: result.data.signIn }
-				: { kind: 'failed', message: result.message };
-		})();
+		void loadPlan();
 	});
 
 	const machines = $derived(plan.kind === 'ready' ? plan.machines : []);
@@ -150,8 +153,10 @@
 			: []
 	);
 
-	function review(): void {
+	async function review(): Promise<void> {
 		if (scripts() !== undefined) {
+			// Machines come and go while a command is written.
+			await loadPlan();
 			step = 'review';
 		}
 	}
@@ -237,7 +242,9 @@
 				<ChipGroup label="Time limit" options={timeoutOptions} bind:value={timeout} />
 			</Panel>
 			<div class="actions">
-				<Button variant="primary" size="compact" type="button" onclick={review}>Review</Button>
+				<Button variant="primary" size="compact" type="button" onclick={() => void review()}
+					>Review</Button
+				>
 			</div>
 		</div>
 	{:else}

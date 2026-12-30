@@ -23,7 +23,7 @@ describe('admin:reset (S19)', () => {
 		expect(result.email).toBe('ada@example.com');
 		expect(result.password).toMatch(/^[A-Za-z0-9_-]{24}$/);
 
-		expect(findSession(database, session.token, NOW)).toEqual({ kind: 'none' });
+		expect(findSession(database, session.token, true, NOW)).toEqual({ kind: 'none' });
 		const old = await signInWithPassword(
 			database,
 			{ email: 'ada@example.com', password: PASSWORD, remember: false },

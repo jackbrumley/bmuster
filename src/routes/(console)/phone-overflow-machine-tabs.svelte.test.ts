@@ -36,15 +36,7 @@ import {
  */
 
 vi.mock('$app/navigation', () => ({ refreshAll: () => Promise.resolve(), goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-	page: {
-		url: new URL('https://bmuster.example-company.com.au/'),
-		route: { id: '/(console)' },
-		params: {},
-		status: 200,
-		error: null
-	}
-}));
+vi.mock('$app/state', () => import('#tests/helpers/console-page-state.ts'));
 
 /** Every machine tab. */
 const PAGES: PhonePage[] = [
@@ -151,6 +143,7 @@ const PAGES: PhonePage[] = [
 						},
 						machineGroups: MACHINE_GROUPS,
 						verboseUntilIso: '2026-11-12T12:00:00.000Z',
+						runningSessions: [],
 						keepAwakeOnAc: true
 					}
 				},
@@ -165,7 +158,7 @@ function openStorage() {
 		{
 			params: { id: MACHINE.id },
 			form: undefined,
-			data: { ...MACHINE_DATA, reported: { kind: 'none' } }
+			data: { ...MACHINE_DATA, reported: { kind: 'none' }, cleanupRunning: null }
 		},
 		ON_MACHINE
 	);

@@ -5,11 +5,10 @@ import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { signInClient } from '#lib/server/services/auth/client.ts';
-import { SESSION_COOKIE, sessionCookieOptions } from '#lib/server/services/auth/sessions.ts';
 import { CHALLENGE_COOKIE } from '#lib/server/services/auth/sign-in-challenges.ts';
 import { answerSetUpStep, setUpStepKey } from '#lib/server/services/auth/two-factor-sign-in.ts';
 import { formText } from '#lib/utils/form-data.ts';
-import { timedOut } from '../../sign-in-next.server.ts';
+import { keepSession, timedOut } from '../../sign-in-next.server.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -66,11 +65,7 @@ export const actions = {
 			return fail(400, { message: result.message });
 		}
 		event.cookies.delete(CHALLENGE_COOKIE, { path: '/login' });
-		event.cookies.set(
-			SESSION_COOKIE,
-			result.session.token,
-			sessionCookieOptions(result.session.expiresAt)
-		);
+		keepSession(event, result.session);
 		return { recoveryCodes: result.recoveryCodes, email: result.email };
 	})
 } satisfies Actions;

@@ -1,8 +1,10 @@
 import { globSync, readFileSync } from 'node:fs';
+import type { RequestEvent } from '@sveltejs/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { users } from '#lib/server/database/schema.ts';
+import { clientAddress } from '#lib/server/hooks/client-address.ts';
 import { startSession } from '#lib/server/services/auth/sessions.ts';
 import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { enrolFakeAgent } from '#tests/helpers/fake-agent.ts';
@@ -58,15 +60,15 @@ async function call(
 	options: { id: string; query: string; body: unknown }
 ): Promise<{ status: number; body: unknown }> {
 	const handler = await handlerOf(folder, method);
-	const response = await handler(
-		eventFor(who.user, {
-			params: { id: options.id },
-			token: who.token,
-			method,
-			query: options.query,
-			body: options.body
-		})
-	);
+	const event = eventFor(who.user, {
+		params: { id: options.id },
+		token: who.token,
+		method,
+		query: options.query,
+		body: options.body
+	}) as RequestEvent;
+	// Every route runs behind the client address hook.
+	const response = await clientAddress({ event, resolve: () => Promise.resolve(handler(event)) });
 	return { status: response.status, body: await response.json() };
 }
 
@@ -179,6 +181,16 @@ describe('RC1, RC2: opening something needs a check within 12 hours', () => {
 /** Every security change of A3, with a body its schema accepts where that is short to write. */
 const CHANGES: { folder: string; method: string; body?: unknown }[] = [
 	{ folder: 'users', method: 'POST' },
+	{ folder: 'users/[id=uuid]/resume', method: 'POST' },
+	{ folder: 'settings/addresses', method: 'PUT' },
+	{ folder: 'settings/addresses', method: 'DELETE' },
+	{ folder: 'settings/addresses/unblock', method: 'POST' },
+	{ folder: 'settings/log-forwarding', method: 'PUT' },
+	{ folder: 'settings/log-forwarding/test', method: 'POST' },
+	{ folder: 'settings/risk-rules', method: 'POST' },
+	{ folder: 'settings/risk-rules', method: 'PUT' },
+	{ folder: 'settings/risk-rules', method: 'DELETE' },
+	{ folder: 'settings/risk-rules/allowed', method: 'PUT' },
 	{
 		folder: 'users/[id=uuid]',
 		method: 'PATCH',

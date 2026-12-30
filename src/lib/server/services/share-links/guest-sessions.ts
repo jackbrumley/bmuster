@@ -54,7 +54,7 @@ export function openGuestDesktop(
 		return { kind: 'refused', status: 403, message: 'This link only lets you watch the screen.' };
 	}
 	if (!isAgentConnected(grant.machineId)) {
-		return { kind: 'refused', status: 409, message: 'This computer is offline. Try again later.' };
+		return { kind: 'refused', status: 503, message: 'This computer is offline. Try again later.' };
 	}
 	for (const sessionId of relay.sessionsOf(grant.linkId)) {
 		relay.end(sessionId, 'closed', 'The link was opened in another window.');

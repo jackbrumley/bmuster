@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { CONSENTS } from '../access/access.ts';
 import { TWO_FACTOR_POLICIES } from '../auth/two-factor.ts';
+import {
+	PAUSE_HELD_ACTIONS,
+	PAUSE_MACHINES,
+	RISK_MODES,
+	type RiskMode
+} from '../risk/risk-settings.ts';
+import { ADDRESS_BLOCKING_MODES, type AddressBlockingMode } from '../security/address-blocking.ts';
 
 /**
  * Every server setting, declared once (SPEC-SIGN-IN S16): its key, type,
@@ -170,6 +177,101 @@ export const SETTING_DEFINITIONS = {
 		section: 'security',
 		control: { kind: 'switch' }
 	} satisfies SettingDefinition<boolean>,
+	addressBlocking: {
+		label: 'Block addresses that attack',
+		description:
+			'An address that tries scanner paths, floods the server or guesses passwords is blocked for 1 minute, and longer each time, up to 7 days. Watch only shows whom it would block and refuses nobody. People who are signed in go on working.',
+		schema: z.enum(ADDRESS_BLOCKING_MODES),
+		// Watched first, so an update never shuts anybody out.
+		defaultValue: 'watch',
+		changedBy: 'admin',
+		section: 'security',
+		control: {
+			kind: 'choice',
+			options: [
+				{ value: 'off', label: 'Off' },
+				{ value: 'watch', label: 'Watch only' },
+				{ value: 'on', label: 'On' }
+			]
+		}
+	} satisfies SettingDefinition<AddressBlockingMode>,
+	alertSignInPaused: {
+		label: 'Alert: an account is paused',
+		description: 'Too many wrong passwords or codes for one account, or from one address.',
+		schema: z.boolean(),
+		defaultValue: true,
+		changedBy: 'admin',
+		section: 'security',
+		control: { kind: 'switch' }
+	} satisfies SettingDefinition<boolean>,
+	alertAddressBlocked: {
+		label: 'Alert: an address is blocked',
+		description: 'Also in Watch only, for an address that would have been blocked.',
+		schema: z.boolean(),
+		defaultValue: true,
+		changedBy: 'admin',
+		section: 'security',
+		control: { kind: 'switch' }
+	} satisfies SettingDefinition<boolean>,
+	alertNewDevice: {
+		label: 'Alert: a sign-in from a new device',
+		description:
+			'Someone signs in with a browser they have not used here before. They are told too.',
+		schema: z.boolean(),
+		defaultValue: true,
+		changedBy: 'admin',
+		section: 'security',
+		control: { kind: 'switch' }
+	} satisfies SettingDefinition<boolean>,
+	alertAttackBurst: {
+		label: 'Alert: a burst of refused requests',
+		description: 'The server refused 500 requests or more within 10 minutes.',
+		schema: z.boolean(),
+		defaultValue: true,
+		changedBy: 'admin',
+		section: 'security',
+		control: { kind: 'switch' }
+	} satisfies SettingDefinition<boolean>,
+	riskyActions: {
+		label: 'Risky actions',
+		description:
+			'Notices commands and file actions an intruder would try, such as reading passwords or turning off protection. Watch only records them. On also holds them until another admin approves, and pauses an account that sets off several. It catches careless and open attempts, not someone who hides what they do.',
+		schema: z.enum(RISK_MODES),
+		// Watched first, so an update never stops anybody's work.
+		defaultValue: 'watch',
+		changedBy: 'admin',
+		section: 'security',
+		control: {
+			kind: 'choice',
+			options: [
+				{ value: 'off', label: 'Off' },
+				{ value: 'watch', label: 'Watch only' },
+				{ value: 'on', label: 'On' }
+			]
+		}
+	} satisfies SettingDefinition<RiskMode>,
+	pauseAfterHeldActions: {
+		label: 'Pause an account after this many risky actions',
+		description: 'Counted over 10 minutes, for rules that hold an action.',
+		schema: z.enum(PAUSE_HELD_ACTIONS),
+		defaultValue: '3',
+		changedBy: 'admin',
+		section: 'security',
+		control: {
+			kind: 'choice',
+			options: PAUSE_HELD_ACTIONS.map((value) => ({ value, label: value }))
+		}
+	} satisfies SettingDefinition<(typeof PAUSE_HELD_ACTIONS)[number]>,
+	pauseAfterMachines: {
+		label: 'Pause an account that opens this many machines',
+		description:
+			'Different machines opened within 10 minutes, or 3 times the most the person usually opens, whichever is higher.',
+		schema: z.enum(PAUSE_MACHINES),
+		defaultValue: '10',
+		changedBy: 'admin',
+		section: 'security',
+		control: { kind: 'choice', options: PAUSE_MACHINES.map((value) => ({ value, label: value })) }
+	} satisfies SettingDefinition<(typeof PAUSE_MACHINES)[number]>,
 	organisationName: {
 		label: 'Organisation name',
 		description:

@@ -51,7 +51,9 @@ export const commandRuns = sqliteTable(
 		/** The parameter values, as JSON `{ name: value }`. */
 		savedCommandValues: text(),
 		/** An assistant's run of a saved command that ran without approval (SC17). */
-		preApproved: integer({ mode: 'boolean' }).notNull().default(false)
+		preApproved: integer({ mode: 'boolean' }).notNull().default(false),
+		/** The risky-action rule that held it for another admin; null for none (SPEC-RISKY-ACTIONS). */
+		heldRule: text()
 	},
 	(table) => [index('command_runs_started').on(table.startedAt)]
 );

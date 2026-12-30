@@ -44,12 +44,19 @@ async function wrongPassword(arrival: Arrival) {
 describe('PX4: one worked-out address for everything', () => {
 	it('PX4: the server runs the hook before any that asks for the address, and nothing else reads the header', () => {
 		expect(readFileSync('src/hooks.server.ts', 'utf8')).toMatch(
-			/sequence\(\s*securityHeaders,\s*knownRoutes,\s*bodyLimit,\s*clientAddress,/
+			/sequence\(\s*securityHeaders,\s*clientAddress,/
 		);
 		const readers = globSync('src/**/*.{ts,svelte}').filter(
 			(file) => !file.includes('.test.') && /['"`]x-forwarded-for/i.test(readFileSync(file, 'utf8'))
 		);
-		expect(readers).toEqual(['src/lib/server/hooks/client-address.ts']);
+		// The first look at a request runs before the hooks and works the address out the same way.
+		expect(readers.map((file) => file.replaceAll('\\', '/')).sort()).toEqual([
+			'src/lib/server/hooks/client-address.ts',
+			'src/lib/server/http/request-gate.ts'
+		]);
+		expect(readFileSync('src/lib/server/services/security/address-guard.ts', 'utf8')).toContain(
+			'traceClient(visit.connection, visit.forwardedFor, trustedRanges(database))'
+		);
 	});
 
 	it('PX4: the event itself carries it, so nothing that asks can miss it', async () => {

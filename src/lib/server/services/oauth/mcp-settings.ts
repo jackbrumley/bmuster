@@ -82,11 +82,11 @@ export function connectEligibility(database: Queryable, userId: string): Eligibi
 		return { kind: 'ineligible', why: 'mcp-off' };
 	}
 	const user = database
-		.select({ disabledAt: users.disabledAt })
+		.select({ disabledAt: users.disabledAt, pausedAt: users.pausedAt })
 		.from(users)
 		.where(eq(users.id, userId))
 		.get();
-	if (user?.disabledAt !== null) {
+	if (user?.disabledAt !== null || user.pausedAt !== null) {
 		return { kind: 'ineligible', why: 'user-disabled' };
 	}
 	const member = database

@@ -1,4 +1,6 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import type { RefusalKind } from '../../domain/security/address-blocking.ts';
+import { addressWatch, isFromAnotherSite, type RawVisit } from '../services/limits/refusals.ts';
 
 /**
  * The first look at every request, before the app and its files (SPEC-ADMIN-SAFETY part 14):
@@ -66,21 +68,66 @@ export function lookAt(method: string | undefined, url: string | undefined): Gat
 
 const WORDS = {
 	400: 'Bad request',
+	403: 'Forbidden',
 	404: 'Not found',
 	405: 'Method not allowed',
 	414: 'Address too long'
 } as const;
 
+function kindOf(status: 400 | 404 | 405 | 414): RefusalKind {
+	switch (status) {
+		case 400:
+		case 405:
+			return 'malformed';
+		case 404:
+			return 'probe';
+		case 414:
+			return 'too-large';
+	}
+}
+
+const one = (header: string | string[] | undefined): string | null =>
+	typeof header === 'string' ? header : null;
+
+/** What the address guard needs of a request nothing has looked at yet. */
+export function rawVisit(request: IncomingMessage): RawVisit {
+	const forwarded = request.headers['x-forwarded-for'];
+	return {
+		connection: request.socket.remoteAddress,
+		forwardedFor: Array.isArray(forwarded) ? forwarded.join(', ') : (forwarded ?? null),
+		path: (request.url ?? '').split('?', 1)[0] ?? '',
+		hasSessionCookie: request.headers.cookie?.includes('bmuster_session=') === true,
+		crossSite: isFromAnotherSite({
+			host: request.headers.host ?? null,
+			fetchSite: one(request.headers['sec-fetch-site']),
+			from: request.headers.origin ?? request.headers.referer ?? null
+		})
+	};
+}
+
+function statusFor(request: IncomingMessage): 400 | 403 | 404 | 405 | 414 | undefined {
+	const watch = addressWatch();
+	if (watch?.turnsAway(rawVisit(request)) === true) {
+		return 403;
+	}
+	const answer = lookAt(request.method, request.url);
+	if (answer.kind === 'pass') {
+		return undefined;
+	}
+	watch?.rawRefused(rawVisit(request), kindOf(answer.status));
+	return answer.status;
+}
+
 /** The app's handler behind the gate. */
 export function gated(handler: RequestListener): RequestListener {
 	return (request: IncomingMessage, response: ServerResponse) => {
-		const answer = lookAt(request.method, request.url);
-		if (answer.kind === 'pass') {
+		const status = statusFor(request);
+		if (status === undefined) {
 			handler(request, response);
 			return;
 		}
-		const words = WORDS[answer.status];
-		response.writeHead(answer.status, {
+		const words = WORDS[status];
+		response.writeHead(status, {
 			'content-length': words.length,
 			'content-type': 'text/plain; charset=utf-8',
 			'x-content-type-options': 'nosniff',

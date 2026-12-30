@@ -7,7 +7,7 @@ import type {
 } from '#lib/domain/storage/cleanup-requests.ts';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { isAgentConnected } from '../agents/live-agents.ts';
+import { machineStatus } from '../agents/presence.ts';
 import { asksFirstMessage } from '../access/access.ts';
 import { signInCheck } from '../auth/recent-sign-in.ts';
 import { cleanupSummaries, pendingCleanupsFor } from '../commands/approvers.ts';
@@ -82,7 +82,11 @@ export function cleanupApprovalView(
 	const request = decidable(context, requestId);
 	const basics =
 		request === undefined ? undefined : activeMachineBasics(context.database, request.machineId);
-	if (request === undefined || basics === undefined) {
+	const status =
+		request === undefined
+			? undefined
+			: machineStatus(context.database, request.machineId, context.now);
+	if (request === undefined || basics === undefined || status === undefined) {
 		return undefined;
 	}
 	const grant = findGrant(context.database, request.oauthGrantId);
@@ -92,7 +96,7 @@ export function cleanupApprovalView(
 			id: request.machineId,
 			name: request.machineName,
 			osFamily: basics.osFamily,
-			online: isAgentConnected(request.machineId)
+			status
 		},
 		requestedBy: request.userName,
 		assistant: grant === undefined ? 'an AI assistant' : assistantLabel(grant.assistant),

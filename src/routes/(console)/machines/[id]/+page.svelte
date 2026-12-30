@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
-	import { refreshAll } from '$app/navigation';
+	import { refreshPage } from '#lib/runes/page-refresh.ts';
 	import Panel from '#lib/ui/panel.svelte';
 	import UsageBar from '#lib/ui/usage-bar.svelte';
 	import { formatBytes, formatDuration, formatRelative, percentOf } from '#lib/utils/format.ts';
@@ -19,6 +20,7 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	const machine = $derived(data.machine);
 	const user = $derived(signedInUserOf(machine));
@@ -29,9 +31,7 @@
 	// Live figures: refresh while the page is visible (the server asks the agent to stream).
 	onMount(() => {
 		const timer = setInterval(() => {
-			if (document.visibilityState === 'visible') {
-				void refreshAll();
-			}
+			refreshPage();
 		}, 3000);
 		return () => {
 			clearInterval(timer);
@@ -46,15 +46,15 @@
 				label: 'Last user',
 				value:
 					machine.lastUser.kind === 'user'
-						? `${machine.lastUser.name}, ${formatRelative(machine.lastUser.seenIso, data.now)}`
+						? `${machine.lastUser.name}, ${formatRelative(machine.lastUser.seenIso, clock.now)}`
 						: 'None seen yet'
 			},
 			{ label: 'Agent', value: `v${machine.agentVersion}` },
 			{
 				label: 'Last seen',
-				value: status.kind === 'online' ? 'Now' : formatRelative(status.sinceIso, data.now)
+				value: status.kind === 'online' ? 'Now' : formatRelative(status.sinceIso, clock.now)
 			},
-			{ label: 'Enrolled', value: formatRelative(machine.enrolledIso, data.now) },
+			{ label: 'Enrolled', value: formatRelative(machine.enrolledIso, clock.now) },
 			// A live figure: stale once the machine is offline (D12).
 			...(status.kind === 'online' && machine.live.kind === 'known'
 				? [{ label: 'Uptime', value: formatDuration(machine.live.uptimeSeconds) }]
@@ -181,7 +181,7 @@
 
 	{#if hasPermission(data.grants, 'share-links')}
 		<div class="wide">
-			<ShareLinks machineId={machine.id} machineName={machine.name} />
+			<ShareLinks machineId={machine.id} machineName={machine.name} loadedAtMs={data.now} />
 		</div>
 	{/if}
 

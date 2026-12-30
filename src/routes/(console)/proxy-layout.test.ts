@@ -9,7 +9,7 @@ import { toConsoleUser } from '#lib/server/services/users/users.ts';
 import { addTestUser } from '#tests/helpers/people.ts';
 import { arriving } from '#tests/helpers/proxied-event.ts';
 import { load as layoutLoad } from './+layout.server.ts';
-import { load as settingsLoad } from './settings/+page.server.ts';
+import { load as securityLoad } from './settings/security/+page.server.ts';
 
 /** When the console says it is behind a proxy (SPEC-PROXY PX5), and what Settings shows. */
 
@@ -98,7 +98,7 @@ describe('the Trusted proxies panel', () => {
 				await arriving(
 					{ connection: TRAEFIK, forwardedFor: `${CLIENT}, ${NPM}` },
 					{ user, form: {} },
-					(event) => settingsLoad(event as Parameters<typeof settingsLoad>[0])
+					(event) => securityLoad(event as Parameters<typeof securityLoad>[0])
 				)
 			)?.['proxies'];
 		const trust = (proxy: string) => {

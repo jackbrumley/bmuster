@@ -58,7 +58,7 @@ async function sessionEnds(machineId: string, reason: 'agent-lost' | 'exited'): 
 describe("one machine's presence on its pages (SPEC-PRESENCE)", () => {
 	it('P10: follows the live feed over the loaded status', () => {
 		const presence = new MachinePresence(() => loaded);
-		const stop = presence.connect('/api/machines/events', () => Promise.resolve());
+		const stop = presence.connect('/api/machines/events', () => undefined);
 		expect(presence.status).toEqual({ kind: 'online' });
 		const offline = { kind: 'offline', sinceIso: iso(NOW + 1000) } as const;
 		feed().push({ machineId: MACHINE_ID, status: offline, atIso: iso(NOW + 61_000) });
@@ -70,7 +70,7 @@ describe("one machine's presence on its pages (SPEC-PRESENCE)", () => {
 
 	it('P11: a session that lost its agent shows Reconnecting at once, until the feed or a reload says otherwise', async () => {
 		const presence = new MachinePresence(() => loaded);
-		const refresh = vi.fn(() => Promise.resolve());
+		const refresh = vi.fn();
 		const stop = presence.connect('/api/machines/events', refresh);
 
 		await sessionEnds(MACHINE_ID, 'agent-lost');
@@ -89,7 +89,7 @@ describe("one machine's presence on its pages (SPEC-PRESENCE)", () => {
 
 	it('P11: ignores sessions that ended for other reasons, or on other machines', async () => {
 		const presence = new MachinePresence(() => loaded);
-		const stop = presence.connect('/api/machines/events', () => Promise.resolve());
+		const stop = presence.connect('/api/machines/events', () => undefined);
 		await sessionEnds(MACHINE_ID, 'exited');
 		await sessionEnds(OTHER_ID, 'agent-lost');
 		expect(presence.status).toEqual({ kind: 'online' });
@@ -102,7 +102,7 @@ describe("one machine's presence on its pages (SPEC-PRESENCE)", () => {
 	it('P11: asks the server again a little later, in case only the session went', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const presence = new MachinePresence(() => loaded);
-		const refresh = vi.fn(() => Promise.resolve());
+		const refresh = vi.fn();
 		const stop = presence.connect('/api/machines/events', refresh);
 		await sessionEnds(MACHINE_ID, 'agent-lost');
 		vi.advanceTimersByTime(64_999);

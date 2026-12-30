@@ -252,7 +252,7 @@ describe('every route is guarded (S7, hygiene route-guard-required)', () => {
 			expect(text(path), path).not.toMatch(/route\.user\(/);
 		}
 		expect(text('src/routes/(console)/+layout.server.ts')).toMatch(/page\.user\(/);
-		for (const area of ['users', 'sign-in', 'settings', 'groups', 'access', 'add']) {
+		for (const area of ['users', 'settings', 'settings/security', 'groups', 'access', 'add']) {
 			expect(text(`src/routes/(console)/${area}/+page.server.ts`), area).toMatch(/page\.admin\(/);
 		}
 		expect(text('src/routes/(console)/machines/[id]/manage/+page.server.ts')).toMatch(

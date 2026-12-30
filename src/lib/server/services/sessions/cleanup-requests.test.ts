@@ -137,7 +137,7 @@ describe('clean_up_storage asks (SPEC-MCP M53)', () => {
 describe('approving a clean-up (SPEC-MCP M54)', () => {
 	it('M54: the Approvals page and card show the items, their sizes, the total and the reason', async () => {
 		const { database, pat, requestId, deciding } = await asked();
-		expect(approvalsNav(database, pat)).toEqual({ kind: 'shown', pending: 1 });
+		expect(approvalsNav(database, pat)).toMatchObject({ kind: 'shown', pending: 1 });
 		const view = cleanupApprovalView(deciding(pat), requestId);
 		expect(view).toMatchObject({
 			requestId,
@@ -213,7 +213,7 @@ describe('approving a clean-up (SPEC-MCP M54)', () => {
 			status: 409,
 			message: `Already decided by ${pat.name}.`
 		});
-		expect(approvalsNav(database, pat)).toEqual({ kind: 'shown', pending: 0 });
+		expect(approvalsNav(database, pat)).toMatchObject({ kind: 'shown', pending: 0 });
 	});
 
 	it('M54: a machine already cleaning up leaves the request waiting', async () => {

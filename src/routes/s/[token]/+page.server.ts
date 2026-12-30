@@ -4,7 +4,9 @@ import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
 import { LINK_ENDED_MESSAGE } from '#lib/server/guards/route.ts';
 import { page } from '#lib/server/guards/page.ts';
+import { isAgentConnected } from '#lib/server/services/agents/live-agents.ts';
 import { signInClient } from '#lib/server/services/auth/client.ts';
+import { noteRefusal } from '#lib/server/services/limits/refusals.ts';
 import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
 import {
 	GUEST_COOKIE,
@@ -44,6 +46,7 @@ export const load: PageServerLoad = page.public((event: PageServerLoadEvent) => 
 	const client = signInClient(event);
 	const now = Date.now();
 	if (shareLinkPause(database, client.ip, now).kind === 'paused') {
+		noteRefusal({ address: client.ip, kind: 'address-paused', path: '/s/…', harmless: false });
 		error(429, PAUSED_MESSAGE);
 	}
 	const resolved = resolveShareToken(database, sessionRelay(), event.params.token, now);
@@ -60,5 +63,10 @@ export const load: PageServerLoad = page.public((event: PageServerLoadEvent) => 
 		);
 		auditGuestOpened(database, grant, client, now);
 	}
-	return { token: event.params.token, guest: guestViewOf(grant), nowMs: now };
+	return {
+		token: event.params.token,
+		guest: guestViewOf(grant),
+		connected: isAgentConnected(grant.machineId),
+		nowMs: now
+	};
 });

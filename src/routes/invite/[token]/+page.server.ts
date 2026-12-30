@@ -35,6 +35,6 @@ export const actions = {
 				message: 'This invitation has expired or was already used. Ask an admin for a new one.'
 			});
 		}
-		continueSignIn(event.cookies, result.next, '/');
+		continueSignIn(event, result.next, '/');
 	})
 } satisfies Actions;

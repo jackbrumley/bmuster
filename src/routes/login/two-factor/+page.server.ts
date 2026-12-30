@@ -54,7 +54,7 @@ export const actions = {
 		}
 		event.cookies.delete(CHALLENGE_COOKIE, { path: '/login' });
 		continueSignIn(
-			event.cookies,
+			event,
 			{ kind: 'session', session: result.session },
 			safeReturnPath(event.url.searchParams.get('returnTo'))
 		);

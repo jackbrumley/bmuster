@@ -27,7 +27,7 @@ import type { SignInClient } from '../auth/client.ts';
 import { openingRefusal, type ConsoleCaller, type RecheckRefused } from '../auth/recheck.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
 import type { Relay } from '../sessions/relay.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
+import { findUserById, toConsoleUser, mayAct } from '../users/users.ts';
 
 /**
  * Share links (SPEC-SHARE-LINKS, docs/access-and-sign-in.md 3): someone
@@ -419,8 +419,8 @@ function creatorStillAllows(database: Queryable, row: ShareLinkRow): CreatorChec
 		return { kind: 'lost', reason: 'The machine was removed.' };
 	}
 	const creatorRow = findUserById(database, row.createdBy);
-	if (creatorRow?.disabledAt !== null) {
-		return { kind: 'lost', reason: 'The person who shared it was disabled.' };
+	if (!mayAct(creatorRow)) {
+		return { kind: 'lost', reason: 'The person who shared it was disabled or paused.' };
 	}
 	const creator = toConsoleUser(creatorRow);
 	const grants = permissionsFor(database, creator, row.machineId);

@@ -160,7 +160,7 @@ describe('Machines export (X5, X6)', () => {
 });
 
 describe('admin lists (X5)', () => {
-	it('Users: name, email, role, sign-in method, groups, last sign-in, disabled', async () => {
+	it('Users: name, email, role, sign-in method, groups, last sign-in, status', async () => {
 		const { database, admin } = await setUp();
 		const result = exportUsers(database, admin, NOW);
 		expect(result.header).toEqual([
@@ -170,11 +170,11 @@ describe('admin lists (X5)', () => {
 			'Sign-in method',
 			'Groups',
 			'Last sign-in',
-			'Disabled'
+			'Status'
 		]);
 		expect(result.rows).toEqual([
-			['ada', 'ada@example.com', 'Admin', 'Not signed in yet', '', null, 'No'],
-			['pat', 'pat@example.com', 'Member', 'Not signed in yet', 'Front desk', null, 'No']
+			['ada', 'ada@example.com', 'Admin', 'Not signed in yet', '', null, 'Active'],
+			['pat', 'pat@example.com', 'Member', 'Not signed in yet', 'Front desk', null, 'Active']
 		]);
 		expect(lastExportAudit(database)).toMatchObject({ target: 'Users', detail: { rows: '2' } });
 	});

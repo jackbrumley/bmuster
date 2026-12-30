@@ -41,6 +41,7 @@ vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
 }));
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		url: new URL('https://bmuster.example-company.com.au/settings/ai-assistants'),
 		route: { id: '/(console)/settings/ai-assistants' },
@@ -53,7 +54,7 @@ vi.mock('$app/state', () => ({
 const RUN_ID = '18181818-1818-4818-8818-181818181818';
 
 /** Someone who may approve, with many requests waiting: Approvals and its count in the tab bar. */
-const APPROVER = { ...CONSOLE, approvals: { kind: 'shown' as const, pending: 12 } };
+const APPROVER = { ...CONSOLE, approvals: { kind: 'shown' as const, pending: 12, newest: null } };
 const AS_APPROVER = {
 	wrapper: ConsoleFrame,
 	wrapperProps: { frame: { kind: 'console' as const, data: APPROVER } }
@@ -188,7 +189,7 @@ const PAGES: readonly PhonePage[] = [
 	// SPEC-MCP M30: approving an AI assistant's command, on a phone.
 	{
 		name: 'M30: Approvals',
-		ready: 'Nothing runs until a person approves it',
+		ready: 'Nothing happens until a person approves it',
 		open: () =>
 			render(
 				ApprovalsPage,
@@ -204,6 +205,7 @@ const PAGES: readonly PhonePage[] = [
 								runId: RUN_ID,
 								requestedBy: LONG_PERSON,
 								assistant: `unverified client ${LONG_WORD}`,
+								heldRule: LONG_WORD,
 								machineNames: [LONG_MACHINE_NAME, LONG_WORD, LONG_HOSTNAME],
 								firstLine: LONG_COMMAND.split('\n')[0] ?? '',
 								requestedIso: new Date(NOW - 60_000).toISOString(),
@@ -281,6 +283,7 @@ const PAGES: readonly PhonePage[] = [
 								requestedBy: LONG_PERSON,
 								assistant: LONG_WORD,
 								verified: false,
+								held: { name: LONG_WORD, reason: LONG_WORD },
 								reason: `${LONG_WORD} ${LONG_WORD}`,
 								requestedIso: new Date(NOW).toISOString(),
 								expiresIso: new Date(NOW + 9 * 60_000).toISOString(),
@@ -318,7 +321,7 @@ const PAGES: readonly PhonePage[] = [
 								id: MACHINE_GROUP_ID,
 								name: LONG_MACHINE_NAME,
 								osFamily: 'windows',
-								online: true
+								status: { kind: 'online' }
 							},
 							requestedBy: LONG_PERSON,
 							assistant: LONG_WORD,

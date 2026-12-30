@@ -3,7 +3,7 @@ import type { ClientTrace } from './client-address.ts';
 /** The Trusted proxies setting (SPEC-PROXY), as the audit log, alerts and Settings name it. */
 export const TRUSTED_PROXIES_LABEL = 'Trusted proxies';
 
-/** Where the setting is on the Settings page: the notice links to it. */
+/** Where the panel is on Settings → Security: the notice and Status link to it. */
 export const TRUSTED_PROXIES_ANCHOR = 'trusted-proxies';
 
 /** `add` takes an address or range as typed; `remove` one as the list has it. */

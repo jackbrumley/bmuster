@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { database } from '#lib/server/database/app-database.ts';
 import { env } from '#lib/server/env.ts';
+import { loadsOnEveryPage } from '#lib/server/guards/every-page.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { signedReleases } from '#lib/server/services/agents/releases.ts';
 import { canUpdateAgents, permissionsFor } from '#lib/server/services/access/access.ts';
@@ -14,7 +15,8 @@ import type { LayoutServerLoad } from './$types';
  * `grants` say which tabs the person may use; `canUpdateAgents` makes the header's update badge a
  * link to Manage → Agent update (SPEC-AGENT-UPDATES U15).
  */
-export const load: LayoutServerLoad = page.user(({ params }, { user }) => {
+export const load: LayoutServerLoad = page.user(({ params, url }, { user }) => {
+	loadsOnEveryPage(url);
 	const grants = permissionsFor(database, user, params.id);
 	if (!grants.some((grant) => grant.permission === 'view')) {
 		error(404, 'No machine with this id');

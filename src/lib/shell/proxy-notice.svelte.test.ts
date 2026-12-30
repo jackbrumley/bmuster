@@ -30,13 +30,13 @@ describe('PX5: the unknown proxy notice', () => {
 		await expect.element(screen.getByText('203.0.113.9')).toBeVisible();
 		await expect
 			.element(screen.getByRole('link', { name: 'Review in Settings' }))
-			.toHaveAttribute('href', '/settings#trusted-proxies');
+			.toHaveAttribute('href', '/settings/security#trusted-proxies');
 	});
 
-	it('PX5: shows nothing with nothing to say, or on the Settings page itself', async () => {
+	it('PX5: shows nothing with nothing to say, or on the Security tab itself', async () => {
 		const screen = await render(ProxyNotice, { unknown: null });
 		expect(screen.container.textContent.trim()).toBe('');
-		route.id = '/(console)/settings';
+		route.id = '/(console)/settings/security';
 		const settings = await render(ProxyNotice, { unknown: UNKNOWN });
 		expect(settings.container.textContent.trim()).toBe('');
 	});

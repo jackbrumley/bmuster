@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import type { Grant } from '#lib/domain/access/access.ts';
 import type { Machine } from '#lib/domain/machines/machine.ts';
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import TerminalTab from './+page.svelte';
@@ -28,6 +29,7 @@ beforeEach(async () => {
 	sessionStorage.clear();
 	requests.length = 0;
 	FakeSocket.last = undefined;
+	vi.stubGlobal('EventSource', FakeEventSource);
 	vi.stubGlobal('WebSocket', FakeSocket);
 	vi.stubGlobal(
 		'fetch',

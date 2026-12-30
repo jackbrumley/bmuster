@@ -69,7 +69,7 @@ describe('first-run setup (S1)', () => {
 		expect(getSetting(database, 'twoFactorSignIn')).toBe('admins');
 		if (result.next.kind !== 'challenge') throw new Error('expected the set-up step');
 		expect(result.next.challenge.step).toBe('set-up');
-		expect(findSession(database, result.next.challenge.token, NOW)).toEqual({ kind: 'none' });
+		expect(findSession(database, result.next.challenge.token, true, NOW)).toEqual({ kind: 'none' });
 		const [row] = database.select().from(users).all();
 		expect(row?.passwordHash?.startsWith('$argon2id$')).toBe(true);
 
@@ -200,7 +200,14 @@ describe('admin from the environment (S18)', () => {
 		expect(log).toEqual([
 			'BMuster: created the admin root@example.com from BMUSTER_ADMIN_EMAIL and BMUSTER_ADMIN_PASSWORD. Remove these variables now; they are not needed again.'
 		]);
+		expect(getSetting(database, 'addressBlocking')).toBe('on');
+		expect(getSetting(database, 'riskyActions')).toBe('on');
 		expect(listAudit(database, 10)).toMatchObject([
+			...['Risky actions', 'Block addresses that attack'].map((target) => ({
+				kind: 'setting-changed',
+				target,
+				detail: { from: 'watch', to: 'on', source: 'first-run setup' }
+			})),
 			{
 				kind: 'setting-changed',
 				actorUserId: null,

@@ -151,11 +151,16 @@
 	sendsLogs={machine.inventory.kind === 'pending' ||
 		machine.inventory.display.kind !== 'unreported'}
 	verboseUntilIso={data.verboseUntilIso}
+	loadedAtMs={data.now}
 />
 
-<MachineChecks machineId={machine.id} machineName={machine.name} />
+<MachineChecks machineId={machine.id} machineName={machine.name} loadedAtMs={data.now} />
 
-<MachineSessions machineId={machine.id} />
+<MachineSessions
+	machineId={machine.id}
+	runningSessions={data.runningSessions}
+	loadedAtMs={data.now}
+/>
 
 <Panel heading="Danger zone" actions={undefined} tone="danger" padding="normal">
 	<div class="danger-row">

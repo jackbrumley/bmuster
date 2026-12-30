@@ -5,6 +5,7 @@ import { localPageInfo } from '#lib/server/services/agents/local-page.ts';
 import { verboseUntil } from '#lib/server/services/logs/verbose.ts';
 import { connectedHost } from '#lib/server/services/machines/machine-addresses.ts';
 import { keepAwakeOnAc } from '#lib/server/services/machines/power-policy.ts';
+import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
 import { installOptions } from '../../../add/install-options.server.ts';
 import type { PageServerLoad } from './$types';
 
@@ -23,6 +24,7 @@ export const load: PageServerLoad = page.admin(({ url, params }) => {
 		localPage: localPageInfo(database, params.id),
 		machineGroups: listMachineGroups(database),
 		verboseUntilIso: until === null ? null : new Date(until).toISOString(),
+		runningSessions: sessionRelay().runningOn(params.id),
 		keepAwakeOnAc: keepAwakeOnAc(database, params.id)
 	};
 });

@@ -119,7 +119,10 @@ describe('machine tabs without the permission (SPEC-ACCESS A6)', () => {
 		const base = props(asking);
 		const storage = await render(
 			StorageTab,
-			{ ...base, data: { ...base.data, reported: { kind: 'none' as const } } },
+			{
+				...base,
+				data: { ...base.data, reported: { kind: 'none' as const }, cleanupRunning: null }
+			},
 			layout()
 		);
 		await expect.element(storage.getByText(says)).toBeVisible();

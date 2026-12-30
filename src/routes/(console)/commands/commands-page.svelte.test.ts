@@ -1,7 +1,8 @@
 import { createRawSnippet } from 'svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { emptyCounts, type RunSummary } from '#lib/domain/commands/commands.ts';
 import ShellFrame from '#lib/shell/shell-frame.svelte';
 import CommandsPage from './+page.svelte';
@@ -33,6 +34,7 @@ const OLDER = summary(
 );
 
 beforeEach(async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
 	await page.viewport(1280, 800);
 });
 
@@ -112,7 +114,7 @@ describe('AI assistants’ runs on the Commands tab (SPEC-MCP M28)', () => {
 				serverUpdate: null,
 				runCommands: true,
 				assistant: { kind: 'none' },
-				approvals: { kind: 'shown', pending: 1 },
+				approvals: { kind: 'shown', pending: 1, newest: null },
 				securityAlerts: [],
 				unknownProxy: null,
 				hosting: null,

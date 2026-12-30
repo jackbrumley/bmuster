@@ -1,5 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import { requestLimiter, type RequestLimiter } from '../services/limits/request-limits.ts';
+import { noteRefused } from './note-refusal.ts';
 import { refuseRequest } from './refuse-request.ts';
 
 /**
@@ -51,11 +52,13 @@ export function limiterFor(method: string, routeId: string | null): RequestLimit
 
 export const rateLimit: Handle = ({ event, resolve }) => {
 	const limiter = limiterFor(event.request.method, event.route.id);
-	return limiter === undefined || limiter.take(event.getClientAddress(), Date.now())
-		? resolve(event)
-		: refuseRequest(
-				event,
-				429,
-				'Too many requests from this address. Wait a few minutes, then try again.'
-			);
+	if (limiter === undefined || limiter.take(event.getClientAddress(), Date.now())) {
+		return resolve(event);
+	}
+	noteRefused(event, 'too-many');
+	return refuseRequest(
+		event,
+		429,
+		'Too many requests from this address. Wait a few minutes, then try again.'
+	);
 };

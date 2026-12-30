@@ -110,6 +110,8 @@ export const uploadEndRequestSchema = z.object({
 	dir: filePathSchema,
 	name: fileNameSchema,
 	size: bytes,
+	/** As at the start: an approval is for one or the other (SPEC-RISKY-ACTIONS RA5). */
+	replace: z.boolean(),
 	sha256: sha256Schema
 });
 

@@ -1,6 +1,7 @@
 import { inUseLabel } from '#lib/domain/sessions/session.ts';
 import { describe, expect, it } from 'vitest';
 import type { InventoryWire } from '#lib/schemas/agents/agent-protocol.ts';
+import { openSocket } from '#tests/helpers/live-socket.ts';
 import { osLabel } from '#lib/domain/machines/machine.ts';
 import {
 	SAMPLE_INVENTORY,
@@ -8,7 +9,7 @@ import {
 	testDatabase,
 	NO_RELEASES
 } from '#tests/helpers/fake-agent.ts';
-import { machineInventory } from '../../database/schema.ts';
+import { machineInventory, machineStorage } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import { sessionRelay } from '../sessions/relay.ts';
 import { findMachine, listMachines, removeMachine } from './machine-views.ts';
@@ -17,16 +18,13 @@ const NOW = 1_794_000_000_000;
 const ADMIN_ID = crypto.randomUUID();
 
 describe('machine status (A7, A8)', () => {
-	it('without a live socket, is online within 3 check-in intervals of the last contact, then offline since then (SPEC-PRESENCE P7)', () => {
+	it('is online with its live socket, whatever its last check-in (SPEC-PRESENCE P1, P13)', () => {
 		const database = testDatabase();
-		const agent = enrolFakeAgent(database, NOW);
-		expect(findMachine(database, agent.machineId, NOW + 179_000, NO_RELEASES)?.status).toEqual({
-			kind: 'online'
-		});
-		expect(findMachine(database, agent.machineId, NOW + 180_000, NO_RELEASES)?.status).toEqual({
-			kind: 'offline',
-			sinceIso: new Date(NOW).toISOString()
-		});
+		const { machineId } = enrolFakeAgent(database, NOW);
+		const statusAt = (now: number) => findMachine(database, machineId, now, NO_RELEASES)?.status;
+		expect(statusAt(NOW + 60_000)?.kind).toBe('offline');
+		openSocket(database, machineId, null, NOW);
+		expect(statusAt(NOW + 24 * 3_600_000)).toEqual({ kind: 'online' });
 	});
 
 	it('shows a new machine with its inventory pending, and hides removed machines', () => {
@@ -177,5 +175,47 @@ describe('D16: the operating system name of a stored inventory', () => {
 
 	it('leaves other systems as reported', () => {
 		expect(labelOf({}, SAMPLE_INVENTORY.display)).toBe('Ubuntu 24.04');
+	});
+});
+
+describe('disk space (SPEC-LIVE LV4)', () => {
+	it('LV4: is the newest report everywhere: the list, the page and the warning say the same', () => {
+		const database = testDatabase();
+		const { machineId } = enrolFakeAgent(database, NOW);
+		database
+			.insert(machineInventory)
+			.values({
+				machineId,
+				hash: 'a'.repeat(64),
+				data: JSON.stringify(SAMPLE_INVENTORY),
+				updatedAt: new Date(NOW)
+			})
+			.run();
+		const find = () => findMachine(database, machineId, NOW, NO_RELEASES);
+		const disksOf = (machine: ReturnType<typeof find>) =>
+			machine?.inventory.kind === 'known' ? machine.inventory.disks : undefined;
+		expect(disksOf(find())?.[0]?.usedBytes).toBe(200 * 1024 ** 3);
+		expect(find()?.lowDisk).toEqual([]);
+
+		const sizeBytes = 500 * 1024 ** 3;
+		database
+			.insert(machineStorage)
+			.values({
+				machineId,
+				drives: JSON.stringify([
+					{
+						mount: '/',
+						sizeBytes,
+						freeBytes: 5 * 1024 ** 3,
+						lastScan: { kind: 'none' },
+						scanning: { kind: 'idle' }
+					}
+				]),
+				reportedAt: new Date(NOW)
+			})
+			.run();
+		expect(disksOf(find())?.[0]?.usedBytes).toBe(495 * 1024 ** 3);
+		expect(find()?.lowDisk).toHaveLength(1);
+		expect(disksOf(listMachines(database, NOW, NO_RELEASES)[0])).toEqual(disksOf(find()));
 	});
 });

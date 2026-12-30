@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { FileErrorCode } from '#lib/domain/files/files.ts';
-import { UPLOAD_CHUNK_BYTES } from '#lib/domain/files/files.ts';
+import { joinPath, pathFlavour, UPLOAD_CHUNK_BYTES } from '#lib/domain/files/files.ts';
 import type { OsFamily } from '#lib/domain/machines/machine.ts';
 import { maxUploadBytes } from '#lib/domain/settings/settings-definitions.ts';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
@@ -23,6 +23,7 @@ import { recordAudit } from '../audit/audit.ts';
 import { openingRefusal, type RecheckRefused } from '../auth/recheck.ts';
 import { hashSessionToken } from '../auth/sessions.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
+import { fileActionRefusal, type FileStep } from '../risk/held-files.ts';
 import { getSetting } from '../settings/settings.ts';
 import type { AgentAnswer, FilesChannel, FilesChannels, FilesOp } from './files-channel.ts';
 import type { Relay } from './relay.ts';
@@ -63,6 +64,9 @@ export const ANSWER_MS = {
 	/** Deleting a big folder, or hashing a 10 GB upload. */
 	slow: 15 * 60_000
 } as const;
+
+/** A step that comes once and does the whole thing. */
+const ONCE = { exactly: '', records: true, uses: true } as const;
 
 function refused(status: number, message: string): FilesRefusal {
 	return { kind: 'refused', status, message };
@@ -128,7 +132,7 @@ function allowed(context: FilesContext): FilesOutcome<Allowed> {
 	}
 	if (!isAgentConnected(machineId)) {
 		// 503, not 409 as for terminals: an upload waits for the machine to come back.
-		return refused(503, unreachableMessage(machineId, Date.now()));
+		return refused(503, unreachableMessage(database, machineId, Date.now()));
 	}
 	return { kind: 'ok', value: { machine: { id: machineId, ...basics }, grants } };
 }
@@ -191,6 +195,40 @@ export async function withChannel<T>(
 	return work(channel.value, access.value.machine);
 }
 
+const pathIn = (machine: FilesMachine, dir: string, name: string): string =>
+	joinPath(pathFlavour(machine.osFamily), dir, name);
+
+/**
+ * `withChannel`, once no risky-action rule holds the step (SPEC-RISKY-ACTIONS RA5). The access
+ * checks come first, so a rule tells nobody anything about a machine they may not use.
+ */
+export async function withCheckedChannel<T>(
+	context: FilesContext,
+	stepFor: (machine: FilesMachine) => FileStep,
+	work: (channel: FilesChannel, machine: FilesMachine) => Promise<FilesOutcome<T>>
+): Promise<FilesOutcome<T>> {
+	return withChannel(context, async (channel, machine) => {
+		const { database, user, ip, now } = context;
+		const held = fileActionRefusal({ database, user, machine, ip, now }, stepFor(machine));
+		return held === undefined ? work(channel, machine) : refused(409, held);
+	});
+}
+
+function uploadStep(
+	machine: FilesMachine,
+	request: { dir: string; name: string; size: number; replace: boolean },
+	when: Pick<FileStep, 'records' | 'uses'>
+): FileStep {
+	const path = pathIn(machine, request.dir, request.name);
+	return {
+		action: 'upload',
+		paths: [path],
+		description: `Upload ${path} (${String(request.size)} bytes)${request.replace ? ' over the file that is there' : ''}. BMuster does not look at what is in it.`,
+		exactly: `${String(request.size)} ${request.replace ? 'replace' : 'new'}`,
+		...when
+	};
+}
+
 async function ask<T>(
 	context: FilesContext,
 	op: FilesOp,
@@ -230,7 +268,11 @@ export function listFolder(context: FilesContext, path: string) {
 }
 
 export function newFolder(context: FilesContext, dir: string, name: string) {
-	return withChannel(context, async (channel, machine) => {
+	const step = (machine: FilesMachine): FileStep => {
+		const path = pathIn(machine, dir, name);
+		return { action: 'new-folder', paths: [path], description: `Make the folder ${path}`, ...ONCE };
+	};
+	return withCheckedChannel(context, step, async (channel, machine) => {
 		const made = outcomeOf(
 			await channel.ask({ op: 'mkdir', dir, name }, ANSWER_MS.quick),
 			pathReplySchema
@@ -243,7 +285,11 @@ export function newFolder(context: FilesContext, dir: string, name: string) {
 }
 
 export function renameEntry(context: FilesContext, dir: string, from: string, to: string) {
-	return withChannel(context, async (channel, machine) => {
+	const step = (machine: FilesMachine): FileStep => {
+		const paths = [pathIn(machine, dir, from), pathIn(machine, dir, to)];
+		return { action: 'rename', paths, description: `Rename ${paths.join(' to ')}`, ...ONCE };
+	};
+	return withCheckedChannel(context, step, async (channel, machine) => {
 		const renamed = outcomeOf(
 			await channel.ask({ op: 'rename', dir, from, to }, ANSWER_MS.quick),
 			pathReplySchema
@@ -267,7 +313,14 @@ export function deleteEntries(
 	names: string[],
 	recursive: boolean
 ) {
-	return withChannel(context, async (channel, machine) => {
+	const step = (machine: FilesMachine): FileStep => ({
+		action: 'delete',
+		paths: names.map((name) => pathIn(machine, dir, name)),
+		description: `Delete from ${dir}: ${names.join(', ')}`,
+		...ONCE,
+		exactly: String(recursive)
+	});
+	return withCheckedChannel(context, step, async (channel, machine) => {
 		const deleted = outcomeOf(
 			await channel.ask({ op: 'delete', dir, names, recursive }, ANSWER_MS.slow),
 			deleteReplySchema
@@ -299,7 +352,15 @@ export async function beginUpload(
 			`Files bigger than ${limit} GB cannot be uploaded. An admin can change this in Settings.`
 		);
 	}
-	return ask(context, { op: 'write-begin', ...request }, ANSWER_MS.quick, partReplySchema);
+	return withCheckedChannel(
+		context,
+		(machine) => uploadStep(machine, request, { records: true, uses: false }),
+		async (channel) =>
+			outcomeOf(
+				await channel.ask({ op: 'write-begin', ...request }, ANSWER_MS.quick),
+				partReplySchema
+			)
+	);
 }
 
 export async function uploadChunk(
@@ -320,11 +381,15 @@ export async function uploadChunk(
 
 export function endUpload(
 	context: FilesContext,
-	request: { dir: string; name: string; size: number; sha256: string }
+	request: { dir: string; name: string; size: number; replace: boolean; sha256: string }
 ) {
-	return withChannel(context, async (channel, machine) => {
+	const { dir, name, size, sha256 } = request;
+	// This step puts the file in place, so it is checked again: the start could have been left out.
+	const step = (machine: FilesMachine) =>
+		uploadStep(machine, request, { records: false, uses: true });
+	return withCheckedChannel(context, step, async (channel, machine) => {
 		const written = outcomeOf(
-			await channel.ask({ op: 'write-end', ...request }, ANSWER_MS.slow),
+			await channel.ask({ op: 'write-end', dir, name, size, sha256 }, ANSWER_MS.slow),
 			uploadEndReplySchema
 		);
 		if (written.kind === 'ok') {

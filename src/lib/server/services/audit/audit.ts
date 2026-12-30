@@ -155,14 +155,12 @@ export function listAuditOfKinds(
 }
 
 function toRecord(row: typeof auditEntries.$inferSelect): AuditRecord {
-	if (!isAuditKind(row.kind)) {
-		throw new Error(`audit_entries ${row.id} has an unknown kind '${row.kind}'`);
-	}
 	return {
 		id: row.id,
 		at: row.at,
 		actorUserId: row.actorUserId,
-		kind: row.kind,
+		// Written by a newer version before a rollback: shown as such, or one row would hide the rest.
+		kind: isAuditKind(row.kind) ? row.kind : 'from-newer-version',
 		target: row.target,
 		machineId: row.machineId,
 		detail: parseDetail(row.id, row.detail)

@@ -7,6 +7,7 @@ import { servingChange, type Hosting } from '#lib/domain/settings/hosting.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { backupHealth } from '#lib/server/database/snapshots.ts';
 import { env } from '#lib/server/env.ts';
+import { loadsOnEveryPage } from '#lib/server/guards/every-page.ts';
 import { page } from '#lib/server/guards/page.ts';
 import { arrival, clientTrace } from '#lib/server/hooks/client-address.ts';
 import { approvalsNav } from '#lib/server/services/commands/approvers.ts';
@@ -44,16 +45,20 @@ function backups(): BackupHealth | null {
  * dismissed (SPEC-SECURITY-HARDENING A9), and a change that waits for a restart
  * (SPEC-ADMIN-GUIDANCE AG2), and nightly copies that are not being made (SPEC-ADMIN-SAFETY part 4).
  */
-export const load: LayoutServerLoad = page.user((event, { user }) => ({
-	user,
-	serverUpdate: canManageServer(user) ? serverUpdates().view() : null,
-	// What is served now, not the setting: a change waits for a restart (SPEC-ADMIN-GUIDANCE AG2).
-	localNetworkMode: servedCertificate().kind === 'own',
-	runCommands: machineIdsWith(database, user, 'run-commands').size > 0,
-	assistant: assistantStatus(database, user.id, Date.now()),
-	approvals: approvalsNav(database, user),
-	securityAlerts: canManageServer(user) ? unseenAlerts(database, user.id) : [],
-	unknownProxy: canManageServer(user) ? unknownProxy(clientTrace(event)) : null,
-	hosting: canManageServer(user) ? hosting(event) : null,
-	backups: canManageServer(user) ? backups() : null
-}));
+export const load: LayoutServerLoad = page.user((event, { user }) => {
+	// Reading the path loads the frame again on every page, for what only time changes (SPEC-LIVE LV4).
+	loadsOnEveryPage(event.url);
+	return {
+		user,
+		serverUpdate: canManageServer(user) ? serverUpdates().view() : null,
+		// What is served now, not the setting: a change waits for a restart (SPEC-ADMIN-GUIDANCE AG2).
+		localNetworkMode: servedCertificate().kind === 'own',
+		runCommands: machineIdsWith(database, user, 'run-commands').size > 0,
+		assistant: assistantStatus(database, user.id, Date.now()),
+		approvals: approvalsNav(database, user),
+		securityAlerts: canManageServer(user) ? unseenAlerts(database, user.id) : [],
+		unknownProxy: canManageServer(user) ? unknownProxy(clientTrace(event)) : null,
+		hosting: canManageServer(user) ? hosting(event) : null,
+		backups: canManageServer(user) ? backups() : null
+	};
+});

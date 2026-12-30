@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-svelte-runes';
 	import {
@@ -25,6 +26,7 @@
 	 * the author or an admin deletes (with confirmation).
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	const notesUrl = $derived(`/api/machines/${data.machine.id}/notes`);
 
@@ -150,7 +152,7 @@
 				<p class="meta">
 					<strong>{note.authorName}</strong>
 					<time datetime={note.createdIso} title={when(note.createdIso)}>
-						{formatRelative(note.createdIso, data.now)}
+						{formatRelative(note.createdIso, clock.now)}
 					</time>
 					{#if note.edited.kind === 'yes'}
 						<span class="edited" title="Edited {when(note.edited.editedIso)}">edited</span>

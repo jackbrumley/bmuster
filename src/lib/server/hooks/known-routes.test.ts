@@ -15,7 +15,7 @@ describe('addresses BMuster does not have (SPEC-ADMIN-SAFETY part 14)', () => {
 		expect((await reply).status).toBe(404);
 		expect(resolve).not.toHaveBeenCalled();
 		expect(readFileSync('src/hooks.server.ts', 'utf8')).toMatch(
-			/sequence\(\s*securityHeaders,\s*knownRoutes,/
+			/sequence\(\s*securityHeaders,\s*clientAddress,\s*knownRoutes,/
 		);
 	});
 

@@ -23,6 +23,8 @@ import {
  */
 type NewRunOrigin =
 	| { kind: 'person' }
+	/** A person's that a risky-action rule holds for another admin (SPEC-RISKY-ACTIONS). */
+	| { kind: 'held'; expiresAt: number }
 	| { kind: 'assistant'; grantId: string; reason: string; expiresAt: number }
 	| { kind: 'pre-approved'; grantId: string; reason: string };
 
@@ -45,6 +47,8 @@ export type NewRun = {
 	timeoutMs: number;
 	rerunOf: string | null;
 	origin: NewRunOrigin;
+	/** The rule that holds it for another admin; null for none. */
+	heldRule: string | null;
 	saved: NewRunSaved;
 	scripts: CommandScript[];
 	machines: { machineId: string; status: 'waiting' | 'skipped'; skipReason: string | null }[];
@@ -54,6 +58,8 @@ function originColumns(origin: NewRunOrigin) {
 	switch (origin.kind) {
 		case 'person':
 			return {};
+		case 'held':
+			return { expiresAt: new Date(origin.expiresAt) };
 		case 'assistant':
 			return {
 				oauthGrantId: origin.grantId,
@@ -73,10 +79,15 @@ export function insertRun(database: Queryable, run: NewRun): void {
 			startedBy: run.startedBy,
 			startedAt: new Date(run.startedAt),
 			endedAt: null,
-			status: run.origin.kind === 'assistant' ? 'pending-approval' : 'running',
+			status:
+				run.origin.kind === 'assistant' || run.origin.kind === 'held'
+					? 'pending-approval'
+					: 'running',
+			heldRule: run.heldRule,
 			timeoutMs: run.timeoutMs,
 			rerunOf: run.rerunOf,
-			requester: run.origin.kind === 'person' ? 'person' : 'assistant',
+			requester:
+				run.origin.kind === 'person' || run.origin.kind === 'held' ? 'person' : 'assistant',
 			...originColumns(run.origin),
 			...(run.saved.kind === 'saved'
 				? {
@@ -356,6 +367,22 @@ export function pendingRuns(database: Queryable): RunRow[] {
 		.innerJoin(users, eq(users.id, commandRuns.startedBy))
 		.where(eq(commandRuns.status, 'pending-approval'))
 		.orderBy(desc(commandRuns.startedAt))
+		.all()
+		.map((row) => ({ ...row.run, startedByName: row.name }));
+}
+
+/** Runs that have not ended and are this person's, or run as them: what a pause stops. */
+export function openRunsOf(database: Queryable, userId: string): RunRow[] {
+	return database
+		.select({ run: commandRuns, name: users.name })
+		.from(commandRuns)
+		.innerJoin(users, eq(users.id, commandRuns.startedBy))
+		.where(
+			and(
+				isNull(commandRuns.endedAt),
+				or(eq(commandRuns.startedBy, userId), eq(commandRuns.decidedBy, userId))
+			)
+		)
 		.all()
 		.map((row) => ({ ...row.run, startedByName: row.name }));
 }

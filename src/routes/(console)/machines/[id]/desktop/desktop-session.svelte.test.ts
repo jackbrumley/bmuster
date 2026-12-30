@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import '#lib/ui/design-tokens.css';
@@ -30,6 +31,7 @@ const TWO = { type: 'displays', list: LIST, current: 'L', allScreens: true };
 let address = '';
 
 beforeEach(async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
 	address = window.location.href;
 	await stubDesktopServer();
 });
@@ -187,6 +189,7 @@ describe('the display a session opens on', () => {
 				permissions: ['desktop-view', 'desktop-control'],
 				expiresIso: new Date(Date.now() + 30 * 60_000).toISOString()
 			},
+			connected: true,
 			loadedAtMs: Date.now()
 		});
 		await page.getByRole('textbox', { name: 'Your name' }).fill('Dave');

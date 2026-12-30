@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent, type Locator } from 'vitest/browser';
 import type { Grant } from '#lib/domain/access/access.ts';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import '#lib/ui/design-tokens.css';
 import { openPopOut } from './desktop-test-harness.ts';
@@ -22,6 +23,7 @@ const KEY = 'bmuster.desktop.controls.window';
 let address = '';
 
 beforeEach(async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
 	await page.viewport(1200, 800);
 	sessionStorage.clear();
 	localStorage.clear();

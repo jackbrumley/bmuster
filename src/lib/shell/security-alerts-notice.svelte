@@ -9,7 +9,8 @@
 	import { apiRequest } from '#lib/utils/api-client.ts';
 
 	/**
-	 * Security changes this admin has not dismissed (SPEC-SECURITY-HARDENING A9), above every
+	 * Security changes, and what the server noticed (SPEC-SECURITY-TAB 5), that this admin has not
+	 * dismissed (SPEC-SECURITY-HARDENING A9), above every
 	 * console page: the newest three, and how many more. Activity has them all.
 	 */
 	const SHOWN = 3;
@@ -39,10 +40,7 @@
 </script>
 
 {#if newest !== undefined}
-	<Notice
-		tone="warning"
-		title={alerts.length === 1 ? 'A security change was made' : 'Security changes were made'}
-	>
+	<Notice tone="warning" title={alerts.length === 1 ? 'Security alert' : 'Security alerts'}>
 		<ul>
 			{#each alerts.slice(0, SHOWN) as change (change.id)}
 				<li>

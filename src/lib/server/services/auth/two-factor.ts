@@ -19,6 +19,7 @@ import { alertAdmins } from '../notifications/security-alerts.ts';
 import { getSetting } from '../settings/settings.ts';
 import { providerNamesOf, type UserRow } from '../users/users.ts';
 import { verifyPassword } from './passwords.ts';
+import { notePaused } from './paused-attempts.ts';
 import {
 	countAttempt,
 	forgetAttempt,
@@ -357,6 +358,12 @@ export function beginAttempt(
 	if (attempted.kind === 'counted') {
 		return attempted;
 	}
+	notePaused(
+		database,
+		{ email: user.email, ip: context.ip, counter: context.counter },
+		attempted,
+		now
+	);
 	if (!pauseAudited(database, { email: user.email, address: context.ip }, attempted)) {
 		recordRefusedAttempt(database, user, context, `paused-${attempted.by}`, now);
 	}
@@ -472,7 +479,7 @@ export async function turnOffTwoFactor(
 			kind: 'refused',
 			status: 409,
 			message:
-				'This server requires two-factor sign-in for you, so it cannot be turned off. An admin can change that in Settings.'
+				'This server requires two-factor sign-in for you, so it cannot be turned off. An admin can change that in Settings → Security.'
 		};
 	}
 	const trying: AttemptContext = { ip, counter: 'signed-in', method: 'turning two-factor off' };

@@ -20,13 +20,25 @@ type Loaded = { machineId: string; status: MachineStatus; loadedAtMs: number };
  */
 const CONFIRM_LOST_AFTER_MS = 65_000;
 
-/** Sessions on this page that lost their agent (P11); the machine's presence listens. */
-let lostListeners: ((machineId: string) => void)[] = [];
+/** Sessions on this page that lost their agent (P11, P15); the machine's presence listens. */
+let lostListeners: ((machineId: string, confirmAfterMs: number) => void)[] = [];
 
 /** A session ended with `agent-lost`: the machine's presence shows Reconnecting at once (P11). */
 export function announceAgentLost(machineId: string): void {
+	tellLost(machineId, CONFIRM_LOST_AFTER_MS);
+}
+
+/**
+ * The server would not start a session because the machine is not connected (P15). Whatever this
+ * page showed was out of date, so it shows Reconnecting and asks the server at once.
+ */
+export function announceUnreachable(machineId: string): void {
+	tellLost(machineId, 0);
+}
+
+function tellLost(machineId: string, confirmAfterMs: number): void {
 	for (const listener of lostListeners) {
-		listener(machineId);
+		listener(machineId, confirmAfterMs);
 	}
 }
 
@@ -51,15 +63,15 @@ export class MachinePresence {
 	}
 
 	/** Follows the live feed (and lost sessions) until the returned stop is called (from `onMount`). */
-	connect(url: string, refresh: () => Promise<void>): () => void {
+	connect(url: string, refresh: () => void): () => void {
 		const stopFeed = this.#statuses.connect(url, refresh);
 		let confirm: ReturnType<typeof setTimeout> | undefined;
-		const onLost = (machineId: string): void => {
+		const onLost = (machineId: string, confirmAfterMs: number): void => {
 			if (machineId !== this.#loaded().machineId || !this.agentLost()) {
 				return;
 			}
 			clearTimeout(confirm);
-			confirm = setTimeout(() => void refresh(), CONFIRM_LOST_AFTER_MS);
+			confirm = setTimeout(refresh, confirmAfterMs);
 		};
 		lostListeners = [...lostListeners, onLost];
 		return () => {

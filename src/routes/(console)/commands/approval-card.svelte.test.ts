@@ -18,6 +18,7 @@ function view(overrides: Partial<ApprovalView> = {}): ApprovalView {
 		requestedBy: 'Jack Brumley',
 		assistant: 'Claude Code',
 		verified: true,
+		held: null,
 		reason: 'Check whether the backup unit failed',
 		requestedIso: new Date(NOW).toISOString(),
 		expiresIso: new Date(NOW + 10 * 60_000).toISOString(),

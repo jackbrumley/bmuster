@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { SavedCommandView } from '#lib/domain/commands/saved-commands.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { addAdminBeforePauses, NOW } from '#tests/helpers/people.ts';
 import {
 	allSavedCommands,
 	findSavedCommand,
@@ -86,13 +86,9 @@ function save(
 }
 
 describe('Starter scripts migration (SPEC-SAVED-COMMANDS SC30)', () => {
-	it('SC30: updates the starters whose scripts are as seeded, and leaves an edited one alone', async () => {
+	it('SC30: updates the starters whose scripts are as seeded, and leaves an edited one alone', () => {
 		const database = databaseBefore();
-		const admin = await addTestUser(database, {
-			email: 'ada@example.com',
-			role: 'admin',
-			password: null
-		});
+		const admin = addAdminBeforePauses(database);
 		// Switched on, AI on: scripts untouched, so it still gets the fix.
 		save(database, named(database, 'Uptime and last boot'), admin.id, {
 			enabled: true,

@@ -129,6 +129,18 @@ enum Command {
     /// Turn local network mode on or off when nobody can open Settings, from the
     /// next restart (root, Administrator or the service user)
     LocalNetworkMode(ModeChange),
+    /// Show, end or turn off address blocking when it keeps you out of Settings
+    /// (root, Administrator or the service user)
+    Blocking {
+        #[command(subcommand)]
+        what: recovery::Blocking,
+        /// Data folder (default: /var/lib/bmuster-server or C:\ProgramData\BMuster Server)
+        #[arg(long, value_name = "DIR", global = true)]
+        data_dir: Option<PathBuf>,
+    },
+    /// Let an account that BMuster paused work again (root, Administrator or the
+    /// service user)
+    ResumeAccount(Account),
 }
 
 fn main() -> ExitCode {
@@ -207,6 +219,11 @@ fn dispatch(command: Command) -> Result<ExitCode> {
         Command::LocalNetworkMode(change) => recover(
             recovery::Action::LocalNetworkMode(change.mode),
             change.data_dir,
+        ),
+        Command::Blocking { what, data_dir } => recover(recovery::Action::Blocking(what), data_dir),
+        Command::ResumeAccount(account) => recover(
+            recovery::Action::ResumeAccount(account.email),
+            account.data_dir,
         ),
     }
 }
@@ -334,6 +351,30 @@ mod tests {
 
     fn parse(arguments: &[&str]) -> Result<Command, clap::Error> {
         Cli::try_parse_from([&["bmuster-server"], arguments].concat()).map(|cli| cli.command)
+    }
+
+    #[test]
+    fn blocking_takes_what_to_do_and_an_address() {
+        let Ok(Command::Blocking { what, data_dir }) =
+            parse(&["blocking", "unblock", "203.0.113.5", "--data-dir", "/srv/b"])
+        else {
+            panic!("blocking unblock did not parse");
+        };
+        assert_eq!(
+            what,
+            recovery::Blocking::Unblock {
+                address: "203.0.113.5".into()
+            }
+        );
+        assert_eq!(data_dir, Some(PathBuf::from("/srv/b")));
+        assert!(parse(&["blocking", "status"]).is_ok());
+        for wrong in [
+            &["blocking"][..],
+            &["blocking", "allow"],
+            &["blocking", "on"],
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]

@@ -25,14 +25,22 @@ import {
 	visibleMachineIds
 } from '../access/access.ts';
 import { isAgentConnected } from '../agents/live-agents.ts';
-import { publishLive } from '../live/live-events.ts';
 import { activeMachineNames, machineAgentFacts } from '../machines/machine-views.ts';
 import { raiseNotification } from '../notifications/events.ts';
 import { findGrant, viaDetail } from '../oauth/grants.ts';
 import { mcpEnabled } from '../oauth/mcp-settings.ts';
 import type { McpPrincipal } from '../oauth/tokens.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
-import { approverByMode, decidedAudience, requestedAudience } from './approvers.ts';
+import { findUserById, toConsoleUser, mayAct } from '../users/users.ts';
+import {
+	checkCommand,
+	checkEdit,
+	pauseIfTooRisky,
+	recordRisk,
+	settleRisk,
+	type RiskCheck
+} from '../risk/risk.ts';
+import { mayDecide } from './approvers.ts';
+import { newCodeRefusal, proofForHeld } from '../risk/second-admin.ts';
 import { expireRun, settleEndedGrantRuns } from './assistant-pending.ts';
 import { auditRunDenied, auditRunRequested, auditRunStarted } from './command-audit.ts';
 import type { CommandRunner } from './command-runner.ts';
@@ -177,7 +185,7 @@ export function requestAssistantRun(
 	context: AssistantContext,
 	request: AssistantRequest
 ): Requested | ToolRefusal {
-	const { database } = context;
+	const { database, principal, now } = context;
 	if (request.machines.length < 1 || request.machines.length > ASSISTANT_RUN_LIMITS.maxMachines) {
 		return refuse(`Ask for 1 to ${String(ASSISTANT_RUN_LIMITS.maxMachines)} machines in one call.`);
 	}
@@ -214,13 +222,15 @@ export function requestAssistantRun(
 			'The command has text-direction control characters, which make it read differently from what runs. Write it without them.'
 		);
 	}
+	const saved = { kind: 'none' as const };
 	return holdForApproval(context, {
 		machineIds: resolved.ids,
 		script: script.data,
 		timeoutMs: request.timeoutSeconds * 1000,
 		reason: request.reason,
-		saved: { kind: 'none' },
-		whyApproval: ''
+		saved,
+		whyApproval: '',
+		risk: checkCommand(database, principal.user.id, [script.data], saved, now)
 	});
 }
 
@@ -239,6 +249,8 @@ export function holdForApproval(
 		reason: string;
 		saved: NewRunSaved;
 		whyApproval: string;
+		/** What the rules found in it: looked at once, since looking around is counted. */
+		risk: RiskCheck;
 	}
 ): Requested | ToolRefusal {
 	const { database, principal, now } = context;
@@ -250,6 +262,8 @@ export function holdForApproval(
 	const runId = crypto.randomUUID();
 	const expiresAt = now + ASSISTANT_RUN_LIMITS.expiresMs;
 	const plans = machinePlans(database, request.machineIds);
+	const { risk } = request;
+	const ip = findGrant(database, principal.grantId)?.lastIp ?? '';
 	const via = viaDetail(principal.assistant, principal.clientId);
 	database.transaction((transaction) => {
 		insertRun(transaction, {
@@ -259,6 +273,7 @@ export function holdForApproval(
 			timeoutMs: request.timeoutMs,
 			rerunOf: null,
 			origin: { kind: 'assistant', grantId: principal.grantId, reason: request.reason, expiresAt },
+			heldRule: risk.kind === 'held' ? risk.rule.id : null,
 			saved: request.saved,
 			scripts: [request.script],
 			machines: request.machineIds.map((machineId) => ({
@@ -267,6 +282,14 @@ export function holdForApproval(
 				skipReason: null
 			}))
 		});
+		if (risk.kind !== 'clear') {
+			recordRisk(
+				transaction,
+				risk,
+				{ id: runId, userId: principal.user.id, way: 'assistant', machines: plans, ip },
+				now
+			);
+		}
 		auditRunRequested(
 			transaction,
 			{
@@ -305,7 +328,9 @@ export function holdForApproval(
 			);
 		}
 	});
-	publishLive(requestedAudience(database, runId));
+	if (risk.kind !== 'clear') {
+		pauseIfTooRisky(database, principal.user.id, ip, now);
+	}
 	return { kind: 'requested', runId, expiresAt, machines: plans };
 }
 
@@ -317,7 +342,7 @@ function decidableRun(
 	runId: string
 ): { kind: 'found'; run: RunRow } | Refused {
 	const run = findRun(context.database, runId);
-	if (run?.requester !== 'assistant' || !approverByMode(context.database, context.user, run)) {
+	if (run?.requester !== 'assistant' || !mayDecide(context.database, context.user, run)) {
 		return NOT_FOUND;
 	}
 	const visible = visibleMachineIds(context.database, context.user);
@@ -328,7 +353,7 @@ function decidableRun(
 }
 
 /** Why a run that is no longer pending cannot be decided: who decided it, or what ended it. */
-function alreadyDecided(context: CommandContext, runId: string): Refused {
+export function alreadyDecided(context: CommandContext, runId: string): Refused {
 	const run = findRun(context.database, runId);
 	const by =
 		run?.decidedBy === null || run?.decidedBy === undefined
@@ -361,7 +386,7 @@ function alreadyDecided(context: CommandContext, runId: string): Refused {
 }
 
 /** Checks a pending run is still pending: expired first if its time passed. */
-function stillPending(context: CommandContext, run: RunRow): Refused | undefined {
+export function stillPending(context: CommandContext, run: RunRow): Refused | undefined {
 	expireRun(context, run.id);
 	return findRun(context.database, run.id)?.status === 'pending-approval'
 		? undefined
@@ -385,11 +410,11 @@ function requesterRefusal(
 		};
 	}
 	const requester = findUserById(context.database, run.startedBy);
-	if (requester?.disabledAt !== null) {
+	if (!mayAct(requester)) {
 		return {
 			kind: 'refused',
 			status: 409,
-			message: 'The person the assistant acts as was disabled.'
+			message: 'The person the assistant acts as was disabled or paused.'
 		};
 	}
 	const names = activeMachineNames(context.database);
@@ -412,6 +437,73 @@ function requesterRefusal(
 	return asking.length === 0
 		? undefined
 		: { kind: 'refused', status: 409, message: askedForRefusal(requester.name, names, asking) };
+}
+
+/** What was held is approved as it is; and nobody edits a request into something held (RA2). */
+function editRefusal(
+	context: CommandContext,
+	run: RunRow,
+	edited: boolean,
+	script: CommandScript
+): Refused | undefined {
+	if (!edited) {
+		return undefined;
+	}
+	if (run.heldRule !== null) {
+		return {
+			kind: 'refused',
+			status: 400,
+			message: 'A held command is approved as it is: it cannot be edited here.'
+		};
+	}
+	const { database, user, now } = context;
+	const risk = checkEdit(database, script);
+	if (risk.kind === 'watched') {
+		const plans = machinePlans(
+			database,
+			machinesOf(database, [run.id]).map((machine) => machine.machineId)
+		);
+		recordRisk(
+			database,
+			risk,
+			{
+				id: crypto.randomUUID(),
+				userId: user.id,
+				way: 'command',
+				machines: plans,
+				ip: context.ip
+			},
+			now
+		);
+	}
+	return risk.kind === 'held'
+		? {
+				kind: 'refused',
+				status: 409,
+				message: `Your edit matches the rule “${risk.rule.name}”. ${risk.rule.reason} Run it yourself from Commands, where another admin approves it.`
+			}
+		: undefined;
+}
+
+/** A recent sign-in; for a held run of the only admin's own, a new code (SPEC-RISKY-ACTIONS). */
+export async function approvalSignInRefusal(
+	context: CommandContext,
+	run: RunRow,
+	recheck: ApproveRequest['recheck']
+): Promise<Refused | undefined> {
+	if (run.heldRule === null) {
+		return checkRecentSignIn(context, recheck);
+	}
+	const held = { requesterId: run.startedBy, askedAt: run.startedAt.getTime() };
+	const proof = proofForHeld(context.database, context.user, held);
+	switch (proof.kind) {
+		case 'refused':
+			return { kind: 'refused', status: 403, message: proof.message };
+		case 'new-code':
+			return newCodeRefusal(context, recheck);
+		case 'recent-sign-in':
+			return checkRecentSignIn(context, recheck);
+	}
 }
 
 /**
@@ -496,11 +588,15 @@ export async function approveRun(
 			message: 'The command has text-direction control characters. Remove them.'
 		};
 	}
-	const signIn = await checkRecentSignIn(context, request.recheck);
+	const edited = request.command !== stored.command || request.timeoutMs !== run.timeoutMs;
+	const risky = editRefusal(context, run, edited, script.data);
+	if (risky !== undefined) {
+		return risky;
+	}
+	const signIn = await approvalSignInRefusal(context, run, request.recheck);
 	if (signIn !== undefined) {
 		return signIn;
 	}
-	const edited = request.command !== stored.command || request.timeoutMs !== run.timeoutMs;
 	const grant =
 		run.oauthGrantId === null ? undefined : findGrant(context.database, run.oauthGrantId);
 	const plans = machinePlans(context.database, machineIds);
@@ -526,6 +622,7 @@ export async function approveRun(
 				requestedTimeoutMs: run.timeoutMs
 			});
 		}
+		settleRisk(transaction, runId, 'approved');
 		for (const plan of plans) {
 			if (plan.plan === 'agent-too-old') {
 				markSkipped(transaction, runId, plan.id, 'Agent too old (update first)', context.now);
@@ -559,7 +656,6 @@ export async function approveRun(
 		return alreadyDecided(context, runId);
 	}
 	context.runner.begin(runId, context.ip);
-	publishLive(decidedAudience(context.database, run));
 	return { kind: 'approved', runId };
 }
 
@@ -593,6 +689,7 @@ export function denyRun(
 			return false;
 		}
 		cancelWaiting(transaction, runId, context.now);
+		settleRisk(transaction, runId, 'denied');
 		auditRunDenied(
 			transaction,
 			{
@@ -611,6 +708,5 @@ export function denyRun(
 		return alreadyDecided(context, runId);
 	}
 	context.runner.announce(runId);
-	publishLive(decidedAudience(context.database, run));
 	return { kind: 'denied', runId };
 }

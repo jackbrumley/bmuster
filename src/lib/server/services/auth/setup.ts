@@ -58,7 +58,7 @@ export async function setupFirstAdmin(
 			},
 			now
 		);
-		requireTwoFactorForAdmins(transaction, now);
+		applyNewServerDefaults(transaction, now);
 		const next = sessionOrChallenge(transaction, user, client, now);
 		if (next.kind === 'session') {
 			markSignedIn(transaction, user.id, now);
@@ -150,12 +150,18 @@ async function createAdminFromEnvironment(
 			},
 			now
 		);
-		requireTwoFactorForAdmins(transaction, now);
+		applyNewServerDefaults(transaction, now);
 		return true;
 	});
 }
 
-/** A new server's default (SPEC-TWO-FACTOR 2.1): written with the first admin, as the system. */
-function requireTwoFactorForAdmins(database: Queryable, now: number): void {
+/**
+ * A new server's defaults, written with the first admin, as the system: two-factor for admins
+ * (SPEC-TWO-FACTOR 2.1), and blocking and holding on, where a server that updates only watches
+ * (SPEC-RISKY-ACTIONS decision 6).
+ */
+function applyNewServerDefaults(database: Queryable, now: number): void {
 	updateSettingAsSystem(database, 'twoFactorSignIn', 'admins', 'first-run setup', now);
+	updateSettingAsSystem(database, 'addressBlocking', 'on', 'first-run setup', now);
+	updateSettingAsSystem(database, 'riskyActions', 'on', 'first-run setup', now);
 }

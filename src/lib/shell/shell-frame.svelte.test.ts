@@ -19,6 +19,7 @@ const MEMBER: ConsoleUser = { id: 'm', name: 'Mo Member', email: 'mo@example.com
 describe('console frame (S14)', () => {
 	// The sidebar (where the person is shown on wide screens) appears from 900px.
 	beforeEach(async () => {
+		vi.stubGlobal('EventSource', FakeEventSource);
 		await page.viewport(1280, 800);
 	});
 
@@ -124,7 +125,7 @@ describe('phone tab bar (SPEC-PHONE-SESSIONS PS17)', () => {
 			localNetworkMode: false,
 			runCommands: true,
 			assistant: { kind: 'none' },
-			approvals: { kind: 'shown', pending: 0 },
+			approvals: { kind: 'shown', pending: 0, newest: null },
 			children
 		});
 		const add = screen.getByRole('link', { name: 'Add', exact: true });

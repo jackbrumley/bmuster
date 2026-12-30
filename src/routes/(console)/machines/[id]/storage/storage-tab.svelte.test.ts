@@ -153,6 +153,7 @@ async function openTab(
 				canUpdateAgents: true,
 				serverUpdate: null,
 				runCommands: false,
+				cleanupRunning: null,
 				assistant: { kind: 'none' },
 				approvals: { kind: 'hidden' },
 				securityAlerts: [],

@@ -51,7 +51,8 @@ const userViewSchema = z.object({
 	role: roleSchema,
 	status: z.discriminatedUnion('kind', [
 		z.object({ kind: z.literal('active') }),
-		z.object({ kind: z.literal('disabled'), disabledIso: z.iso.datetime() })
+		z.object({ kind: z.literal('disabled'), disabledIso: z.iso.datetime() }),
+		z.object({ kind: z.literal('paused'), pausedIso: z.iso.datetime(), reason: z.string() })
 	]),
 	hasPassword: z.boolean(),
 	providerNames: z.array(z.string()),

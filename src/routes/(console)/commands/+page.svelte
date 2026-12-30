@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { IconTerminal2 } from '@tabler/icons-svelte-runes';
 	import {
@@ -21,6 +22,7 @@
 	 * first line and how far each got. A new run starts from Machines (Select).
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	function commandText(run: RunSummary): string {
 		return run.commands.length === 1
@@ -68,7 +70,7 @@
 						<code class="command">{commandText(run)}</code>
 					{/if}
 					<span class="meta">
-						{run.startedBy} · {formatRelative(run.startedIso, data.now)} · {runStatusLabel(
+						{run.startedBy} · {formatRelative(run.startedIso, clock.now)} · {runStatusLabel(
 							run.status
 						)}
 					</span>

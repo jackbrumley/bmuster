@@ -39,6 +39,19 @@ export function findUserByEmail(database: Queryable, email: string): UserRow | u
 	return database.select().from(users).where(eq(users.email, email.toLowerCase())).get();
 }
 
+/**
+ * Whether someone may do anything at all: they are there, not disabled and not paused
+ * (SPEC-RISKY-ACTIONS part 2). Whatever acts for a person without their browser asks this.
+ */
+export function mayAct(row: UserRow | undefined): row is UserRow {
+	return row?.disabledAt === null && row.pausedAt === null;
+}
+
+/** Paused, and not disabled: an admin can let the account work again. */
+export function isPaused(row: Pick<UserRow, 'disabledAt' | 'pausedAt'> | undefined): boolean {
+	return row?.disabledAt === null && row.pausedAt !== null;
+}
+
 export function toConsoleUser(row: UserRow): ConsoleUser {
 	return { id: row.id, name: row.name, email: row.email, role: row.role };
 }
@@ -59,6 +72,8 @@ export function insertUser(database: Queryable, user: NewUser, now: number): Use
 		role: user.role,
 		passwordHash: user.passwordHash,
 		disabledAt: null,
+		pausedAt: null,
+		pausedReason: null,
 		createdAt: new Date(now),
 		lastSignInAt: null
 	};
@@ -96,9 +111,15 @@ function toUserView(row: UserRow, links: { userId: string; providerName: string 
 		email: row.email,
 		role: row.role,
 		status:
-			row.disabledAt === null
-				? { kind: 'active' }
-				: { kind: 'disabled', disabledIso: row.disabledAt.toISOString() },
+			row.disabledAt !== null
+				? { kind: 'disabled', disabledIso: row.disabledAt.toISOString() }
+				: row.pausedAt !== null
+					? {
+							kind: 'paused',
+							pausedIso: row.pausedAt.toISOString(),
+							reason: row.pausedReason ?? ''
+						}
+					: { kind: 'active' },
 		hasPassword: row.passwordHash !== null,
 		providerNames: links.filter((link) => link.userId === row.id).map((link) => link.providerName),
 		lastSignIn:
@@ -124,12 +145,12 @@ export function userView(database: Queryable, id: string): UserView {
 	return toUserView(row, links);
 }
 
-/** Admins who are not disabled, by id: who may sign in to local pages today (SPEC-AGENT-LOCAL 7). */
+/** Admins who are not disabled or paused, by id: who may sign in to local pages today (SPEC-AGENT-LOCAL 7). */
 export function enabledAdmins(database: Queryable): { id: string; name: string }[] {
 	return database
 		.select({ id: users.id, name: users.name })
 		.from(users)
-		.where(and(eq(users.role, 'admin'), isNull(users.disabledAt)))
+		.where(and(eq(users.role, 'admin'), isNull(users.disabledAt), isNull(users.pausedAt)))
 		.orderBy(users.id)
 		.all();
 }
@@ -202,11 +223,18 @@ export function addUser(
 }
 
 /** Active admins other than `exceptUserId`: the last-admin protection (S12). */
-function otherActiveAdmins(database: Queryable, exceptUserId: string): number {
+export function otherActiveAdmins(database: Queryable, exceptUserId: string): number {
 	const row = database
 		.select({ total: count() })
 		.from(users)
-		.where(and(eq(users.role, 'admin'), isNull(users.disabledAt), ne(users.id, exceptUserId)))
+		.where(
+			and(
+				eq(users.role, 'admin'),
+				isNull(users.disabledAt),
+				isNull(users.pausedAt),
+				ne(users.id, exceptUserId)
+			)
+		)
 		.get();
 	return row?.total ?? 0;
 }

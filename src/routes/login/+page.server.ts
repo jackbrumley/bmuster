@@ -44,7 +44,7 @@ export const actions = {
 			return fail(400, { email, message: result.message });
 		}
 		continueSignIn(
-			event.cookies,
+			event,
 			result.kind === 'signed-in'
 				? { kind: 'session', session: result.session }
 				: { kind: 'challenge', challenge: result.challenge },

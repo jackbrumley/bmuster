@@ -48,6 +48,7 @@ describe('the guest page (SPEC-SHARE-LINKS)', () => {
 		await render(GuestPage, {
 			token: TOKEN,
 			guest: guestView({ expiresIso: expires.toISOString() }),
+			connected: true,
 			loadedAtMs: Date.now()
 		});
 		const endsAt = expires.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -61,7 +62,12 @@ describe('the guest page (SPEC-SHARE-LINKS)', () => {
 	});
 
 	it('SL18, SL20: Watch needs a name first, then asks the guest endpoint as that person and shows its refusal', async () => {
-		await render(GuestPage, { token: TOKEN, guest: guestView({}), loadedAtMs: Date.now() });
+		await render(GuestPage, {
+			token: TOKEN,
+			guest: guestView({}),
+			connected: true,
+			loadedAtMs: Date.now()
+		});
 		await expect
 			.element(page.getByRole('button', { name: 'Control the screen' }))
 			.not.toBeInTheDocument();
@@ -83,10 +89,21 @@ describe('the guest page (SPEC-SHARE-LINKS)', () => {
 		await expect.element(page.getByText(REFUSAL)).toBeVisible();
 	});
 
+	it('LV4: says so when the machine cannot be reached, instead of buttons that would fail', async () => {
+		const props = { token: TOKEN, guest: guestView({}), loadedAtMs: Date.now() };
+		const screen = await render(GuestPage, { ...props, connected: false });
+		await expect.element(page.getByText('This computer cannot be reached now')).toBeVisible();
+		const watch = page.getByRole('button', { name: 'Watch the screen' });
+		await expect.element(watch).not.toBeInTheDocument();
+		await screen.rerender({ ...props, connected: true });
+		await expect.element(watch).toBeVisible();
+	});
+
 	it('SL18: a control link offers Control too', async () => {
 		await render(GuestPage, {
 			token: TOKEN,
 			guest: guestView({ permissions: ['desktop-view', 'desktop-control'] }),
+			connected: true,
 			loadedAtMs: Date.now()
 		});
 		await expect.element(page.getByRole('button', { name: 'Control the screen' })).toBeVisible();
@@ -96,6 +113,7 @@ describe('the guest page (SPEC-SHARE-LINKS)', () => {
 		await render(GuestPage, {
 			token: TOKEN,
 			guest: guestView({ expiresIso: new Date(Date.now() - 1000).toISOString() }),
+			connected: true,
 			loadedAtMs: Date.now()
 		});
 		await expect.element(page.getByText('This link has ended')).toBeVisible();

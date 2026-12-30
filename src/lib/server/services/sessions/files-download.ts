@@ -6,7 +6,7 @@ import {
 	ANSWER_MS,
 	auditFiles,
 	outcomeOf,
-	withChannel,
+	withCheckedChannel,
 	type FilesContext,
 	type FilesOutcome
 } from './files.ts';
@@ -36,7 +36,17 @@ export function downloadFile(
 	context: FilesContext,
 	request: DownloadRequest
 ): Promise<FilesOutcome<Response>> {
-	return withChannel(context, async (channel, machine) => {
+	// A HEAD comes first and sends nothing, so only the GET is recorded and uses an approval up.
+	const real = request.method === 'GET';
+	const step = () => ({
+		action: 'download' as const,
+		paths: [request.path],
+		description: `Download ${request.path}`,
+		exactly: '',
+		records: real,
+		uses: real
+	});
+	return withCheckedChannel(context, step, async (channel, machine) => {
 		const stat = outcomeOf(
 			await channel.ask({ op: 'stat', path: request.path }, ANSWER_MS.quick),
 			agentStatSchema

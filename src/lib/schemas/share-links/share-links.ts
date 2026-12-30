@@ -95,5 +95,7 @@ export const guestTicketRequestSchema = z.object({ sessionId: z.uuid() });
  */
 export const guestStatusReplySchema = z.object({
 	kind: z.literal('active'),
+	/** The machine can be reached now. */
+	connected: z.boolean(),
 	expiresIso: z.iso.datetime()
 });

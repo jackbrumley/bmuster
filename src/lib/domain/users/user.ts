@@ -28,7 +28,11 @@ export type UserView = {
 	name: string;
 	email: string;
 	role: ConsoleRole;
-	status: { kind: 'active' } | { kind: 'disabled'; disabledIso: string };
+	status:
+		| { kind: 'active' }
+		| { kind: 'disabled'; disabledIso: string }
+		/** Stopped until another admin has looked (SPEC-RISKY-ACTIONS part 2). */
+		| { kind: 'paused'; pausedIso: string; reason: string };
 	hasPassword: boolean;
 	/**
 	 * Names of the providers this person has signed in with. While there are
@@ -53,4 +57,16 @@ export function canInvite(user: UserView): boolean {
 		user.providerNames.length === 0 &&
 		user.lastSignIn.kind === 'never'
 	);
+}
+
+/** Whether someone can use BMuster now, in one word, for the users export. */
+export function userStatusLabel(status: UserView['status']): string {
+	switch (status.kind) {
+		case 'active':
+			return 'Active';
+		case 'disabled':
+			return 'Disabled';
+		case 'paused':
+			return 'Paused';
+	}
 }

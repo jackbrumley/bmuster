@@ -60,6 +60,6 @@ export const actions = {
 				message: result.message
 			});
 		}
-		continueSignIn(event.cookies, result.next, '/');
+		continueSignIn(event, result.next, '/');
 	})
 } satisfies Actions;

@@ -55,7 +55,7 @@ beforeEach(async () => {
 });
 
 function openPanel() {
-	return render(CleanupPanel, { api: storageApi(TEST_MACHINE.id) });
+	return render(CleanupPanel, { api: storageApi(TEST_MACHINE.id), running: null });
 }
 
 const starts = () => requests.filter((request) => request.method === 'POST');

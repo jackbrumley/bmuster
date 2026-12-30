@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
 import { changedBy, addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
@@ -20,7 +21,7 @@ import {
 	updateGroupDetails
 } from '../access/groups.ts';
 import { createRule, deleteRule, updateRule } from '../access/rules.ts';
-import { listAudit } from './audit.ts';
+import { listAudit, recordAudit } from './audit.ts';
 
 const KEY = Buffer.alloc(32, 5);
 
@@ -129,6 +130,18 @@ describe('audit log (S13)', () => {
 			['sign-in-failed', { kind: 'system' }]
 		]);
 		expect(feed[0]?.detail).toContainEqual({ label: 'method', value: 'password' });
+	});
+
+	it('an entry of a newer version, after a rollback, hides no other', () => {
+		const database = testDatabase();
+		const entry = { actor: { kind: 'system' as const }, target: 'x', machineId: null, detail: {} };
+		recordAudit(database, { ...entry, kind: 'setup' }, NOW);
+		recordAudit(database, { ...entry, kind: 'sign-in' }, NOW + 1);
+		database.run(sql`UPDATE audit_entries SET kind = 'not-invented-yet' WHERE kind = 'setup'`);
+		expect(listAudit(database, 10).map(({ kind }) => kind)).toEqual([
+			'sign-in',
+			'from-newer-version'
+		]);
 	});
 
 	it('L8: turning local network mode on and off is audited', async () => {

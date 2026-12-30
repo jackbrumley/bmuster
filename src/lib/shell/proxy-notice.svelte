@@ -12,7 +12,7 @@
 
 	/**
 	 * Tells an admin that their request came through a proxy nobody has trusted (SPEC-PROXY rule 4),
-	 * so everyone behind it looks like one person. Only a link: trusting it is decided in Settings.
+	 * so everyone behind it looks like one person. Only a link: trusting it is decided in Settings → Security.
 	 * This browser remembers a dismissal for that proxy address; another address is asked about anew.
 	 */
 	let { unknown }: { unknown: UnknownProxy | null } = $props();
@@ -48,7 +48,7 @@
 	const shown = $derived(
 		mounted &&
 			unknown !== null &&
-			page.route.id !== '/(console)/settings' &&
+			page.route.id !== '/(console)/settings/security' &&
 			!dismissedNow.has(unknown.proxy) &&
 			!remembered(unknown.proxy)
 			? unknown
@@ -64,7 +64,9 @@
 			<strong>{shown.client}</strong>.
 		</p>
 		<div class="actions">
-			<a href="{resolve('/(console)/settings')}#{TRUSTED_PROXIES_ANCHOR}">Review in Settings</a>
+			<a href="{resolve('/(console)/settings/security')}#{TRUSTED_PROXIES_ANCHOR}"
+				>Review in Settings</a
+			>
 			<Button
 				variant="secondary"
 				size="compact"

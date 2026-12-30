@@ -12,7 +12,7 @@ import MachineOverviewFrame from '#tests/helpers/machine-overview-frame.svelte';
 vi.mock('$app/state', async () => ({
 	page: (await import('#tests/helpers/fake-app-page.svelte.ts')).fakeAppPage
 }));
-vi.mock('$app/navigation', () => ({ refreshAll: vi.fn(() => Promise.resolve()) }));
+vi.mock('#lib/runes/page-refresh.ts', () => ({ refreshPage: vi.fn(), holdRefresh: vi.fn() }));
 
 const NOW = Date.parse('2026-11-12T12:00:00.000Z');
 const OVERVIEW = resolve('/(console)/machines/[id]', { id: TEST_MACHINE.id });

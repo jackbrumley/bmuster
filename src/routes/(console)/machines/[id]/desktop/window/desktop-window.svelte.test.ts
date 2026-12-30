@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { Grant } from '#lib/domain/access/access.ts';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import '#lib/ui/design-tokens.css';
@@ -21,6 +22,7 @@ const asked: string[] = [];
 let address = '';
 
 beforeEach(async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
 	await page.viewport(900, 600);
 	sessionStorage.clear();
 	asked.length = 0;
@@ -116,11 +118,26 @@ describe('the pop-out window', () => {
 		const screen = await render(DesktopWindow, {
 			form: undefined,
 			params: { id: TEST_MACHINE.id },
-			data: { signedIn: true, machine: TEST_MACHINE, grants: GRANTS }
+			data: { signedIn: true, now: Date.now(), machine: TEST_MACHINE, grants: GRANTS }
 		});
 		await expect.element(screen.getByRole('button', { name: 'Connect' })).toBeVisible();
 		await expect.element(screen.getByRole('button', { name: 'Watch only' })).toBeVisible();
 		expect(asked).toEqual([]);
+	});
+
+	it('P10: says the machine is offline, as every other page does, and offers no session', async () => {
+		history.replaceState(history.state, '', window.location.pathname);
+		const machine = {
+			...TEST_MACHINE,
+			status: { kind: 'offline' as const, sinceIso: new Date().toISOString() }
+		};
+		const screen = await render(DesktopWindow, {
+			form: undefined,
+			params: { id: machine.id },
+			data: { signedIn: true, now: Date.now(), machine, grants: GRANTS }
+		});
+		await expect.element(screen.getByText('This machine is offline.')).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
 	});
 
 	it('SF13: files dragged over the window show the drop overlay', async () => {

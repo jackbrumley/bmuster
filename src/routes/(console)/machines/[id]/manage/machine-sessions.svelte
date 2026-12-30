@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import ListCard from '#lib/ui/list-card.svelte';
 	import ListRow from '#lib/ui/list-row.svelte';
 	import LoadingVeil from '#lib/ui/loading-veil.svelte';
@@ -12,11 +12,18 @@
 	 * Manage → Sessions (SPEC-DIAGNOSTICS 3): the machine's last sessions, newest first, each with
 	 * who and when from the server, and the steps and desktop figures the agent shipped.
 	 */
-	let { machineId }: { machineId: string } = $props();
+	let {
+		machineId,
+		runningSessions,
+		loadedAtMs
+	}: { machineId: string; runningSessions: readonly string[]; loadedAtMs: number } = $props();
 
 	let sessions = $state<MachineSessionView[] | undefined>(undefined);
 	let failure = $state<string | undefined>(undefined);
-	let now = $state(Date.now());
+	const clock = new ServerClock(() => loadedAtMs);
+	const now = $derived(clock.now);
+	/** A string, so that only another session starting or ending reads the list again: each read is audited. */
+	const running = $derived(runningSessions.join());
 
 	const empty = $derived(
 		failure ??
@@ -25,7 +32,12 @@
 				: 'No sessions in the last 7 days. Agents before 0.4.3 send no timelines.')
 	);
 
-	onMount(() => {
+	let shownFor: string | undefined;
+	$effect(() => {
+		if (running === shownFor) {
+			return;
+		}
+		shownFor = running;
 		void (async () => {
 			const result = await apiRequest({
 				method: 'GET',
@@ -33,7 +45,6 @@
 				body: undefined,
 				reply: machineSessionsSchema
 			});
-			now = Date.now();
 			if (!result.ok) {
 				failure = result.message;
 				sessions = [];

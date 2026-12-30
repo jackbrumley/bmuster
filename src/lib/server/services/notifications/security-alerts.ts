@@ -7,7 +7,7 @@ import {
 import { securityAlerts, users } from '../../database/schema.ts';
 import type { Queryable } from '../../database/connection.ts';
 import { enqueueEmail } from '../email/email-queue.ts';
-import { securityAlertEmail } from '../email/templates.ts';
+import { newDeviceEmail, securityAlertEmail } from '../email/templates.ts';
 import { serverLog } from '../logs/server-log.ts';
 import { emailReadiness, readEmailSettings } from '../settings/email-settings.ts';
 
@@ -24,13 +24,26 @@ import { emailReadiness, readEmailSettings } from '../settings/email-settings.ts
 /** Who made a change from the console, and the address they came from. */
 export type ChangedBy = { userId: string; ip: string };
 
-export type AlertSource = ({ kind: 'user' } & ChangedBy) | { kind: 'command-line' };
+export type AlertSource =
+	| ({ kind: 'user' } & ChangedBy)
+	| { kind: 'command-line' }
+	/** Nobody signed in did it: the server noticed it, from this address. */
+	| { kind: 'stranger'; ip: string }
+	/** The server noticed it, from many addresses or one the text names. */
+	| { kind: 'server' };
 
 const KEEP_MS = 90 * 24 * 60 * 60_000;
 
 function sourceText(database: Queryable, source: AlertSource): string {
-	if (source.kind === 'command-line') {
-		return 'the server command line';
+	switch (source.kind) {
+		case 'command-line':
+			return 'the server command line';
+		case 'stranger':
+			return `someone from ${source.ip}`;
+		case 'server':
+			return 'BMuster itself';
+		case 'user':
+			break;
 	}
 	const row = database
 		.select({ name: users.name })
@@ -38,6 +51,11 @@ function sourceText(database: Queryable, source: AlertSource): string {
 		.where(eq(users.id, source.userId))
 		.get();
 	return `${row?.name ?? 'An unknown person'} from ${source.ip}`;
+}
+
+/** Something to look into, rather than a change somebody made. */
+function isAttack(change: SecurityChange): boolean {
+	return ['attack', 'risky-action', 'account-paused', 'account-signed-out'].includes(change.kind);
 }
 
 export function alertAdmins(
@@ -72,7 +90,7 @@ function writeAlerts(
 	const admins = database
 		.select({ id: users.id, email: users.email })
 		.from(users)
-		.where(and(eq(users.role, 'admin'), isNull(users.disabledAt)))
+		.where(and(eq(users.role, 'admin'), isNull(users.disabledAt), isNull(users.pausedAt)))
 		.all();
 	database
 		.delete(securityAlerts)
@@ -88,7 +106,8 @@ function writeAlerts(
 		return;
 	}
 	const { consoleUrl } = readEmailSettings(database);
-	const facts = { summary, madeBy, atIso: at.toISOString(), consoleUrl };
+	const about = isAttack(change) ? ('attack' as const) : ('change' as const);
+	const facts = { about, summary, madeBy, atIso: at.toISOString(), consoleUrl };
 	const send = (to: string, reader: 'admin' | 'old-address') => {
 		enqueueEmail(
 			database,
@@ -104,6 +123,29 @@ function writeAlerts(
 	if (change.kind === 'email-changed' && !admins.some((admin) => admin.email === change.from)) {
 		send(change.from, 'old-address');
 	}
+}
+
+/** Tells the person themselves, by email: their own sign-ins are few, so every one is told. */
+export function tellOfNewDevice(
+	database: Queryable,
+	person: { email: string },
+	ip: string,
+	now: number
+): void {
+	if (emailReadiness(database).kind !== 'ready') {
+		return;
+	}
+	const { consoleUrl } = readEmailSettings(database);
+	enqueueEmail(
+		database,
+		{
+			kind: 'notification',
+			to: person.email,
+			email: newDeviceEmail({ ip, atIso: new Date(now).toISOString(), consoleUrl })
+		},
+		{ kind: 'plain' },
+		now
+	);
 }
 
 /** The alerts this admin has not dismissed, newest first. */

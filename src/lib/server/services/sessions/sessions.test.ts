@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerSocketMessage } from '#lib/schemas/agents/agent-protocol.ts';
+import { closeSocket, openSocket } from '#tests/helpers/live-socket.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
 import { addTestUser, CLIENT, NOW, signedIn } from '#tests/helpers/people.ts';
 import { agentConnected, agentDisconnected, type LivePeer } from '../agents/live-agents.ts';
-import { socketClosed, socketOpened } from '../agents/presence.ts';
 import { serverKey } from '../agents/server-keys.ts';
 import { verifySignature } from '../agents/signing.ts';
 import { listAudit } from '../audit/audit.ts';
@@ -141,7 +141,11 @@ describe('who may open a terminal (T2)', () => {
 				'ip',
 				NOW
 			)
-		).toMatchObject({ kind: 'refused', status: 409, message: 'This machine is offline.' });
+		).toMatchObject({
+			kind: 'refused',
+			status: 503,
+			message: 'This machine is offline.'
+		});
 		connect(machineId);
 		expect(
 			openTerminalSession(
@@ -159,8 +163,8 @@ describe('who may open a terminal (T2)', () => {
 
 	it('SPEC-PRESENCE P9: refuses a reconnecting machine, saying so', async () => {
 		const { database, admin, machineId, relay } = await setUp();
-		socketOpened(database, machineId, null, Date.now());
-		socketClosed(database, machineId, Date.now());
+		openSocket(database, machineId, null, Date.now());
+		closeSocket(database, machineId, Date.now());
 		expect(
 			openTerminalSession(
 				database,
@@ -174,7 +178,7 @@ describe('who may open a terminal (T2)', () => {
 			)
 		).toMatchObject({
 			kind: 'refused',
-			status: 409,
+			status: 503,
 			message: 'This machine is reconnecting. Try again in a moment.'
 		});
 	});

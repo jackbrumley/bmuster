@@ -5,7 +5,7 @@ import { machines } from '../../database/schema.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
 import type { AuthenticatedAgent } from './agent-auth.ts';
-import { disconnectAgent } from './live-agents.ts';
+import { endConnection } from './presence.ts';
 
 /**
  * The agent leaves this server (SPEC-AGENT-LOCAL 3), in a signed request: it
@@ -40,7 +40,7 @@ export function recordLeave(
 			now
 		);
 	});
-	disconnectAgent(agent.machineId, 4001, 'revoked');
+	endConnection(database, agent.machineId, 4001, 'revoked', now);
 }
 
 function auditKind(reason: LeaveReason): AuditKind {

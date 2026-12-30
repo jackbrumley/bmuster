@@ -1,3 +1,4 @@
+import { announceChange } from '../live/changes.ts';
 import { lstatSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHANGELOG } from '#lib/domain/releases/changelog.ts';
@@ -168,6 +169,7 @@ export class ServerUpdates {
 				problem: error instanceof Error ? error.message : String(error)
 			};
 		}
+		announceChange();
 		if (this.#config.kind === 'installed') {
 			mkdirSync(this.#config.dataDir, { recursive: true });
 			const path = join(this.#config.dataDir, 'check.json');

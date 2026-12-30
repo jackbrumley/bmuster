@@ -52,8 +52,8 @@ describe('DELETE /api/account/other-sessions (SPEC-SIGN-IN S21)', () => {
 		const response = await remove({ kind: 'signed-in', user }, here.token);
 		expect(response.status).toBe(200);
 		expect(otherSessionsEndedReplySchema.parse(await response.json())).toEqual({ ended: 1 });
-		expect(findSession(database, here.token, Date.now()).kind).toBe('active');
-		expect(findSession(database, elsewhere.token, Date.now()).kind).toBe('none');
+		expect(findSession(database, here.token, true, Date.now()).kind).toBe('active');
+		expect(findSession(database, elsewhere.token, true, Date.now()).kind).toBe('none');
 		expect(listAudit(database, 1)[0]).toMatchObject({
 			kind: 'sign-out',
 			actorUserId: user.id,

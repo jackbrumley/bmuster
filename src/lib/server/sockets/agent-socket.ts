@@ -4,12 +4,7 @@ import { isRefusal } from '../services/agents/agent-refusal.ts';
 import { authenticateAgent } from '../services/agents/agent-auth.ts';
 import { pinUpdate } from '../services/agents/local-tls.ts';
 import { servedCertificate } from '../tls/served-certificate.ts';
-import {
-	agentConnected,
-	agentDisconnected,
-	recordLiveFigures,
-	type LivePeer
-} from '../services/agents/live-agents.ts';
+import { recordLiveFigures, type LivePeer } from '../services/agents/live-agents.ts';
 import { socketClosed, socketOpened } from '../services/agents/presence.ts';
 import { storeLogBatch } from '../services/logs/agent-logs.ts';
 import { powerPolicyOnConnect } from '../services/machines/power-policy.ts';
@@ -70,10 +65,11 @@ export const agentSocketRoute = defineSocketRoute<{
 			}
 		};
 		peer.context.peer = live;
-		agentConnected(peer.context.machineId, live);
+		const now = Date.now();
+		// First: from here on the machine is online everywhere, whatever fails below.
+		socketOpened(database, peer.context.machineId, live, peer.context.host, now);
 		// Every connection hears which certificate to expect next (SPEC-INSTALL-OPTIONS L7).
 		live.send(pinUpdate(database, servedCertificate()));
-		const now = Date.now();
 		// A verbose window outlives a reconnect, not a restart of the agent (SPEC-AGENT-LOGS 1).
 		const verbose = verboseOnConnect(database, peer.context.machineId, now);
 		if (verbose !== undefined) {
@@ -81,7 +77,6 @@ export const agentSocketRoute = defineSocketRoute<{
 		}
 		// Every connection hears the stay-awake setting, so a change made while it was offline lands.
 		live.send(powerPolicyOnConnect(database, peer.context.machineId));
-		socketOpened(database, peer.context.machineId, peer.context.host, now);
 		serverLog('info', 'agents', 'Live socket opened.', peer.context.machineId, now);
 	},
 	message(peer, data) {
@@ -140,9 +135,8 @@ export const agentSocketRoute = defineSocketRoute<{
 		// A connection replaced by a newer one from the same machine leaves it online.
 		if (
 			peer.context.peer !== undefined &&
-			agentDisconnected(peer.context.machineId, peer.context.peer)
+			socketClosed(database, peer.context.machineId, peer.context.peer, Date.now())
 		) {
-			socketClosed(database, peer.context.machineId, Date.now());
 			serverLog('info', 'agents', 'Live socket closed.', peer.context.machineId);
 		}
 	}

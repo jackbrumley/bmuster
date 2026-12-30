@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
@@ -42,7 +43,11 @@
 	 * or the largest files. Everything here is the last complete scan, read
 	 * live from the machine; the server checks `files` on every request.
 	 */
-	let { machine }: { machine: Machine } = $props();
+	let {
+		machine,
+		loadedAtMs,
+		cleanupRunning
+	}: { machine: Machine; loadedAtMs: number; cleanupRunning: string | null } = $props();
 
 	type View = { kind: 'roots' } | { kind: 'folder'; mount: string; path: string };
 	type Loaded<T> =
@@ -57,11 +62,14 @@
 	/** After this, the tab stops waiting and says the machine will scan when it can. */
 	const PENDING_LIMIT_MS = 60_000;
 
-	/** Rescan now, from the click to the scan showing (SPEC-STORAGE S27). */
+	/**
+	 * Rescan now, from the click to the scan showing (SPEC-STORAGE S27). `before` is each drive's
+	 * last scan at the click.
+	 */
 	type Rescan =
 		| { kind: 'idle' }
 		| { kind: 'asking' }
-		| { kind: 'waiting'; sinceMs: number }
+		| { kind: 'waiting'; sinceMs: number; before: string }
 		| { kind: 'already' }
 		| { kind: 'late' };
 
@@ -74,7 +82,8 @@
 	let largest = $state<Loaded<LargeFile[]>>({ kind: 'loading' });
 	let mode = $state<Mode>('folders');
 	let rescanState = $state<Rescan>({ kind: 'idle' });
-	let now = $state(Date.now());
+	const clock = new ServerClock(() => loadedAtMs);
+	const now = $derived(clock.now);
 	let loads = 0;
 
 	const crumbs = $derived(
@@ -137,7 +146,6 @@
 			summary = { kind: 'loading' };
 		}
 		const result = await api.summary();
-		now = Date.now();
 		summary = result.ok
 			? { kind: 'ready', value: result.data }
 			: { kind: 'failed', message: result.message };
@@ -206,6 +214,7 @@
 	}
 
 	async function rescan(): Promise<void> {
+		const before = finishedScans();
 		rescanState = { kind: 'asking' };
 		const result = await api.rescan();
 		if (!result.ok) {
@@ -215,17 +224,20 @@
 		}
 		rescanState = result.data.alreadyScanning
 			? { kind: 'already' }
-			: { kind: 'waiting', sinceMs: Date.now() };
+			: { kind: 'waiting', sinceMs: Date.now(), before };
 		await loadSummary(false);
 	}
 
-	/** Whether the asked-for scan shows: a pass running, or a scan finished since the click. */
-	function scanShows(sinceMs: number): boolean {
-		return drives.some(
-			(drive) =>
-				drive.scanning.kind === 'running' ||
-				(drive.lastScan.kind === 'complete' && drive.lastScan.finishedAtMs >= sinceMs)
-		);
+	/** When each drive's last scan finished: compared only with itself, so no two clocks meet. */
+	function finishedScans(): string {
+		return drives
+			.map((drive) => (drive.lastScan.kind === 'complete' ? drive.lastScan.finishedAtMs : 0))
+			.join();
+	}
+
+	/** Whether the asked-for scan shows: a pass running, or one finished since the click. */
+	function scanShows(before: string): boolean {
+		return drives.some((drive) => drive.scanning.kind === 'running') || finishedScans() !== before;
 	}
 
 	/** Every 2 s after Rescan now: back to normal once the scan shows, or say it is late. */
@@ -241,7 +253,7 @@
 		if (rescanState !== current) {
 			return;
 		}
-		if (scanShows(current.sinceMs)) {
+		if (scanShows(current.before)) {
 			rescanState = { kind: 'idle' };
 		} else if (Date.now() - current.sinceMs >= PENDING_LIMIT_MS) {
 			rescanState = { kind: 'late' };
@@ -353,7 +365,7 @@
 				open({ kind: 'folder', mount, path: mount });
 			}}
 		/>
-		<CleanupPanel {api} />
+		<CleanupPanel {api} running={cleanupRunning} />
 	{:else if openDrive?.lastScan.kind === 'none'}
 		{@render notScanned(openDrive)}
 	{:else if folder.kind === 'loading'}

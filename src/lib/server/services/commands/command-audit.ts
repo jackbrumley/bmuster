@@ -144,7 +144,7 @@ function observedDetail(observed: ObservedDetail): Record<string, string> {
 }
 
 /** Who cancelled a run (SPEC-MCP 12): a person, the assistant, a disconnect or the kill switch. */
-export type CancelledBy = 'person' | 'assistant' | 'disconnect' | 'kill-switch';
+export type CancelledBy = 'person' | 'assistant' | 'disconnect' | 'kill-switch' | 'pause';
 
 export function auditRunCancelled(
 	database: Queryable,
@@ -189,7 +189,9 @@ export type ApprovalDetail =
 			assistant: string;
 			edit: { kind: 'unchanged' } | { kind: 'edited'; requestedCommand: string };
 	  }
-	| { kind: 'pre-approved'; via: Record<string, string>; savedName: string };
+	| { kind: 'pre-approved'; via: Record<string, string>; savedName: string }
+	/** A person's own run that a rule held, and the admin who let it go ahead (SPEC-RISKY-ACTIONS). */
+	| { kind: 'second-admin'; approvedBy: string; rule: string };
 
 /** "Service status (version 3)", its label and the values a run filled in. */
 function savedDetail(saved: NewRunSaved): Record<string, string> {
@@ -230,6 +232,8 @@ function approvalDetail(approval: ApprovalDetail): Record<string, string> {
 				via: `${approval.via['via'] ?? 'an AI assistant'}, pre-approved saved command ${approval.savedName}`,
 				approval: 'Pre-approved saved command: no person approved this run'
 			};
+		case 'second-admin':
+			return { 'held by the rule': approval.rule, 'approved by': approval.approvedBy };
 	}
 }
 

@@ -1,20 +1,17 @@
 import type { LiveEvent } from '#lib/domain/commands/assistant-runs.ts';
 import { LIVE_EVENT } from '#lib/schemas/commands/approvals.ts';
-import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { Queryable } from '../../database/connection.ts';
 import { authenticateSession } from '../auth/current-user.ts';
+import { serverLog } from '../logs/server-log.ts';
 
 /**
- * The console's live channel (`GET /api/live`, SPEC-MCP 10.3): one stream per open console tab,
- * as server-sent events. Whoever publishes says, for each person listening, what that person may
- * hear: nothing, or an event written for them (an approval request goes only to people who may
- * decide it). The session is checked again on every event. Generic, so later features reuse it.
+ * The console's live channel (`GET /api/live`, SPEC-LIVE): one stream per open console tab, as
+ * server-sent events. It says only that something changed; each page then loads its data again as
+ * the person looking at it. The session is checked again on every event.
  */
+type Listener = () => void;
 
-/** What one person hears of a change: an event for them, or nothing. */
-export type LiveAudience = (user: ConsoleUser) => LiveEvent | undefined;
-
-type Listener = (audience: LiveAudience) => void;
+const CHANGED: LiveEvent = { kind: 'changed' };
 
 /** Kept on globalThis like the runner: the dev server can load this module more than once. */
 const LISTENERS_KEY = Symbol.for('bmuster.live-listeners');
@@ -33,10 +30,14 @@ function listeners(): Set<Listener> {
 	return created;
 }
 
-/** Tells every open console what it may hear of a change. */
-export function publishLive(audience: LiveAudience): void {
-	for (const listener of listeners()) {
-		listener(audience);
+/** Tells every open console that something changed. One that fails does not keep it from the rest. */
+export function publishLive(): void {
+	for (const listener of [...listeners()]) {
+		try {
+			listener();
+		} catch (caught) {
+			serverLog('error', 'server', `Could not tell a console of a change: ${String(caught)}`);
+		}
 	}
 }
 
@@ -68,17 +69,14 @@ export function liveStream(
 					controller.enqueue(encoder.encode(text));
 				}
 			};
-			const unsubscribe = onLive((audience) => {
-				const user = authenticateSession(database, token, clock());
-				if (user === undefined) {
+			const changed = `event: ${LIVE_EVENT}\ndata: ${JSON.stringify(CHANGED)}\n\n`;
+			const unsubscribe = onLive(() => {
+				if (authenticateSession(database, token, clock()) === undefined) {
 					stop();
 					controller.close();
 					return;
 				}
-				const event = audience(user);
-				if (event !== undefined) {
-					write(`event: ${LIVE_EVENT}\ndata: ${JSON.stringify(event)}\n\n`);
-				}
+				write(changed);
 			});
 			const keepAlive = setInterval(() => {
 				write(': keep-alive\n\n');
@@ -89,7 +87,8 @@ export function liveStream(
 				unsubscribe();
 				clearInterval(keepAlive);
 			};
-			write(`retry: ${String(RETRY_MS)}\n\n`);
+			// What changed between the page's load and now would be missed: it starts by loading again.
+			write(`retry: ${String(RETRY_MS)}\n\n${changed}`);
 		},
 		cancel() {
 			stop();

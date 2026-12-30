@@ -250,7 +250,8 @@ export function firstLine(command: string): string {
  * a person, with what the approver decided.
  */
 export type RunOrigin =
-	| { kind: 'person' }
+	/** `held`: a rule held it until another admin decided (SPEC-RISKY-ACTIONS RA2). */
+	| { kind: 'person'; held: { rule: string; decision: RunDecision } | null }
 	| {
 			kind: 'assistant';
 			/** "Claude Code", or "unverified client Foo". */
@@ -261,7 +262,7 @@ export type RunOrigin =
 			decision: RunDecision;
 	  };
 
-type RunDecision =
+export type RunDecision =
 	| { kind: 'pending' }
 	/** A saved command an assistant ran with no person approving (SPEC-SAVED-COMMANDS SC17). */
 	| { kind: 'pre-approved' }

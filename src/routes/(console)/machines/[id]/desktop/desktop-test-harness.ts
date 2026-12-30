@@ -184,7 +184,7 @@ export async function openPopOut(grants: Grant[], machine = TEST_MACHINE) {
 	const screen = await render(DesktopWindow, {
 		form: undefined,
 		params: { id: machine.id },
-		data: { signedIn: true, machine, grants }
+		data: { signedIn: true, now: Date.now(), machine, grants }
 	});
 	await expect.poll(() => FakeSocket.last?.url ?? '').toContain('ticket=moved-here');
 	const socket = FakeSocket.last;

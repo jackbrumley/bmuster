@@ -1,61 +1,47 @@
+<script module lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
+
+	/** Requests this tab has reviewed or dismissed. Everything else is the server's. */
+	const seen = new SvelteSet<string>();
+</script>
+
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { IconBell, IconX } from '@tabler/icons-svelte-runes';
 	import {
 		approvalId,
 		approvalText,
 		type ApprovalSummary
 	} from '#lib/domain/commands/assistant-runs.ts';
-	import { onLiveEvent } from '#lib/runes/live-events.svelte.ts';
+	import { approvalHref } from './approval-href.ts';
 
 	/**
-	 * The live notice of an AI assistant's request (SPEC-MCP M26), a command or a clean-up (M54):
-	 * every open console tab of a person who may decide it shows the request with **Review**, which
-	 * opens its approval card.
-	 * It stays until it is reviewed, dismissed or decided elsewhere; the newest request shows.
+	 * The notice of a request that waits (SPEC-MCP M26): a command, a clean-up (M54) or a file
+	 * action. Every open console tab of a person who may decide it shows the newest one with
+	 * **Review**, which opens its approval card. It goes when it is reviewed or dismissed here, or
+	 * decided anywhere: the page's data then no longer has it (SPEC-LIVE).
 	 */
+	let { newest }: { newest: ApprovalSummary | null } = $props();
 
-	let shown = $state<ApprovalSummary | null>(null);
-
-	onMount(() =>
-		onLiveEvent((event) => {
-			switch (event.kind) {
-				case 'approval-requested':
-					shown = event.approval;
-					return;
-				case 'approval-decided':
-					if (shown !== null && approvalId(shown) === event.id) {
-						shown = null;
-					}
-			}
-		})
+	const shown = $derived(
+		newest === null || seen.has(approvalId(newest)) || page.url.pathname === approvalHref(newest)
+			? null
+			: newest
 	);
 </script>
 
 {#if shown !== null}
+	{@const done = () => seen.add(approvalId(shown))}
 	<div class="notice" role="status">
 		<IconBell size={18} stroke={1.75} />
 		<span class="message">{approvalText(shown)}</span>
-		{#if shown.kind === 'command'}
-			<a
-				class="review"
-				href={resolve('/(console)/commands/[id=uuid]', { id: shown.runId })}
-				onclick={() => (shown = null)}>Review</a
-			>
-		{:else}
-			<a
-				class="review"
-				href={resolve('/(console)/approvals/clean-ups/[id=uuid]', { id: shown.requestId })}
-				onclick={() => (shown = null)}>Review</a
-			>
-		{/if}
+		<a class="review" href={approvalHref(shown)} onclick={done}>Review</a>
 		<button
 			type="button"
 			class="dismiss"
 			data-raw-button="icon"
 			aria-label="Dismiss"
-			onclick={() => (shown = null)}
+			onclick={done}
 		>
 			<IconX size={18} />
 		</button>

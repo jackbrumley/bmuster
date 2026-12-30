@@ -47,9 +47,28 @@ docker exec <container> bmuster-server reset-two-factor --email you@example.com
 
 `reset-password` prints a new password once and ends that admin's sessions; sign in with it, then choose your own. `reset-two-factor` turns two-factor sign-in off for that account; if your server requires it, you set it up again at your next sign-in. If you installed with a custom data folder, add `--data-dir <folder>`. These commands arrived in BMuster 0.4.35; on older versions, update first or see the hosting guide in the repository.
 
+### BMuster answers 403, or says my account is paused
+
+Your address may be blocked, or a rule for risky actions has paused your account. Another admin can end either: the address under **Settings → Security → Address blocking**, the account on the **Users** page. If nobody can, run these on the server, the same way as `reset-password` above:
+
+```sh
+sudo /opt/bmuster-server/current/bmuster-server blocking status
+sudo /opt/bmuster-server/current/bmuster-server blocking allow 203.0.113.5
+sudo /opt/bmuster-server/current/bmuster-server blocking off
+sudo /opt/bmuster-server/current/bmuster-server resume-account --email you@example.com
+```
+
+`blocking allow` lets an address in whatever it does, and `blocking off` stops all blocking until an admin turns it on again. The running server follows within a few seconds. If someone else may know the password of a paused account, reset it first. These commands arrived in BMuster 0.9.0.
+
+### What does BMuster do about attacks?
+
+**Settings → Security** shows what was refused in the last 7 days and from where. **Address blocking** stops an address that keeps trying, for longer each time. **Risky actions** notices commands and file actions that an intruder would use, such as reading passwords or turning off protection, and holds them until another admin approves. It catches mistakes, careless AI requests and an intruder who is not hiding; someone who hides a command well can get past it.
+
+On a new server both are **On**. A server that you update starts on **Watch only**: it shows what it would do and stops nothing, so look at it for a week or two before you turn it on.
+
 ### Should I turn on two-factor sign-in?
 
-Yes, if you sign in with a password. Turn it on for yourself on your **Account** page (scan the QR code with an authenticator app and keep the recovery codes), then require it for admins under **Settings → General → Security** (**Two-factor sign-in**). People who sign in through Microsoft 365 or Authentik use that provider's two-factor instead, unless you turn on **Also ask after a sign-in provider** there.
+Yes, if you sign in with a password. Turn it on for yourself on your **Account** page (scan the QR code with an authenticator app and keep the recovery codes), then require it for admins under **Settings → Security** (**Two-factor sign-in**). People who sign in through Microsoft 365 or Authentik use that provider's two-factor instead, unless you turn on **Also ask after a sign-in provider** there.
 
 ## AI assistants
 

@@ -2,11 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { liveEventSchema, LIVE_EVENT } from '#lib/schemas/commands/approvals.ts';
 import { runCommandInput } from '#lib/schemas/mcp/tools.ts';
 import { disconnectAgents, setUpAssistantRuns } from '#tests/helpers/assistant-runs.ts';
-import { startSession } from '../auth/sessions.ts';
 import { denyRun } from '../commands/assistant-runs.ts';
 import { approvalsNav } from '../commands/approvers.ts';
 import { runCommandTool } from '../mcp/command-tools.ts';
-import { liveStream } from './live-events.ts';
+import { liveStream, publishLive } from './live-events.ts';
 
 afterEach(disconnectAgents);
 
@@ -45,24 +44,10 @@ const settle = () =>
 		setTimeout(resolve, 20);
 	});
 
-describe('the live channel (SPEC-MCP M26)', () => {
-	it('M26: a request reaches every open tab of a person who may decide it, and nobody else', async () => {
-		const { database, people, consoleAs, assistantOf, tools, clock } = await setUpAssistantRuns();
-		const patTab = listen(liveStream(database, consoleAs('pat').sessionToken, () => clock.now));
-		const secondTab = listen(
-			liveStream(
-				database,
-				startSession(
-					database,
-					people.pat.id,
-					false,
-					{ ip: '192.0.2.4', userAgent: 'Phone' },
-					clock.now
-				).token,
-				() => clock.now
-			)
-		);
-		const kimTab = listen(liveStream(database, consoleAs('kim').sessionToken, () => clock.now));
+describe('the live channel (SPEC-MCP M26, SPEC-LIVE)', () => {
+	it('M26: whoever may decide a request sees it, and nobody else; decided, it is gone', async () => {
+		const { database, people, consoleAs, assistantOf, tools } = await setUpAssistantRuns();
+		expect(approvalsNav(database, people.pat)).toEqual({ kind: 'shown', pending: 0, newest: null });
 		const pat = await assistantOf('pat');
 		const asked = await runCommandTool(
 			tools(pat),
@@ -74,43 +59,32 @@ describe('the live channel (SPEC-MCP M26)', () => {
 			})
 		);
 		const runId = asked.kind === 'ok' ? asked.output.runId : '';
-		await settle();
-		for (const tab of [patTab, secondTab]) {
-			expect(tab.events).toEqual([
-				{
-					kind: 'approval-requested',
-					pending: 1,
-					approval: expect.objectContaining({
-						runId,
-						machineNames: ['mint'],
-						firstLine: 'uptime',
-						assistant: 'Claude Code'
-					}) as unknown
-				}
-			]);
-		}
-		expect(kimTab.events).toEqual([]);
-		denyRun(consoleAs('pat'), runId, '');
-		await settle();
-		expect(patTab.events.at(-1)).toEqual({ kind: 'approval-decided', id: runId, pending: 0 });
-		for (const tab of [patTab, secondTab, kimTab]) tab.stop();
-	});
-
-	it('M26: Approvals shows in the navigation, with its count, only to people who may approve', async () => {
-		const { database, people, assistantOf, tools } = await setUpAssistantRuns();
-		expect(approvalsNav(database, people.pat)).toEqual({ kind: 'shown', pending: 0 });
+		expect(approvalsNav(database, people.pat)).toMatchObject({
+			kind: 'shown',
+			pending: 1,
+			newest: { runId, machineNames: ['mint'], firstLine: 'uptime', assistant: 'Claude Code' }
+		});
 		// Kim may ask but holds Run commands nowhere: she cannot approve, so no Approvals.
 		expect(approvalsNav(database, people.kim)).toEqual({ kind: 'hidden' });
-		const pat = await assistantOf('pat');
-		await runCommandTool(
-			tools(pat),
-			runCommandInput.parse({
-				machines: ['mint'],
-				shell: 'bash',
-				command: 'uptime',
-				reason: 'Load'
+		denyRun(consoleAs('pat'), runId, '');
+		expect(approvalsNav(database, people.pat)).toEqual({ kind: 'shown', pending: 0, newest: null });
+	});
+
+	it('LV2: a console is told as soon as it listens, and every time after; one that fails is alone', async () => {
+		const { database, consoleAs, clock } = await setUpAssistantRuns();
+		const broken = listen(
+			liveStream(database, consoleAs('kim').sessionToken, () => {
+				throw new Error('disk full');
 			})
 		);
-		expect(approvalsNav(database, people.pat)).toEqual({ kind: 'shown', pending: 1 });
+		const tab = listen(liveStream(database, consoleAs('pat').sessionToken, () => clock.now));
+		await settle();
+		// What changed between the page's load and now would be missed otherwise.
+		expect(tab.events).toEqual([{ kind: 'changed' }]);
+		publishLive();
+		await settle();
+		expect(tab.events).toHaveLength(2);
+		tab.stop();
+		broken.stop();
 	});
 });

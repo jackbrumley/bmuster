@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
 	import ServerUpdatePanel from './server-update-panel.svelte';
 	import { refreshAll } from '$app/navigation';
+	import { refreshPage } from '#lib/runes/page-refresh.ts';
 	import { resolve } from '$app/paths';
 	import {
 		IconCircleCheck,
@@ -38,6 +40,7 @@
 	 * roll-out has got, every machine's version and update state, Pause and Update now.
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 	/** After Update now: the version being installed, the updater's latest step and when it began (SPEC-LOADING). */
 	let restart = $state<
 		{ kind: 'none' } | { kind: 'restarting'; version: string; detail: string; startedMs: number }
@@ -49,11 +52,11 @@
 	let restartMonitor: ReturnType<typeof startServerRestartMonitor> | undefined;
 	onMount(() => {
 		const timer = setInterval(() => {
-			if (restart.kind === 'none' && document.visibilityState === 'visible') {
-				void refreshAll();
+			if (restart.kind === 'none') {
+				refreshPage();
 			}
 		}, 3000);
-		const clock = setInterval(() => {
+		const countdown = setInterval(() => {
 			if (restart.kind === 'restarting') nowMs = Date.now();
 		}, 1000);
 		const checkAfterTabReturns = (): void => {
@@ -62,7 +65,7 @@
 		document.addEventListener('visibilitychange', checkAfterTabReturns);
 		return () => {
 			clearInterval(timer);
-			clearInterval(clock);
+			clearInterval(countdown);
 			document.removeEventListener('visibilitychange', checkAfterTabReturns);
 			restartMonitor?.stop();
 		};
@@ -205,7 +208,7 @@
 			title="The roll-out of {data.rollout.version} is paused"
 		>
 			<p>
-				{data.rollout.paused.reason} ({formatRelative(data.rollout.paused.atIso, data.now)}).
+				{data.rollout.paused.reason} ({formatRelative(data.rollout.paused.atIso, clock.now)}).
 				Machines not yet on {data.rollout.version} wait until you resume. Update now still works for any
 				machine.
 			</p>
@@ -237,7 +240,7 @@
 						<dd>
 							{stageLabel(data.rollout.stage)}, since {formatRelative(
 								data.rollout.stageStartedIso,
-								data.now
+								clock.now
 							)}
 						</dd>
 					</div>
@@ -271,9 +274,9 @@
 		</p>
 	</Panel>
 
-	<TestChannelPanel channel={data.testChannel} now={data.now} />
+	<TestChannelPanel channel={data.testChannel} now={clock.now} />
 
-	<UpdateMachines machines={data.machines} now={data.now} />
+	<UpdateMachines machines={data.machines} now={clock.now} />
 
 	{#snippet buildRow(build: Build)}
 		<ListRow action={{ kind: 'static' }} align="center" dimmed={!build.signed}>

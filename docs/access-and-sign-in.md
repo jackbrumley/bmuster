@@ -1,6 +1,6 @@
 # Access and sign-in
 
-Status: agreed 2026-11-07. Shown in the UI prototype (Users, Groups, Access rules, Sign-in, the sign-in page). Based on the SSO design in Midfield Digital Labs, made single-tenant.
+Status: agreed 2026-11-07. Shown in the UI prototype (Users, Groups, Access rules, sign-in providers, the sign-in page). Based on the SSO design of an earlier project, made single-tenant.
 
 Two separate questions:
 
@@ -78,7 +78,7 @@ Every admin gets a notice in the console, and an email when email is set up, whe
 
 ### Identity providers (OpenID Connect)
 
-- One generic OIDC type covers Microsoft Entra ID (Microsoft 365), Authentik, Keycloak, Google and others. Preset forms for Microsoft 365 and Authentik fill in the issuer URL.
+- One generic OIDC type covers Microsoft Entra ID (Microsoft 365), Authentik, Keycloak, Google and others. Preset forms for Microsoft 365 and Authentik fill in the issuer URL. Admins set them up under **Settings → Security**, in Sign-in.
 - Authorisation code flow with PKCE, `state` and `nonce` in a short-lived HttpOnly cookie; ID tokens checked against the provider's JWKS. Library: `openid-client` (proposed).
 - Client secrets are encrypted at rest (AES-256-GCM, key from an environment variable) and are write-only in the UI. Changing the issuer or client id needs the secret typed again, so a saved one is never sent to another provider.
 - A user is linked to a provider by `(provider, subject)`; the email is shown, never used as the key. The email links an account only once, at the first sign-in of someone invited, when the account has never been used and the provider says the email is verified (Microsoft Entra does not say, so there a missing answer is accepted). Everyone else signs in as usual and links the provider from Account, after a recent sign-in.

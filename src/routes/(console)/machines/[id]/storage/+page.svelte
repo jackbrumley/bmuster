@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { asksFirst, hasPermission } from '#lib/domain/access/access.ts';
 	import { machinePresence } from '#lib/runes/machine-presence.svelte.ts';
 	import { formatRelative } from '#lib/utils/format.ts';
@@ -15,6 +16,7 @@
 	 * reported; the folders themselves stay on the machine.
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	const machine = $derived(data.machine);
 	// The machine page's one live status (SPEC-PRESENCE P10): the folders open when it comes back.
@@ -30,14 +32,14 @@
 	<MachineUnreachable
 		{status}
 		detail={data.reported.kind === 'reported'
-			? `Its folders open when it is back. Last reported ${formatRelative(data.reported.reportedAt, data.now)}:`
+			? `Its folders open when it is back. Last reported ${formatRelative(data.reported.reportedAt, clock.now)}:`
 			: 'Its folders open when it is back.'}
 	/>
 	{#if data.reported.kind === 'reported'}
-		<DriveList drives={data.reported.drives} now={data.now} onopen={undefined} />
+		<DriveList drives={data.reported.drives} now={clock.now} onopen={undefined} />
 	{/if}
 {:else}
 	{#key machine.id}
-		<StorageBrowser {machine} />
+		<StorageBrowser {machine} loadedAtMs={data.now} cleanupRunning={data.cleanupRunning} />
 	{/key}
 {/if}

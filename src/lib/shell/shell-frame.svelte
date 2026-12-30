@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { IconCertificate, IconDots, IconPlugConnected } from '@tabler/icons-svelte-runes';
 	import type { ApprovalsNav } from '#lib/domain/commands/assistant-runs.ts';
 	import type { AssistantStatus } from '#lib/domain/mcp/mcp.ts';
-	import { connectLive, live } from '#lib/runes/live-events.svelte.ts';
+	import { connectLive } from '#lib/runes/live-events.ts';
+	import { holdRefresh, refreshPage } from '#lib/runes/page-refresh.ts';
+	import { tellOfUse } from '#lib/runes/use-of-page.ts';
 	import type { ConsoleUser } from '#lib/domain/users/user.ts';
 	import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 	import Logo from '#lib/ui/logo.svelte';
@@ -39,21 +41,13 @@
 		children: Snippet;
 	} = $props();
 
-	/** The count as loaded, then as the live channel reports it. */
-	const approvalsNow = $derived<ApprovalsNav>(
-		approvals.kind === 'shown'
-			? { kind: 'shown', pending: live.pending ?? approvals.pending }
-			: approvals
-	);
-	const main = $derived(mainNav(user.role, runCommands, approvalsNow));
+	const main = $derived(mainNav(user.role, runCommands, approvals));
 
-	/** M26: people who may approve hear of each request live, in every open tab. */
-	onMount(() => {
-		if (approvals.kind !== 'shown') {
-			return undefined;
-		}
-		live.pending = null;
-		return connectLive(resolve('/api/live'));
+	/** Every console page follows what changes (SPEC-LIVE LV2). */
+	onMount(() => connectLive(resolve('/api/live'), refreshPage));
+	onMount(tellOfUse);
+	$effect(() => {
+		holdRefresh(navigating.to !== null);
 	});
 	const admin = $derived(adminNav(user.role));
 	const moreHref = resolve('/(console)/more');
@@ -145,7 +139,7 @@
 	<ConfirmDialog />
 	<ToastHost />
 	{#if approvals.kind === 'shown'}
-		<ApprovalNotice />
+		<ApprovalNotice newest={approvals.newest} />
 	{/if}
 </div>
 

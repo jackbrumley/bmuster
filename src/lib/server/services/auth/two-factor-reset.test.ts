@@ -53,7 +53,7 @@ describe('an admin resets someone’s two-factor (SPEC-TWO-FACTOR TF14)', () => 
 				.all()
 				.every((row) => row.userId !== other.id)
 		).toBe(true);
-		expect(findSession(database, session.token, NOW).kind).toBe('active');
+		expect(findSession(database, session.token, true, NOW).kind).toBe('active');
 		expect(listAudit(database, 1)[0]).toMatchObject({
 			kind: 'two-factor-reset',
 			actorUserId: admin.id,

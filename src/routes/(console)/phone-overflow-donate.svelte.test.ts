@@ -19,15 +19,7 @@ import {
  */
 
 vi.mock('$app/navigation', () => ({ refreshAll: () => Promise.resolve(), goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-	page: {
-		url: new URL('https://bmuster.example-company.com.au/'),
-		route: { id: '/(console)' },
-		params: {},
-		status: 200,
-		error: null
-	}
-}));
+vi.mock('$app/state', () => import('#tests/helpers/console-page-state.ts'));
 
 const READY: Record<DonateWording, string> = {
 	first: 'please consider a small donation',

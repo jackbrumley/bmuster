@@ -266,8 +266,8 @@ describe('changing your own password (SPEC-PHONE-SESSIONS part G)', () => {
 	it('PS19: with the current one it changes, ends every other console session and keeps this one', async () => {
 		const { database, ada, here, elsewhere, change, signsInWith } = await setUpOwn(PASSWORD);
 		expect((await change(given(PASSWORD))).kind).toBe('done');
-		expect(findSession(database, here, NOW).kind).toBe('active');
-		expect(findSession(database, elsewhere, NOW).kind).toBe('none');
+		expect(findSession(database, here, true, NOW).kind).toBe('active');
+		expect(findSession(database, elsewhere, true, NOW).kind).toBe('none');
 		expect(await signsInWith(PASSWORD)).toBe('refused');
 		expect(await signsInWith(NEW)).not.toBe('refused');
 		expect(
@@ -283,7 +283,7 @@ describe('changing your own password (SPEC-PHONE-SESSIONS part G)', () => {
 			expect(await change(given('wrong password'))).toMatchObject({ status: 403 });
 		}
 		expect(await change(given(PASSWORD))).toMatchObject({ kind: 'refused', status: 429 });
-		expect(findSession(database, elsewhere, NOW).kind).toBe('active');
+		expect(findSession(database, elsewhere, true, NOW).kind).toBe('active');
 		expect(listAudit(database, 20).some((entry) => entry.kind === 'user-password-set')).toBe(false);
 	});
 
@@ -297,7 +297,7 @@ describe('changing your own password (SPEC-PHONE-SESSIONS part G)', () => {
 
 		const soon = await setUpOwn(null);
 		expect((await soon.change({ kind: 'none-set' }, NOW + 10 * MINUTE)).kind).toBe('done');
-		expect(findSession(soon.database, soon.elsewhere, NOW + 10 * MINUTE).kind).toBe('none');
+		expect(findSession(soon.database, soon.elsewhere, true, NOW + 10 * MINUTE).kind).toBe('none');
 	});
 
 	it('PS19: a change made while the current one was being checked wins', async () => {

@@ -16,6 +16,7 @@ import {
 	shareLinkPause
 } from '../services/share-links/share-link-limits.ts';
 import { resolveShareToken, type GuestGrant } from '../services/share-links/share-links.ts';
+import { noteRefusal } from '../services/limits/refusals.ts';
 import { sessionRelay } from '../services/sessions/relay.ts';
 import { apiRefusal, type SessionContext } from './checks.ts';
 import { mcpRefusal, oauthRefusal, type McpContext, type OAuthContext } from './mcp-checks.ts';
@@ -58,6 +59,7 @@ function guestRefusal(
 	const address = event.getClientAddress();
 	const now = Date.now();
 	if (shareLinkPause(database, address, now).kind === 'paused') {
+		noteRefusal({ address, kind: 'address-paused', path: '/s/…', harmless: false });
 		return Response.json({ message: PAUSED_MESSAGE }, { status: 429 });
 	}
 	const resolved = resolveShareToken(database, sessionRelay(), event.params.token, now);

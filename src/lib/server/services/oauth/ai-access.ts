@@ -4,7 +4,7 @@ import { machineIdsWith } from '../access/access.ts';
 import { readAiReach } from '../access/ai-reach.ts';
 import { listMachineGroups, listUserGroups } from '../access/groups.ts';
 import { listAccessRules } from '../access/rules.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
+import { findUserById, toConsoleUser, mayAct } from '../users/users.ts';
 import { readMcpSettings } from './mcp-settings.ts';
 
 /**
@@ -19,7 +19,7 @@ export function aiAccessView(database: Queryable): AiAccessView {
 	}
 	const people = group.memberIds.flatMap((id) => {
 		const row = findUserById(database, id);
-		if (row?.disabledAt !== null) {
+		if (!mayAct(row)) {
 			return [];
 		}
 		const user = toConsoleUser(row);

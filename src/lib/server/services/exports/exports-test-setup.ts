@@ -1,3 +1,4 @@
+import { openSocket } from '#tests/helpers/live-socket.ts';
 import { machinesExportQuerySchema } from '#lib/schemas/exports/exports.ts';
 import { grantAccess } from '#tests/helpers/access.ts';
 import { enrolFakeAgent, testDatabase } from '#tests/helpers/fake-agent.ts';
@@ -24,7 +25,7 @@ function named(database: AppDatabase, adminId: string, enrolledAt: number, name:
 
 /**
  * Ada (admin) and Pat (member). Three machines: Reception PC and Build server
- * checked in now, Office laptop a day ago (offline). Pat sees the first two
+ * connected now, Office laptop last seen a day ago (offline). Pat sees the first two
  * through the Front desk group and rule.
  */
 export async function setUp() {
@@ -38,6 +39,8 @@ export async function setUp() {
 	const reception = named(database, admin.id, NOW, 'Reception PC');
 	const build = named(database, admin.id, NOW, 'Build server');
 	const laptop = named(database, admin.id, NOW - DAY, 'Office laptop');
+	openSocket(database, reception, null, NOW);
+	openSocket(database, build, null, NOW);
 	grantAccess(database, {
 		adminId: admin.id,
 		name: 'Front desk',

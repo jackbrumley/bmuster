@@ -17,7 +17,7 @@ const alerts = (count: number): SecurityAlertView[] =>
 describe('security alerts in the console (SPEC-SECURITY-HARDENING A9)', () => {
 	it('SH9: shows the newest three, who made them, and how many more', async () => {
 		const screen = await render(SecurityAlertsNotice, { alerts: alerts(5) });
-		await expect.element(screen.getByText('Security changes were made')).toBeVisible();
+		await expect.element(screen.getByText('Security alerts')).toBeVisible();
 		await expect.element(screen.getByText(/Person 0 was made an admin/)).toBeVisible();
 		await expect.element(screen.getByText(/Person 2 was made an admin/)).toBeVisible();
 		expect(screen.getByText(/Person 3 was made an admin/).query()).toBeNull();

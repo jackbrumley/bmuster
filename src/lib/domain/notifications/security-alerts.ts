@@ -1,4 +1,46 @@
+import { refusalLabel, type RefusalKind } from '../security/address-blocking.ts';
 import type { ConsoleRole } from '../users/user.ts';
+
+/** What a stranger did, or may have done (SPEC-SECURITY-TAB 5). Each kind has its own switch. */
+export type AttackAlert =
+	| { kind: 'sign-in-paused'; email: string; by: 'email' | 'address' }
+	| {
+			kind: 'address-blocked';
+			address: string;
+			reason: RefusalKind;
+			minutes: number;
+			/** Watch only: nothing was refused. */
+			watched: boolean;
+	  }
+	| { kind: 'new-device'; person: string }
+	| { kind: 'attack-burst'; refusals: number };
+
+function minutesText(minutes: number): string {
+	if (minutes < 60) {
+		return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`;
+	}
+	const hours = Math.round(minutes / 60);
+	return hours === 1
+		? '1 hour'
+		: hours <= 24
+			? `${String(hours)} hours`
+			: `${String(hours / 24)} days`;
+}
+
+function attackText(alert: AttackAlert): string {
+	switch (alert.kind) {
+		case 'sign-in-paused':
+			return alert.by === 'email'
+				? `Sign-in for ${alert.email} is paused after too many wrong tries.`
+				: `Sign-in from one address is paused after too many wrong tries. The last one was for ${alert.email}.`;
+		case 'address-blocked':
+			return `${alert.address} ${alert.watched ? 'would have been' : 'is'} blocked for ${minutesText(alert.minutes)}. Reason: ${refusalLabel(alert.reason).toLowerCase()}.`;
+		case 'new-device':
+			return `${alert.person} signed in with a new device.`;
+		case 'attack-burst':
+			return `The server refused ${String(alert.refusals)} requests within 10 minutes.`;
+	}
+}
 
 /**
  * The security changes every admin is told about (SPEC-SECURITY-HARDENING A9). Browser-safe.
@@ -11,7 +53,14 @@ export type SecurityChange =
 	| { kind: 'two-factor-reset' | 'two-factor-turned-off' | 'password-reset'; person: string }
 	| { kind: 'provider-added' | 'provider-changed' | 'provider-deleted'; provider: string }
 	/** Settings by the name their page shows; never their values, which may be secret. */
-	| { kind: 'settings-changed'; settings: readonly string[] };
+	| { kind: 'settings-changed'; settings: readonly string[] }
+	| { kind: 'risky-action'; person: string; rule: string; machines: string; held: boolean }
+	| { kind: 'account-paused'; person: string; reason: string }
+	/** The last admin who can act is never paused: their sessions end instead. */
+	| { kind: 'account-signed-out'; person: string; reason: string }
+	| { kind: 'account-resumed'; person: string }
+	/** `unreported`: how many more there were since the last alert of this kind. */
+	| { kind: 'attack'; alert: AttackAlert; unreported: number };
 
 /** What happened, in one sentence. */
 export function securityChangeText(change: SecurityChange): string {
@@ -42,6 +91,18 @@ export function securityChangeText(change: SecurityChange): string {
 			return `The sign-in provider ${change.provider} was deleted.`;
 		case 'settings-changed':
 			return `${change.settings.length === 1 ? 'A setting' : 'Settings'} changed: ${change.settings.join(', ')}.`;
+		case 'risky-action':
+			return `${change.person} set off the rule “${change.rule}” (${change.machines}). ${change.held ? 'It waits on the Approvals page for another admin.' : 'It was recorded, not stopped.'}`;
+		case 'account-paused':
+			return `The account of ${change.person} is paused. ${change.reason}`;
+		case 'account-signed-out':
+			return `${change.person} was signed out everywhere. ${change.reason} It is the only admin who can act, so it was not paused.`;
+		case 'account-resumed':
+			return `The account of ${change.person} can work again.`;
+		case 'attack':
+			return change.unreported === 0
+				? attackText(change.alert)
+				: `${attackText(change.alert)} Since the last alert like this there ${change.unreported === 1 ? 'was 1 more' : `were ${String(change.unreported)} more`}.`;
 	}
 }
 

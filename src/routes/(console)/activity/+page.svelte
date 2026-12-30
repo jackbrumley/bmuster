@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { resolve } from '$app/paths';
 	import {
 		IconAdjustments,
@@ -67,6 +68,7 @@
 	 * about machines they can see (SPEC-ACCESS A6).
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	/** Everything the person may read, with local times in this browser's time zone (X7). */
 	const exportHref = $derived(
@@ -81,11 +83,26 @@
 	function iconFor(kind: AuditKind): typeof IconUser {
 		switch (kind) {
 			case 'setup':
+			case 'from-newer-version':
 				return IconRocket;
 			case 'sign-in':
+			case 'new-device':
 				return IconLogin2;
 			case 'sign-in-failed':
+			case 'address-always-blocked':
+			case 'account-paused':
+			case 'risky-action-noticed':
+			case 'risky-action-held':
+			case 'risky-action-denied':
+			case 'risky-action-expired':
 				return IconShieldX;
+			case 'address-always-allowed':
+			case 'address-rule-removed':
+			case 'address-unblocked':
+			case 'account-resumed':
+			case 'risky-action-approved':
+			case 'risk-rule-changed':
+				return IconShieldLock;
 			case 'sign-out':
 				return IconLogout;
 			case 'user-added':
@@ -316,7 +333,8 @@
 				<p class="what">{sentence.text}</p>
 				{#if Date.parse(sentence.sentIso) - Date.parse(entry.atIso) > REPORTED_LATE_MS}
 					<p class="detail">
-						Reported by the agent {formatRelative(sentence.sentIso, data.now)}, after it was offline
+						Reported by the agent {formatRelative(sentence.sentIso, clock.now)}, after it was
+						offline
 					</p>
 				{/if}
 			{:else if sentence.kind === 'machine'}
@@ -334,7 +352,7 @@
 				{/if}
 			{/if}
 		</div>
-		<time datetime={entry.atIso}>{formatRelative(entry.atIso, data.now)}</time>
+		<time datetime={entry.atIso}>{formatRelative(entry.atIso, clock.now)}</time>
 	</ListRow>
 {/snippet}
 

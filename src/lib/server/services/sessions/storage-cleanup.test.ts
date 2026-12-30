@@ -6,7 +6,7 @@ import { cleanupStartRequestSchema } from '#lib/schemas/storage/cleanup.ts';
 import type { CleanupItemProgress, CleanupRun } from '#lib/domain/storage/cleanup.ts';
 import { storageCleanups } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
-import { recordCleanupResult } from '../machines/storage-cleanups.ts';
+import { recordCleanupResult, unfinishedCleanup } from '../machines/storage-cleanups.ts';
 import { requestRescan } from './storage.ts';
 import { cleanupSizes, cleanupStatus, startCleanup } from './storage-cleanup.ts';
 
@@ -112,6 +112,18 @@ describe('a clean-up run (SPEC-STORAGE S19)', () => {
 			kind: 'storage-cleanup-started',
 			detail: { items: 'Old files in /var/tmp, System journal over 200 MB' }
 		});
+	});
+
+	it('LV4: everyone who opens the machine sees that a clean-up runs, until its result is known', async () => {
+		const { database, admin, machineId, relay, context } = await setUpFiles();
+		const agent = fakeAgent(relay, machineId);
+		expect(unfinishedCleanup(database, machineId)).toBeNull();
+		const started = await startCleanup(context(admin), ['old-var-tmp'], {});
+		if (started.kind !== 'ok') throw new Error(started.message);
+		expect(unfinishedCleanup(database, machineId)).toBe(started.value.runId);
+		agent.state.cleanupRun = finished(started.value.runId);
+		await cleanupStatus(context(admin));
+		expect(unfinishedCleanup(database, machineId)).toBeNull();
 	});
 
 	it('passes on the machine refusing a second clean-up, and records nothing', async () => {

@@ -16,6 +16,14 @@ describe('server settings (S16)', () => {
 			'localNetworkMode',
 			'twoFactorSignIn',
 			'providerTwoFactor',
+			'addressBlocking',
+			'alertSignInPaused',
+			'alertAddressBlocked',
+			'alertNewDevice',
+			'alertAttackBurst',
+			'riskyActions',
+			'pauseAfterHeldActions',
+			'pauseAfterMachines',
 			'organisationName',
 			'scamImpersonators',
 			'scamReportAdvice'
@@ -32,6 +40,9 @@ describe('server settings (S16)', () => {
 		expect(getSetting(database, 'defaultConsent')).toBe('unattended');
 		expect(getSetting(database, 'connectedNotice')).toBe(true);
 		expect(getSetting(database, 'localNetworkMode')).toBe(false);
+		// SPEC-SECURITY-TAB 3, SPEC-RISKY-ACTIONS decision 6: an update only watches.
+		expect(getSetting(database, 'addressBlocking')).toBe('watch');
+		expect(getSetting(database, 'riskyActions')).toBe('watch');
 		expect(SETTING_DEFINITIONS.localNetworkMode).toMatchObject({
 			label: 'Local network mode',
 			section: 'security',

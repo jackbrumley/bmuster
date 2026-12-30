@@ -239,6 +239,13 @@
       "when": 1798607559477,
       "tag": "0033_challenge_method",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798613815069,
+      "tag": "0034_security_tab",
+      "breakpoints": true
     }
   ]
 }

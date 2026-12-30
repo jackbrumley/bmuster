@@ -118,7 +118,11 @@ function gather(database: Queryable, machineId: string, sinceMs: number): Map<st
 	return all;
 }
 
-function view(session: Building, names: Map<string, string>): MachineSessionView {
+function view(
+	session: Building,
+	names: Map<string, string>,
+	isRunning: (sessionId: string) => boolean
+): MachineSessionView {
 	const { opened, ended, timeline } = session;
 	const startedIso =
 		opened?.at.toISOString() ??
@@ -136,12 +140,18 @@ function view(session: Building, names: Map<string, string>): MachineSessionView
 						kind: 'known',
 						userName:
 							opened.actorUserId === null
-								? 'Unknown'
+								? (opened.detail['guest'] ?? 'Unknown')
 								: (names.get(opened.actorUserId) ?? 'Unknown'),
 						openedIso: opened.at.toISOString(),
 						ended:
 							ended === undefined
-								? { kind: 'running' }
+								? isRunning(session.sessionId)
+									? { kind: 'running' }
+									: {
+											kind: 'ended',
+											endedIso: opened.at.toISOString(),
+											how: 'How it ended was not recorded'
+										}
 								: {
 										kind: 'ended',
 										endedIso: ended.at.toISOString(),
@@ -159,7 +169,9 @@ export function readMachineSessions(
 	reader: Reader,
 	machineId: string,
 	filter: { since: string | null; limit: number },
-	now: number
+	now: number,
+	/** What runs now, from the relay that runs it: a missing entry does not mean it still does. */
+	isRunning: (sessionId: string) => boolean
 ): MachineSessionView[] | undefined {
 	const machine = database
 		.select({ name: machines.name })
@@ -180,7 +192,7 @@ export function readMachineSessions(
 		)
 	);
 	const sessions = gathered
-		.map((session) => view(session, names))
+		.map((session) => view(session, names, isRunning))
 		.sort((a, b) => b.startedIso.localeCompare(a.startedIso))
 		.slice(0, filter.limit);
 	recordAudit(

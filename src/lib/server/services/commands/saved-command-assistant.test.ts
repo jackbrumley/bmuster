@@ -362,6 +362,7 @@ describe('checked again at each machine’s turn (SC19)', () => {
 			startedAt: setup.clock.now,
 			timeoutMs: 30_000,
 			rerunOf: null,
+			heldRule: null,
 			origin: { kind: 'pre-approved', grantId: setup.pat.grantId, reason: '' },
 			saved: {
 				kind: 'saved',

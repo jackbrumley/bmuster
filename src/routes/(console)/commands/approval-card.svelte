@@ -1,19 +1,19 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { recheckAsk } from '#lib/domain/auth/sign-in-check.ts';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { IconAlertTriangle, IconRobot } from '@tabler/icons-svelte-runes';
+	import { IconAlertTriangle, IconRobot, IconUser } from '@tabler/icons-svelte-runes';
 	import {
 		ASSISTANT_RUN_LIMITS,
 		commandPieces,
-		commandWarnings,
 		hasBidiControls,
 		markedCount,
 		type ApprovalMachine,
 		type ApprovalView
 	} from '#lib/domain/commands/assistant-runs.ts';
 	import { COMMAND_LIMITS, commandShellLabel } from '#lib/domain/commands/commands.ts';
+	import { commandWarnings } from '#lib/domain/risk/command-hints.ts';
 	import { decidedReplySchema } from '#lib/schemas/commands/approvals.ts';
 	import { commandScriptSchema } from '#lib/schemas/commands/commands.ts';
 	import Button from '#lib/ui/button.svelte';
@@ -29,7 +29,7 @@
 	import { apiRequest } from '#lib/utils/api-client.ts';
 
 	/**
-	 * An AI assistant's request, as the person who decides it reads it (SPEC-MCP 11.1, M25): the
+	 * An AI assistant's request, or a command a risky-action rule holds, as the person who decides it reads it (SPEC-MCP 11.1, M25): the
 	 * machines and shell in a band above the command, who asked and through which assistant, the
 	 * assistant's reason as its own words, and the exact command in full with every invisible or
 	 * unusual character made visible. Approve stays disabled for 2 s after the card appears or
@@ -47,13 +47,13 @@
 	let error = $state<string | undefined>(undefined);
 	let busy = $state(false);
 	let armed = $state(false);
-	let elapsed = $state(0);
+	const clock = new ServerClock(() => now, 1000);
 
 	const shown = $derived(mode === 'edit' ? draft : view.command);
 	const shownLimit = $derived(mode === 'edit' ? Number(limit) : view.timeoutMs);
 	const pieces = $derived(commandPieces(shown));
 	const marked = $derived(markedCount(pieces));
-	const warnings = $derived(commandWarnings(shown));
+	const warnings = $derived(commandWarnings(shown, view.osFamily));
 	const lines = $derived(shown.split('\n').length);
 	const characters = $derived(Array.from(shown).length);
 	const runsAs = $derived(view.osFamily === 'windows' ? 'SYSTEM' : 'root');
@@ -79,16 +79,7 @@
 		};
 	});
 
-	onMount(() => {
-		const tick = setInterval(() => {
-			elapsed += 1000;
-		}, 1000);
-		return () => {
-			clearInterval(tick);
-		};
-	});
-
-	const remaining = $derived(Math.max(0, Date.parse(view.expiresIso) - (now + elapsed)));
+	const remaining = $derived(Math.max(0, Date.parse(view.expiresIso) - clock.now));
 	const remainingText = $derived(
 		remaining === 0
 			? 'Expired'
@@ -115,7 +106,7 @@
 			case 'runs':
 				return 'Online';
 			case 'offline':
-				return 'Offline now';
+				return 'Not online now';
 			case 'agent-too-old':
 				return 'Agent too old: skipped';
 		}
@@ -195,7 +186,9 @@
 		});
 		busy = false;
 		showToast(
-			result.ok ? 'Denied. Nothing ran; the assistant is told.' : result.message,
+			result.ok
+				? `Denied. Nothing ran; ${view.assistant === null ? view.requestedBy : 'the assistant'} is told.`
+				: result.message,
 			result.ok ? 'success' : 'error'
 		);
 		await refreshAll();
@@ -229,12 +222,17 @@
 				</p>
 			</div>
 			<p class="who">
-				<IconRobot size={16} stroke={1.75} />
-				<span
-					>{view.requestedBy} via {view.assistant} ({view.verified
-						? 'verified'
-						: 'unverified'})</span
-				>
+				{#if view.assistant === null}
+					<IconUser size={16} stroke={1.75} />
+					<span>{view.requestedBy}</span>
+				{:else}
+					<IconRobot size={16} stroke={1.75} />
+					<span
+						>{view.requestedBy} via {view.assistant} ({view.verified
+							? 'verified'
+							: 'unverified'})</span
+					>
+				{/if}
 			</p>
 			<p class="meta">
 				Asked {new Date(view.requestedIso).toLocaleString('en-AU')} · {remainingText}
@@ -247,6 +245,15 @@
 				</figure>
 			{/if}
 		</Panel>
+
+		{#if view.held !== null}
+			<Notice tone="warning" title="Held by the rule “{view.held.name}”">
+				<p>
+					{view.held.reason} Approve it only if you know why {view.requestedBy} needs it. Ask them if
+					you are not sure: someone else may be using their account.
+				</p>
+			</Notice>
+		{/if}
 
 		<Panel heading="The command" actions={undefined} tone="normal" padding="normal">
 			<div class="command-block">
@@ -294,7 +301,9 @@
 				{/if}
 				{#if mode === 'deny'}
 					<TextField
-						label="Note for the assistant (optional)"
+						label="Note for {view.assistant === null
+							? view.requestedBy
+							: 'the assistant'} (optional)"
 						name="note"
 						type="multiline"
 						autocomplete="off"
@@ -346,7 +355,7 @@
 					>Deny</Button
 				>
 				<span class="right">
-					{#if canApprove && view.saved.kind === 'none'}
+					{#if canApprove && view.saved.kind === 'none' && view.held === null}
 						<Button variant="secondary" size="compact" type="button" onclick={startEdit}
 							>Edit</Button
 						>

@@ -1,5 +1,6 @@
 import { error, type RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
+import { noteRefused } from './note-refusal.ts';
 import { refuseRequest } from './refuse-request.ts';
 
 /**
@@ -41,7 +42,12 @@ function tooLarge(): unknown {
 }
 
 /** A body sent without saying how long it is, cut off once it passes the limit. */
-function capped(request: Request, body: ReadableStream<Uint8Array>, limit: number): Request {
+function capped(
+	request: Request,
+	body: ReadableStream<Uint8Array>,
+	limit: number,
+	passed: () => void
+): Request {
 	let seen = 0;
 	const init: RequestInit & { duplex: 'half' } = {
 		body: body.pipeThrough(
@@ -49,6 +55,7 @@ function capped(request: Request, body: ReadableStream<Uint8Array>, limit: numbe
 				transform(chunk, controller) {
 					seen += chunk.byteLength;
 					if (seen > limit) {
+						passed();
 						controller.error(tooLarge());
 					} else {
 						controller.enqueue(chunk);
@@ -71,10 +78,19 @@ function withinLimit(event: RequestEvent): boolean {
 	const { body } = event.request;
 	if (body !== null) {
 		// Read-only to our own code, like the client address (client-address.ts).
-		Object.defineProperty(event, 'request', { value: capped(event.request, body, limit) });
+		Object.defineProperty(event, 'request', {
+			value: capped(event.request, body, limit, () => {
+				noteRefused(event, 'too-large');
+			})
+		});
 	}
 	return true;
 }
 
-export const bodyLimit: Handle = ({ event, resolve }) =>
-	withinLimit(event) ? resolve(event) : refuseRequest(event, 413, TOO_LARGE);
+export const bodyLimit: Handle = ({ event, resolve }) => {
+	if (withinLimit(event)) {
+		return resolve(event);
+	}
+	noteRefused(event, 'too-large');
+	return refuseRequest(event, 413, TOO_LARGE);
+};

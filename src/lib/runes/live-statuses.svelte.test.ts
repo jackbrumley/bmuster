@@ -27,7 +27,7 @@ describe('live machine status in the browser (SPEC-PRESENCE)', () => {
 	});
 
 	it('P12: a page shown again after being hidden reloads once and opens a fresh feed', () => {
-		const refresh = vi.fn(() => Promise.resolve());
+		const refresh = vi.fn();
 		const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 		const stop = new LiveStatuses().connect('/api/machines/events', refresh);
 		const first = feed();
@@ -55,7 +55,7 @@ describe('live machine status in the browser (SPEC-PRESENCE)', () => {
 	});
 
 	it('P12: the network coming back reloads once and opens a fresh feed', () => {
-		const refresh = vi.fn(() => Promise.resolve());
+		const refresh = vi.fn();
 		const stop = new LiveStatuses().connect('/api/machines/events', refresh);
 		window.dispatchEvent(new Event('online'));
 		expect(refresh).toHaveBeenCalledOnce();
@@ -67,7 +67,7 @@ describe('live machine status in the browser (SPEC-PRESENCE)', () => {
 	it('P12: a feed opened again after a refusal takes over from the fallback timer', () => {
 		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 		try {
-			const refresh = vi.fn(() => Promise.resolve());
+			const refresh = vi.fn();
 			vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 			const stop = new LiveStatuses().connect('/api/machines/events', refresh);
 			feed().refuse();

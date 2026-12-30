@@ -2,6 +2,7 @@ import {
 	emptyCounts,
 	firstLine,
 	requesterText,
+	type RunDecision,
 	type RunOrigin,
 	type CommandScript,
 	type RunMachineOutput,
@@ -16,6 +17,7 @@ import type { Queryable } from '../../database/connection.ts';
 import { assistantLabel } from '#lib/domain/mcp/mcp.ts';
 import { visibleMachineIds } from '../access/access.ts';
 import { findGrant } from '../oauth/grants.ts';
+import { ruleText } from '../risk/risk-rules.ts';
 import { findUserById } from '../users/users.ts';
 import {
 	findRun,
@@ -78,16 +80,12 @@ export function originOf(
 	run: RunRow,
 	scripts: readonly ScriptRow[]
 ): RunOrigin {
-	if (run.requester === 'person' || run.oauthGrantId === null) {
-		return { kind: 'person' };
-	}
-	const grant = findGrant(database, run.oauthGrantId);
 	const decidedBy =
 		run.decidedBy === null ? '' : (findUserById(database, run.decidedBy)?.name ?? '');
 	const decidedIso = (run.decidedAt ?? run.startedAt).toISOString();
 	const script = scripts.find((row) => row.runId === run.id);
 	const requestedCommand = script?.requestedCommand ?? null;
-	const decision = ((): Extract<RunOrigin, { kind: 'assistant' }>['decision'] => {
+	const decision = ((): RunDecision => {
 		if (run.preApproved) {
 			return { kind: 'pre-approved' };
 		}
@@ -119,6 +117,13 @@ export function originOf(
 				};
 		}
 	})();
+	if (run.requester === 'person' || run.oauthGrantId === null) {
+		return {
+			kind: 'person',
+			held: run.heldRule === null ? null : { rule: ruleText(database, run.heldRule).name, decision }
+		};
+	}
+	const grant = findGrant(database, run.oauthGrantId);
 	return {
 		kind: 'assistant',
 		assistant: grant === undefined ? 'an AI assistant' : assistantLabel(grant.assistant),

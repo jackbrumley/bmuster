@@ -4,7 +4,7 @@
  * and the words for them. Only item ids from the fixed list (SPEC-STORAGE 11.2) are ever asked for.
  */
 import type { SignInCheck } from '#lib/domain/auth/sign-in-check.ts';
-import type { OsFamily } from '#lib/domain/machines/machine.ts';
+import type { MachineStatus, OsFamily } from '#lib/domain/machines/machine.ts';
 import { formatBytes } from '#lib/utils/format.ts';
 import { cleanupLabel, type CleanupItemSize } from './cleanup.ts';
 
@@ -53,7 +53,7 @@ export type CleanupRequestState =
 /** A clean-up request as its approval card shows it (M54). */
 export type CleanupApprovalView = {
 	requestId: string;
-	machine: { id: string; name: string; osFamily: OsFamily; online: boolean };
+	machine: { id: string; name: string; osFamily: OsFamily; status: MachineStatus };
 	requestedBy: string;
 	assistant: string;
 	verified: boolean;

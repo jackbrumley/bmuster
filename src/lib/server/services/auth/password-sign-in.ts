@@ -6,6 +6,7 @@ import type { SignInClient } from './client.ts';
 import { verifyDecoy, verifyPassword } from './passwords.ts';
 import type { StartedSession } from './sessions.ts';
 import { startChallenge, type StartedChallenge } from './sign-in-challenges.ts';
+import { notePaused } from './paused-attempts.ts';
 import { countAttempt, forgetAttempt, PAUSED, pauseAudited } from './sign-in-limits.ts';
 import { finishSignIn, secondStepFor } from './sign-in-steps.ts';
 
@@ -33,6 +34,7 @@ export async function signInWithPassword(
 	const email = attempt.email.trim().toLowerCase();
 	const attempted = countAttempt(database, { email, address: client.ip, counter: 'sign-in' }, now);
 	if (attempted.kind === 'paused') {
+		notePaused(database, { email, ip: client.ip, counter: 'sign-in' }, attempted, now);
 		if (!pauseAudited(database, { email, address: client.ip }, attempted)) {
 			recordAudit(
 				database,

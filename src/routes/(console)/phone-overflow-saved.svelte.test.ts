@@ -58,7 +58,7 @@ vi.mock('$app/navigation', () => ({
 	refreshAll: () => Promise.resolve(),
 	goto: vi.fn()
 }));
-vi.mock('$app/state', () => ({ page }));
+vi.mock('$app/state', () => ({ navigating: { to: null }, page }));
 
 const COMMAND: SavedCommandView = {
 	id: SAVED_ID,

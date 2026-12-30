@@ -9,6 +9,10 @@ import { askingFirst, asksFirstMessage, permissionsFor } from '../access/access.
 import { signInCheck } from '../auth/recent-sign-in.ts';
 import { findGrant } from '../oauth/grants.ts';
 import { listCleanupApprovals } from '../sessions/cleanup-approval-views.ts';
+import { expireFileActions } from '../risk/decide-file-action.ts';
+import { pendingFileActionsFor } from '../risk/held-files.ts';
+import { ruleText } from '../risk/risk-rules.ts';
+import { proofForHeld } from '../risk/second-admin.ts';
 import { approvalSummaries, pendingFor } from './approvers.ts';
 import { expirePendingRuns } from './assistant-pending.ts';
 import { machinePlans } from './assistant-runs.ts';
@@ -30,9 +34,11 @@ type ViewContext = Pick<CommandContext, 'database' | 'runner' | 'user' | 'sessio
  */
 export function listApprovals(context: ViewContext): ApprovalSummary[] {
 	expirePendingRuns(context);
+	expireFileActions(context.database, context.now);
 	return [
 		...approvalSummaries(context.database, pendingFor(context.database, context.user)),
-		...listCleanupApprovals(context.database, context.user, context.now)
+		...listCleanupApprovals(context.database, context.user, context.now),
+		...pendingFileActionsFor(context.database, context.user)
 	].sort((a, b) => b.requestedIso.localeCompare(a.requestedIso));
 }
 
@@ -55,38 +61,55 @@ export function approvalViewFor(context: ViewContext, runId: string): ApprovalVi
 			)
 	);
 	const asking = askingFirst(context.database, context.user, machineIds, ['run-commands']);
+	const proof =
+		run.heldRule === null
+			? undefined
+			: proofForHeld(context.database, context.user, {
+					requesterId: run.startedBy,
+					askedAt: run.startedAt.getTime()
+				});
 	const decide: ApprovalDecide =
-		lacking.length > 0
-			? {
-					kind: 'no',
-					why: `You cannot run commands on ${lacking.map((plan) => plan.name).join(', ')}, so someone else must approve it. You can still deny it.`
-				}
-			: asking.length > 0
-				? {
-						kind: 'no',
-						why: asksFirstMessage(
-							plans
-								.filter((plan) => asking.includes(plan.id))
-								.map((plan) => plan.name)
-								.join(', ')
-						)
-					}
-				: {
-						kind: 'yes',
-						signIn: signInCheck(
-							context.database,
-							context.sessionToken,
-							context.user.id,
-							COMMAND_LIMITS.recentSignInMs,
-							context.now
-						)
-					};
+		proof?.kind === 'refused'
+			? { kind: 'no', why: proof.message }
+			: proof?.kind === 'new-code'
+				? { kind: 'yes', signIn: { kind: 'code' } }
+				: lacking.length > 0
+					? {
+							kind: 'no',
+							why: `You cannot run commands on ${lacking.map((plan) => plan.name).join(', ')}, so someone else must approve it. You can still deny it.`
+						}
+					: asking.length > 0
+						? {
+								kind: 'no',
+								why: asksFirstMessage(
+									plans
+										.filter((plan) => asking.includes(plan.id))
+										.map((plan) => plan.name)
+										.join(', ')
+								)
+							}
+						: {
+								kind: 'yes',
+								signIn: signInCheck(
+									context.database,
+									context.sessionToken,
+									context.user.id,
+									COMMAND_LIMITS.recentSignInMs,
+									context.now
+								)
+							};
 	const grant =
 		run.oauthGrantId === null ? undefined : findGrant(context.database, run.oauthGrantId);
 	return {
 		runId,
 		requestedBy: run.startedByName,
-		assistant: grant === undefined ? 'an AI assistant' : assistantLabel(grant.assistant),
+		assistant:
+			run.requester === 'person'
+				? null
+				: grant === undefined
+					? 'an AI assistant'
+					: assistantLabel(grant.assistant),
+		held: run.heldRule === null ? null : ruleText(context.database, run.heldRule),
 		verified: grant?.assistant.identity.kind === 'verified',
 		reason: run.reason ?? '',
 		requestedIso: run.startedAt.toISOString(),

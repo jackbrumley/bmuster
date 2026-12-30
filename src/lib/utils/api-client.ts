@@ -193,8 +193,8 @@ function sendUpload<Reply>(options: ApiUpload<Reply>): Promise<Sent<Reply>> {
 /**
  * Listens to a server-sent event stream (EventSource): each `event` is parsed
  * with its zod contract (anything else is ignored). The browser reconnects a
- * dropped stream by itself; `onReconnect` runs when it is back, since events
- * sent meanwhile were missed. `onFailure` runs when the stream cannot be had
+ * dropped stream by itself; `onOpen` says when it is there, and whether it was
+ * there before, since events sent in a break were missed. `onFailure` runs when the stream cannot be had
  * at all (no EventSource, or a refusal such as a signed-out session), so the
  * caller can fall back to polling. Returns the stop.
  */
@@ -203,7 +203,7 @@ export function apiEvents<Event>(options: {
 	event: string;
 	reply: z.ZodType<Event>;
 	onEvent: (event: Event) => void;
-	onReconnect: () => void;
+	onOpen: (again: boolean) => void;
 	onFailure: () => void;
 }): () => void {
 	if (typeof EventSource === 'undefined') {
@@ -213,9 +213,7 @@ export function apiEvents<Event>(options: {
 	const source = new EventSource(options.url);
 	let opened = false;
 	source.addEventListener('open', () => {
-		if (opened) {
-			options.onReconnect();
-		}
+		options.onOpen(opened);
 		opened = true;
 	});
 	source.addEventListener(options.event, (message) => {

@@ -14,6 +14,16 @@ import type { AppDatabase } from '../../src/lib/server/database/connection.ts';
 import { resetAdminPassword } from '../../src/lib/server/services/auth/admin-reset.ts';
 import { lanCertificateNames } from '../../src/lib/server/services/agents/local-tls.ts';
 import { setLocalNetworkModeFromHost } from '../../src/lib/server/services/agents/local-network-mode-host.ts';
+import { refusalLabel } from '../../src/lib/domain/security/address-blocking.ts';
+import { addressRangeSchema } from '../../src/lib/schemas/security/address-rules.ts';
+import { resumeAccountFromHost } from '../../src/lib/server/services/users/account-pause.ts';
+import {
+	addressActivity,
+	saveAddressRule,
+	turnBlockingOffFromHost,
+	unblockAddress
+} from '../../src/lib/server/services/security/address-rules.ts';
+import { getSetting } from '../../src/lib/server/services/settings/settings.ts';
 import { hasUsers } from '../../src/lib/server/services/users/users.ts';
 import { resetTwoFactorFromHost } from '../../src/lib/server/services/auth/two-factor-reset.ts';
 
@@ -34,21 +44,51 @@ export type HostSettings = {
 const USAGE = `Usage: bmuster-server reset-password --email <admin email>
        bmuster-server reset-two-factor --email <email>
        bmuster-server local-network-mode on|off
+       bmuster-server blocking status|off
+       bmuster-server blocking unblock|allow <address>
+       bmuster-server resume-account --email <email>
 
   reset-password     sets a new password for an enabled admin, prints it once, ends their sessions
   reset-two-factor   turns off two-factor sign-in for any account
   local-network-mode serves https with this server's own certificate (on), or http for a
                      reverse proxy (off), from the next restart
+  blocking           shows blocked addresses (status), stops all blocking (off), ends one
+                     address's block (unblock) or never blocks it again (allow); the running
+                     server follows within a few seconds
+  resume-account     lets a paused account work again; reset its password first if someone
+                     else may have it
 
 From a source checkout: npm run admin:reset -- --email <admin email>
                         npm run two-factor:reset -- --email <email>
-                        npm run local-network-mode -- on|off`;
+                        npm run local-network-mode -- on|off
+                        npm run blocking -- status
+                        npm run resume-account -- --email <email>`;
 
 type Request =
 	| { kind: 'reset-password'; email: string }
 	| { kind: 'reset-two-factor'; email: string }
 	| { kind: 'local-network-mode'; on: boolean; restart: string | undefined }
+	| { kind: 'blocking'; act: 'status' | 'off' }
+	| { kind: 'blocking-address'; act: 'unblock' | 'allow'; range: string }
+	| { kind: 'resume-account'; email: string }
 	| { kind: 'usage'; problem: string };
+
+function parseBlocking(words: readonly string[]): Request {
+	const [act, address, ...more] = words;
+	if ((act === 'status' || act === 'off') && address === undefined) {
+		return { kind: 'blocking', act };
+	}
+	if ((act === 'unblock' || act === 'allow') && address !== undefined && more.length === 0) {
+		const range = addressRangeSchema.safeParse(address);
+		return range.success
+			? { kind: 'blocking-address', act, range: range.data }
+			: { kind: 'usage', problem: range.error.issues[0]?.message ?? 'Give an address.' };
+	}
+	return {
+		kind: 'usage',
+		problem: 'Say status, off, unblock <address> or allow <address>: blocking status.'
+	};
+}
 
 function parse(argv: readonly string[]): Request {
 	let parsed;
@@ -70,7 +110,14 @@ function parse(argv: readonly string[]): Request {
 			? { kind: 'local-network-mode', on: mode === 'on', restart: values.restart }
 			: { kind: 'usage', problem: 'Say on or off: local-network-mode on.' };
 	}
-	if (command !== 'reset-password' && command !== 'reset-two-factor') {
+	if (command === 'blocking' && values.email === undefined && values.restart === undefined) {
+		return parseBlocking(extra);
+	}
+	if (
+		command !== 'reset-password' &&
+		command !== 'reset-two-factor' &&
+		command !== 'resume-account'
+	) {
 		return {
 			kind: 'usage',
 			problem: command === undefined ? 'Name a command.' : `Unknown command ${command}.`
@@ -127,6 +174,59 @@ export async function runAccountRecovery(
 					? `Two-factor sign-in is off for ${result.email}. They sign in without a code; if the server requires two-factor, they set it up again straight away.`
 					: `${result.email} did not have two-factor sign-in on; any half-finished set-up was cleared.`
 			);
+			return 0;
+		}
+		case 'blocking': {
+			const database = open();
+			if (request.act === 'off') {
+				turnBlockingOffFromHost(database, now);
+				io.out('Address blocking is off. The running server follows within a few seconds.');
+				io.out('Turn it on again in Settings, Security.');
+				return 0;
+			}
+			const { blocks, rules } = addressActivity(database, now);
+			io.out(`Address blocking: ${getSetting(database, 'addressBlocking')}`);
+			for (const block of blocks) {
+				io.out(
+					`  ${block.address}  ${block.watched ? 'would be blocked' : 'blocked'} until ${block.untilIso}  ${refusalLabel(block.reason)}`
+				);
+			}
+			for (const rule of rules) {
+				io.out(`  ${rule.range}  always ${rule.action === 'allow' ? 'allowed' : 'blocked'}`);
+			}
+			if (blocks.length + rules.length === 0) {
+				io.out('  No address is blocked, and there are no rules.');
+			}
+			return 0;
+		}
+		case 'blocking-address': {
+			const database = open();
+			const source = { kind: 'command-line' } as const;
+			const { range } = request;
+			const changed =
+				request.act === 'allow'
+					? saveAddressRule(database, source, { range, action: 'allow' }, now)
+					: unblockAddress(database, source, range, now);
+			if (changed.kind === 'refused') {
+				io.err(`blocking: ${changed.message}`);
+				return 1;
+			}
+			io.out(
+				request.act === 'allow'
+					? `${range} is always allowed, whatever it does.`
+					: `${range} is not blocked any more. If an "always blocked" rule holds it, allow it instead.`
+			);
+			io.out('The running server follows within a few seconds.');
+			return 0;
+		}
+		case 'resume-account': {
+			const result = resumeAccountFromHost(open(), request.email, now);
+			if (result.kind === 'refused') {
+				io.err(`resume-account: ${result.message}`);
+				return 1;
+			}
+			io.out(`${result.email} can work again.`);
+			io.out('If someone else may know the password, reset it now, before they come back.');
 			return 0;
 		}
 		case 'local-network-mode': {

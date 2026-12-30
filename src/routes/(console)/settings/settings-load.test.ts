@@ -6,6 +6,7 @@ import { invoke, thrown } from '#tests/helpers/mcp.ts';
 import { addTestUser } from '#tests/helpers/people.ts';
 import { arriving } from '#tests/helpers/proxied-event.ts';
 import { load } from './+page.server.ts';
+import { load as loadSecurity } from './security/+page.server.ts';
 
 async function signedIn(role: 'admin' | 'member') {
 	const user = toConsoleUser(
@@ -23,6 +24,16 @@ async function signedIn(role: 'admin' | 'member') {
 		address: '203.0.113.9'
 	};
 }
+
+describe('Settings → Security load (SPEC-SECURITY-TAB ST16)', () => {
+	it('ST16: members cannot see it (403)', async () => {
+		const as = await signedIn('member');
+		expect(await thrown(() => invoke(loadSecurity, '/settings/security', as, {}))).toEqual({
+			kind: 'error',
+			status: 403
+		});
+	});
+});
 
 describe('the Settings page load and its Recovery panel (SPEC-SERVER-INSTALL I17)', () => {
 	it('I17: members cannot see it (403)', async () => {

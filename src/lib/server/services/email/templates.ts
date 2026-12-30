@@ -195,18 +195,26 @@ export function notificationEmail(content: {
 
 /** A security change (SPEC-SECURITY-HARDENING A9), for an admin or the address an account had. */
 export function securityAlertEmail(
-	alert: { summary: string; madeBy: string; atIso: string; consoleUrl: string },
+	alert: {
+		/** Someone changed something here, or the server noticed something (SPEC-SECURITY-TAB 5). */
+		about: 'change' | 'attack';
+		summary: string;
+		madeBy: string;
+		atIso: string;
+		consoleUrl: string;
+	},
 	reader: 'admin' | 'old-address'
 ): RenderedEmail {
+	const change = alert.about === 'change';
 	return renderEmail({
-		subject: 'BMuster security change',
-		heading: 'A security change was made',
+		subject: change ? 'BMuster security change' : 'BMuster security alert',
+		heading: change ? 'A security change was made' : 'BMuster noticed something',
 		blocks: [
 			{ kind: 'paragraph', text: alert.summary },
 			{
 				kind: 'facts',
 				rows: [
-					{ label: 'Made by', value: alert.madeBy },
+					{ label: change ? 'Made by' : 'Seen from', value: alert.madeBy },
 					{ label: 'When', value: alert.atIso }
 				]
 			},
@@ -214,22 +222,57 @@ export function securityAlertEmail(
 				kind: 'paragraph',
 				text:
 					reader === 'admin'
-						? 'If nobody you know did this, check Activity in BMuster now and sign everyone else out.'
+						? change
+							? 'If nobody you know did this, check Activity in BMuster now and sign everyone else out.'
+							: 'BMuster has dealt with what it could. Look at Blocked attempts to see more.'
 						: 'If you did not expect this, tell a BMuster admin now.'
 			},
 			...(reader === 'admin'
 				? [
 						{
 							kind: 'button' as const,
-							label: 'Open Activity',
-							url: `${alert.consoleUrl}/activity`
+							label: change ? 'Open Activity' : 'Open Security',
+							url: `${alert.consoleUrl}${change ? '/activity' : '/settings/security'}`
 						}
 					]
 				: [])
 		],
 		footer:
 			reader === 'admin'
-				? 'Every BMuster admin gets these alerts. They cannot be turned off.'
+				? change
+					? 'Every BMuster admin gets these alerts. They cannot be turned off.'
+					: 'Every BMuster admin gets these alerts, one of each kind an hour. Settings, Security has a switch for each kind.'
 				: 'You are getting this because your BMuster account used this address until now.'
+	});
+}
+
+/** To the person themselves: a sign-in with a browser they have not used here (SPEC-SECURITY-TAB 6). */
+export function newDeviceEmail(facts: {
+	ip: string;
+	atIso: string;
+	consoleUrl: string;
+}): RenderedEmail {
+	return renderEmail({
+		subject: 'New sign-in to BMuster',
+		heading: 'You signed in with a new device',
+		blocks: [
+			{
+				kind: 'paragraph',
+				text: 'Someone signed in to your BMuster account with a browser it has not seen before.'
+			},
+			{
+				kind: 'facts',
+				rows: [
+					{ label: 'From', value: facts.ip },
+					{ label: 'When', value: facts.atIso }
+				]
+			},
+			{
+				kind: 'paragraph',
+				text: 'If it was you, there is nothing to do. If not, sign out everywhere on your Account page, change your password and tell an admin now.'
+			},
+			{ kind: 'button', label: 'Open Account', url: `${facts.consoleUrl}/account` }
+		],
+		footer: 'You are getting this because it is your BMuster account.'
 	});
 }

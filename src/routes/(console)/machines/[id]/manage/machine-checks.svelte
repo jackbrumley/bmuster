@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
 	import {
 		IconCircleCheck,
@@ -22,7 +23,11 @@
 	 * its reason, or not applicable. Run checks asks the agent to run them now (once a minute) and
 	 * follows until the new results arrive.
 	 */
-	let { machineId, machineName }: { machineId: string; machineName: string } = $props();
+	let {
+		machineId,
+		machineName,
+		loadedAtMs
+	}: { machineId: string; machineName: string; loadedAtMs: number } = $props();
 
 	/** After Run checks, read again this often, this many times (the whole run takes under a minute). */
 	const FOLLOW_EVERY_MS = 5000;
@@ -31,7 +36,8 @@
 	let checks = $state<MachineChecks | undefined>(undefined);
 	let failure = $state<string | undefined>(undefined);
 	let following = $state(0);
-	let now = $state(Date.now());
+	const clock = new ServerClock(() => loadedAtMs);
+	const now = $derived(clock.now);
 
 	const results: CheckResultView[] = $derived(checks?.kind === 'results' ? checks.results : []);
 	const failed = $derived(results.filter((result) => result.status === 'fail').length);
@@ -68,7 +74,6 @@
 			body: undefined,
 			reply: machineChecksSchema
 		});
-		now = Date.now();
 		if (!result.ok) {
 			failure = result.message;
 			return;
@@ -77,10 +82,13 @@
 		checks = result.data;
 	}
 
+	// With the page's own data: a colleague's run, or new results, show here too (SPEC-LIVE LV2).
+	$effect(() => {
+		if (loadedAtMs > 0) void read();
+	});
+
 	onMount(() => {
-		void read();
 		const timer = setInterval(() => {
-			now = Date.now();
 			if (following > 0) {
 				following -= 1;
 				const before = checks?.kind === 'results' ? checks.receivedIso : '';

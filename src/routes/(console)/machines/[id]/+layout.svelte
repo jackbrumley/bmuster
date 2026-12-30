@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
-	import { refreshAll } from '$app/navigation';
+	import { refreshPage } from '#lib/runes/page-refresh.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -14,8 +15,10 @@
 		IconTerminal2
 	} from '@tabler/icons-svelte-runes';
 	import OsIcon from '#lib/ui/os-icon.svelte';
+	import Notice from '#lib/ui/notice.svelte';
 	import StatusBadge from '#lib/ui/status-badge.svelte';
 	import UpdateBadge from '#lib/ui/update-badge.svelte';
+	import { checksInOnly } from '#lib/domain/machines/machine.ts';
 	import { updateBadgeLink } from '#lib/domain/machines/agent-updates.ts';
 	import TabNav from '#lib/ui/tab-nav.svelte';
 	import { MachinePresence, provideMachinePresence } from '#lib/runes/machine-presence.svelte.ts';
@@ -30,7 +33,10 @@
 		loadedAtMs: data.now
 	}));
 	provideMachinePresence(presence);
-	onMount(() => presence.connect(resolve('/api/machines/events'), refreshAll));
+	onMount(() => presence.connect(resolve('/api/machines/events'), refreshPage));
+
+	const clock = new ServerClock(() => data.now);
+	const now = $derived(Math.max(clock.now, presence.now));
 
 	const params = $derived({ id: data.machine.id });
 
@@ -76,7 +82,7 @@
 			<p>{data.machine.hostname}</p>
 		</div>
 		<div class="badges">
-			<StatusBadge status={presence.status} now={presence.now} since="shown" />
+			<StatusBadge status={presence.status} {now} since="shown" />
 			<UpdateBadge
 				state={data.machine.update}
 				link={updateBadgeLink(data.machine, data.canUpdateAgents)}
@@ -87,6 +93,16 @@
 		<p class="description">{data.machine.description}</p>
 	{/if}
 </header>
+
+{#if checksInOnly(presence.status, data.machine.lastSeenIso, now)}
+	<Notice tone="warning" title="This machine is on, but its live connection cannot get through">
+		<p>
+			It still checks in with this server, so it has power and a network. Terminal, Desktop and
+			Files need its live connection. Check that a firewall or proxy between them allows WebSockets,
+			then restart the BMuster agent on the machine.
+		</p>
+	</Notice>
+{/if}
 
 <TabNav label="Machine" {tabs} current={page.url.pathname} />
 

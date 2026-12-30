@@ -79,7 +79,11 @@ const TERMINAL: MachineSessionView = {
 describe('Manage tab: Sessions list (SPEC-DIAGNOSTICS D10)', () => {
 	it('D10: shows each session with who, outcome, timeline steps and desktop figures', async () => {
 		const fetch = serve({ sessions: [DESKTOP, TERMINAL] });
-		const screen = await render(MachineSessions, { machineId: MACHINE_ID });
+		const screen = await render(MachineSessions, {
+			machineId: MACHINE_ID,
+			runningSessions: [],
+			loadedAtMs: Date.now()
+		});
 		await expect.element(screen.getByText('Closed by the viewer')).toBeVisible();
 		await expect.element(screen.getByText(/Jack · 5 min ago/)).toBeVisible();
 		await expect
@@ -101,11 +105,19 @@ describe('Manage tab: Sessions list (SPEC-DIAGNOSTICS D10)', () => {
 
 	it('D10: says so when there are none, and shows a refusal', async () => {
 		serve({ sessions: [] });
-		const none = await render(MachineSessions, { machineId: MACHINE_ID });
+		const none = await render(MachineSessions, {
+			machineId: MACHINE_ID,
+			runningSessions: [],
+			loadedAtMs: Date.now()
+		});
 		await expect.element(none.getByText(/No sessions in the last 7 days/)).toBeVisible();
 		await none.unmount();
 		serve({ message: 'Only admins can read diagnostics.' }, 403);
-		const refused = await render(MachineSessions, { machineId: MACHINE_ID });
+		const refused = await render(MachineSessions, {
+			machineId: MACHINE_ID,
+			runningSessions: [],
+			loadedAtMs: Date.now()
+		});
 		await expect.element(refused.getByText('Only admins can read diagnostics.')).toBeVisible();
 	});
 
@@ -123,7 +135,11 @@ describe('Manage tab: Sessions list (SPEC-DIAGNOSTICS D10)', () => {
 				}
 			]
 		});
-		const screen = await render(MachineSessions, { machineId: MACHINE_ID });
+		const screen = await render(MachineSessions, {
+			machineId: MACHINE_ID,
+			runningSessions: [],
+			loadedAtMs: Date.now()
+		});
 		await screen.getByText('Timeline, 1 steps').click();
 		await expect.element(screen.getByRole('list', { name: 'Timeline' })).toBeVisible();
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);

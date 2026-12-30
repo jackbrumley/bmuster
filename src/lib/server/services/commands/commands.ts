@@ -10,6 +10,7 @@ import {
 	type SkipReason
 } from '#lib/domain/commands/commands.ts';
 import { compareAgentVersions, isAgentVersion } from '#lib/domain/machines/agent-version.ts';
+import { ASSISTANT_RUN_LIMITS } from '#lib/domain/commands/assistant-runs.ts';
 import type { OsFamily } from '#lib/domain/machines/machine.ts';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { RecheckRequest } from '#lib/schemas/auth/recheck.ts';
@@ -20,6 +21,7 @@ import { isAgentConnected } from '../agents/live-agents.ts';
 import { signInCheck } from '../auth/recent-sign-in.ts';
 import { recheckRefusal } from '../auth/recheck.ts';
 import { machineAgentFacts } from '../machines/machine-views.ts';
+import { checkCommand, pauseIfTooRisky, recordRisk } from '../risk/risk.ts';
 import { cancelPendingRun, cancelStartedRun } from './assistant-pending.ts';
 import { auditRunStarted } from './command-audit.ts';
 import type { CommandRunner } from './command-runner.ts';
@@ -237,7 +239,8 @@ export function forbiddenRefusal(
 
 /**
  * A person's run, every check passed: recorded with the machines skipped at the start and
- * their reasons, audited, and handed to the runner. A saved command's run is marked with it
+ * their reasons, audited, and handed to the runner, unless a risky-action rule holds it for
+ * another admin first (SPEC-RISKY-ACTIONS RA2). A saved command's run is marked with it
  * (SPEC-SAVED-COMMANDS SC7).
  */
 export function beginPersonRun(
@@ -251,6 +254,8 @@ export function beginPersonRun(
 	}
 ): { kind: 'started'; runId: string } {
 	const runId = crypto.randomUUID();
+	const risk = checkCommand(context.database, context.user.id, run.scripts, run.saved, context.now);
+	const held = risk.kind === 'held';
 	// Offline machines wait their turn: they may be back by then (C15).
 	const rows = run.machines.map(({ machine, reason }) =>
 		reason === undefined || reason === 'offline'
@@ -264,11 +269,31 @@ export function beginPersonRun(
 			startedAt: context.now,
 			timeoutMs: run.timeoutMs,
 			rerunOf: run.rerunOf,
-			origin: { kind: 'person' },
+			origin: held
+				? { kind: 'held', expiresAt: context.now + ASSISTANT_RUN_LIMITS.expiresMs }
+				: { kind: 'person' },
+			heldRule: held ? risk.rule.id : null,
 			saved: run.saved,
 			scripts: run.scripts,
 			machines: rows
 		});
+		if (risk.kind !== 'clear') {
+			recordRisk(
+				transaction,
+				risk,
+				{
+					id: runId,
+					userId: context.user.id,
+					way: 'command',
+					machines: run.machines.map(({ machine }) => machine),
+					ip: context.ip
+				},
+				context.now
+			);
+		}
+		if (held) {
+			return;
+		}
 		auditRunStarted(
 			transaction,
 			{
@@ -285,7 +310,13 @@ export function beginPersonRun(
 			context.now
 		);
 	});
-	context.runner.begin(runId, context.ip);
+	// Nothing held reaches a machine before another admin approves it (held-runs.ts).
+	if (!held) {
+		context.runner.begin(runId, context.ip);
+	}
+	if (risk.kind !== 'clear') {
+		pauseIfTooRisky(context.database, context.user.id, context.ip, context.now);
+	}
 	return { kind: 'started', runId };
 }
 

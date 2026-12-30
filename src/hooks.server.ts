@@ -2,11 +2,12 @@ import { dev, building } from '$app/env';
 import { sequence } from '@sveltejs/kit/hooks';
 import type { HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 // Opening the database applies migrations before the first request.
-import { startUpdateChecks } from '#lib/server/services/server-updates/live.ts';
+import { serverUpdates, startUpdateChecks } from '#lib/server/services/server-updates/live.ts';
 import { startTestChannelChecks } from '#lib/server/services/agents/test-builds-live.ts';
 import { database } from '#lib/server/database/app-database.ts';
-import { scheduleSnapshots } from '#lib/server/database/snapshots.ts';
+import { backupHealth, scheduleSnapshots } from '#lib/server/database/snapshots.ts';
 import { env } from '#lib/server/env.ts';
+import { blockedAddress } from '#lib/server/hooks/blocked-address.ts';
 import { bodyLimit } from '#lib/server/hooks/body-limit.ts';
 import { clientAddress } from '#lib/server/hooks/client-address.ts';
 import { errorReference, serverErrorHandler } from '#lib/server/hooks/handle-error.ts';
@@ -23,6 +24,13 @@ import {
 } from '#lib/server/services/agents/local-tls.ts';
 import { restorePresence } from '#lib/server/services/agents/presence.ts';
 import { applyFirstRunLocalNetworkMode, prepareFirstRun } from '#lib/server/services/auth/setup.ts';
+import { followDatabase, followFiles } from '#lib/server/services/live/changes.ts';
+import { scheduleFileActionSweeps } from '#lib/server/services/risk/decide-file-action.ts';
+import { startLogForwarding } from '#lib/server/services/security/log-forwarding.ts';
+import { startAddressGuard } from '#lib/server/services/security/address-guard.ts';
+import { onAccountStopped } from '#lib/server/services/users/account-pause.ts';
+import { setUpAt } from '#lib/server/services/users/users.ts';
+import { stopEverythingOf } from '#lib/server/services/commands/stop-person.ts';
 import { startEmailWorker } from '#lib/server/services/email/email-worker.ts';
 import { serverSetupCode } from '#lib/server/services/auth/setup-code.ts';
 import { scheduleLogRetention } from '#lib/server/services/logs/log-retention.ts';
@@ -100,11 +108,26 @@ export const init: ServerInit = async () => {
 		tellAgentsOfHostChanges();
 	}
 	startEmailWorker(database, env.secretsKey);
+	startAddressGuard(database);
+	startLogForwarding(database);
+	// Every open console shows what the server has now (SPEC-LIVE).
+	followDatabase(database);
+	followFiles('Looking at the server update', FILES_CHECK_MS, () => serverUpdates().view());
+	if (!dev && env.databasePath !== ':memory:') {
+		const { databasePath, backupSchedule } = env;
+		followFiles('Looking at the nightly copies', FILES_CHECK_MS, () =>
+			backupHealth(databasePath, backupSchedule, setUpAt(database), new Date())
+		);
+	}
 	restorePresence(database, Date.now());
 	const relay = sessionRelay();
 	// Share links that run out end, with their sessions (SPEC-SHARE-LINKS D7).
 	scheduleShareLinkSweeps(database, relay, (caught) => {
 		serverLog('error', 'sessions', `Share link sweep failed: ${String(caught)}`);
+	});
+	// A paused account's sessions, commands and share links stop at once (SPEC-RISKY-ACTIONS part 2).
+	onAccountStopped((userId) => {
+		stopEverythingOf({ database, relay, runner: appRunner() }, userId, Date.now());
 	});
 	// Sessions whose person may no longer have them end (SPEC-PHONE-SESSIONS part C).
 	scheduleSessionReviews(database, relay);
@@ -133,7 +156,11 @@ export const init: ServerInit = async () => {
 	// AI assistants' requests expire after 10 minutes and end with their assistant (SPEC-MCP M21).
 	schedulePendingSweeps(database, appRunner());
 	scheduleCleanupRequestSweeps(database);
+	scheduleFileActionSweeps(database);
 };
+
+/** How soon a page shows what changed in the updater's and the backups' files. */
+const FILES_CHECK_MS = 30_000;
 
 /** How soon agents hear of `bmuster-server local-network-mode`, run beside this server. */
 const HOST_CHANGE_CHECK_MS = 2_000;
@@ -154,19 +181,20 @@ function tellAgentsOfHostChanges(): void {
 }
 
 /**
- * Every request: browser security headers on whatever comes back (SPEC-SIGN-IN S20) → whether the address exists at all → how much it
- * may send → whose address it comes from, before anything can ask (SPEC-PROXY) → how often that
- * address may ask (SPEC-ADMIN-SAFETY part 14) → who
- * is signed in → first-run setup → cross-site writes refused. Access itself is checked by
+ * Every request: browser security headers on whatever comes back (SPEC-SIGN-IN S20) → whose address it comes
+ * from, before anything can ask (SPEC-PROXY) → whether there is such a page → how much it may send →
+ * how often that address may ask (SPEC-ADMIN-SAFETY part 14) → who is signed in → whether the
+ * address is blocked, which someone signed in is not (SPEC-SECURITY-TAB 3) → first-run setup → cross-site writes refused. Access itself is checked by
  * the guard on each route.
  */
 export const handle = sequence(
 	securityHeaders,
+	clientAddress,
 	knownRoutes,
 	bodyLimit,
-	clientAddress,
 	rateLimit,
 	session,
+	blockedAddress,
 	setupRedirect,
 	originCheck
 );

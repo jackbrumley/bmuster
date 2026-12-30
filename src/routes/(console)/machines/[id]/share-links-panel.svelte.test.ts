@@ -53,6 +53,7 @@ function stubServer(options: { existing: ShareLinkView[]; canControl: boolean })
 					)
 				);
 			}
+			options.existing = [];
 			return Promise.resolve(Response.json({ ended: true }));
 		})
 	);
@@ -65,7 +66,11 @@ beforeEach(() => {
 describe('Share links on the machine page (SPEC-SHARE-LINKS)', () => {
 	it('SL17: lists active links with what they allow, who made them and time left', async () => {
 		stubServer({ existing: [linkView({})], canControl: false });
-		await render(ShareLinks, { machineId: MACHINE_ID, machineName: 'Front desk' });
+		await render(ShareLinks, {
+			machineId: MACHINE_ID,
+			machineName: 'Front desk',
+			loadedAtMs: Date.now()
+		});
 		await expect.element(page.getByText('Dave, Acme Printers')).toBeVisible();
 		await expect
 			.element(page.getByText(/Watch desktop · by Jack · 1 h \d+ min left/))
@@ -90,7 +95,11 @@ describe('Share links on the machine page (SPEC-SHARE-LINKS)', () => {
 			],
 			canControl: false
 		});
-		await render(ShareLinks, { machineId: MACHINE_ID, machineName: 'Front desk' });
+		await render(ShareLinks, {
+			machineId: MACHINE_ID,
+			machineName: 'Front desk',
+			loadedAtMs: Date.now()
+		});
 		await expect.element(page.getByText('Not used yet')).toBeVisible();
 		await expect
 			.element(
@@ -103,7 +112,11 @@ describe('Share links on the machine page (SPEC-SHARE-LINKS)', () => {
 
 	it('SL17: Create sends the recipient, duration and ticks, then shows the link once with Copy', async () => {
 		stubServer({ existing: [], canControl: true });
-		const screen = await render(ShareLinks, { machineId: MACHINE_ID, machineName: 'Front desk' });
+		const screen = await render(ShareLinks, {
+			machineId: MACHINE_ID,
+			machineName: 'Front desk',
+			loadedAtMs: Date.now()
+		});
 		await screen.getByRole('button', { name: 'Share' }).click();
 		await page.getByRole('textbox', { name: 'Who it is for' }).fill('Dave, Acme Printers');
 		await expect
@@ -133,7 +146,11 @@ describe('Share links on the machine page (SPEC-SHARE-LINKS)', () => {
 
 	it('SL17: Control is offered only to people who may control; an empty label is refused here', async () => {
 		stubServer({ existing: [], canControl: false });
-		const screen = await render(ShareLinks, { machineId: MACHINE_ID, machineName: 'Front desk' });
+		const screen = await render(ShareLinks, {
+			machineId: MACHINE_ID,
+			machineName: 'Front desk',
+			loadedAtMs: Date.now()
+		});
 		await screen.getByRole('button', { name: 'Share' }).click();
 		await expect.element(page.getByText('Watch desktop (always)')).toBeVisible();
 		await expect
@@ -146,7 +163,11 @@ describe('Share links on the machine page (SPEC-SHARE-LINKS)', () => {
 
 	it('SL17: End now asks first, and ends nothing when cancelled', async () => {
 		stubServer({ existing: [linkView({})], canControl: false });
-		const screen = await render(ShareLinks, { machineId: MACHINE_ID, machineName: 'Front desk' });
+		const screen = await render(ShareLinks, {
+			machineId: MACHINE_ID,
+			machineName: 'Front desk',
+			loadedAtMs: Date.now()
+		});
 		const end = screen.getByRole('button', { name: 'End now' });
 		await end.click();
 		await expect.poll(() => confirmation.current.kind).toBe('asking');

@@ -34,7 +34,7 @@ export function sessionCookieOptions(expiresAt: Date): SessionCookieOptions {
 	return { path: '/', httpOnly: true, secure: true, sameSite: 'lax', expires: expiresAt };
 }
 
-export type StartedSession = { token: string; expiresAt: Date };
+export type StartedSession = { userId: string; token: string; expiresAt: Date };
 
 export function hashSessionToken(token: string): string {
 	return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -62,7 +62,7 @@ export function startSession(
 			remembered: remember
 		})
 		.run();
-	return { token, expiresAt };
+	return { userId, token, expiresAt };
 }
 
 /** The rows that have not run out at `now`, each by its own idle limit (the longest is in `expiresAt`). */
@@ -80,8 +80,16 @@ function stillOpen(now: number): SQL | undefined {
 
 export type FoundSession = { kind: 'none' } | { kind: 'active'; userId: string };
 
-/** Looks up a cookie's session, ends it if it has run out, and records the request. */
-export function findSession(database: Queryable, token: string, now: number): FoundSession {
+/**
+ * Looks up a cookie's session, and ends it if it has run out. `used` is false for what an open page
+ * asks by itself: only a person keeps their session going (SPEC-LIVE LV6).
+ */
+export function findSession(
+	database: Queryable,
+	token: string,
+	used: boolean,
+	now: number
+): FoundSession {
 	const idHash = hashSessionToken(token);
 	const row = database
 		.select()
@@ -97,7 +105,7 @@ export function findSession(database: Queryable, token: string, now: number): Fo
 		database.delete(consoleSessions).where(eq(consoleSessions.idHash, idHash)).run();
 		return { kind: 'none' };
 	}
-	if (now - row.lastSeenAt.getTime() >= TOUCH_EVERY_MS) {
+	if (used && now - row.lastSeenAt.getTime() >= TOUCH_EVERY_MS) {
 		database
 			.update(consoleSessions)
 			.set({ lastSeenAt: new Date(now) })

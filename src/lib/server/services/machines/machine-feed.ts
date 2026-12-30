@@ -1,8 +1,8 @@
 import type { MachineStatusEvent } from '#lib/domain/machines/machine-events.ts';
 import { MACHINE_STATUS_EVENT } from '#lib/schemas/machines/machine-events.ts';
 import type { Queryable } from '../../database/connection.ts';
-import { canSeeMachine } from '../access/access.ts';
-import { onStatusChange } from '../agents/presence.ts';
+import { canSeeMachine, visibleMachineIds } from '../access/access.ts';
+import { onStatusChange, statusesOf } from '../agents/presence.ts';
 import { authenticateSession } from '../auth/current-user.ts';
 
 /**
@@ -40,6 +40,9 @@ export function machineFeed(
 	return unsubscribe;
 }
 
+const eventText = (event: MachineStatusEvent): string =>
+	`event: ${MACHINE_STATUS_EVENT}\ndata: ${JSON.stringify(event)}\n\n`;
+
 /** The feed as a `text/event-stream` body; it stops when the browser goes away. */
 export function machineFeedStream(database: Queryable, token: string): ReadableStream<Uint8Array> {
 	const encoder = new TextEncoder();
@@ -56,7 +59,7 @@ export function machineFeedStream(database: Queryable, token: string): ReadableS
 				database,
 				token,
 				(event) => {
-					write(`event: ${MACHINE_STATUS_EVENT}\ndata: ${JSON.stringify(event)}\n\n`);
+					write(eventText(event));
 				},
 				() => {
 					stop();
@@ -72,7 +75,12 @@ export function machineFeedStream(database: Queryable, token: string): ReadableS
 				unsubscribe();
 				clearInterval(keepAlive);
 			};
-			write(`retry: ${String(RETRY_MS)}\n\n`);
+			// What changed between the page's load and now would be missed: start with how things are (P14).
+			const now = Date.now();
+			const user = authenticateSession(database, token, now);
+			const current =
+				user === undefined ? [] : statusesOf(database, visibleMachineIds(database, user), now);
+			write(`retry: ${String(RETRY_MS)}\n\n${current.map(eventText).join('')}`);
 		},
 		cancel() {
 			stop();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { IconHandStop } from '@tabler/icons-svelte-runes';
@@ -24,6 +25,7 @@
 	 * commands; every connected assistant with Disconnect; Stop all AI access.
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	const ON_OFF: { value: 'on' | 'off'; label: string }[] = [
 		{ value: 'on', label: 'On' },
@@ -147,7 +149,7 @@
 
 <AiAssistantHelp serverUrl={data.serverUrl} state={data.settings.enabled ? 'on' : 'off'} />
 
-<ConnectedAssistants grants={data.grants} now={data.now} showPerson={true} />
+<ConnectedAssistants grants={data.grants} now={clock.now} showPerson={true} />
 
 <Panel heading="Stop all AI access" actions={undefined} tone="danger" padding="normal">
 	<p class="lead">

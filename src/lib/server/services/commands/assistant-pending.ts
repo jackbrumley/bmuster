@@ -1,9 +1,8 @@
 import type { AppDatabase } from '../../database/connection.ts';
-import { publishLive } from '../live/live-events.ts';
 import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import { findGrant, viaDetail } from '../oauth/grants.ts';
-import { decidedAudience } from './approvers.ts';
+import { settleRisk } from '../risk/risk.ts';
 import { auditRunCancelled, auditRunExpired, type CancelledBy } from './command-audit.ts';
 import type { CommandRunner } from './command-runner.ts';
 import {
@@ -38,7 +37,6 @@ function machineNames(context: PendingContext, runId: string): string[] {
 
 function announce(context: PendingContext, run: RunRow): void {
 	context.runner.announce(run.id);
-	publishLive(decidedAudience(context.database, run));
 }
 
 /** Expires one pending run whose time has passed; false when it was already decided. */
@@ -56,6 +54,7 @@ export function expireRun(context: PendingContext, runId: string): boolean {
 			return false;
 		}
 		cancelWaiting(transaction, runId, context.now);
+		settleRisk(transaction, runId, 'expired');
 		auditRunExpired(
 			transaction,
 			{
@@ -97,6 +96,7 @@ export function cancelPendingRun(
 			return false;
 		}
 		const notStarted = cancelWaiting(transaction, run.id, context.now);
+		settleRisk(transaction, run.id, 'cancelled');
 		auditRunCancelled(
 			transaction,
 			{
@@ -181,7 +181,7 @@ export function schedulePendingSweeps(database: AppDatabase, runner: CommandRunn
 			serverLog(
 				'info',
 				'sessions',
-				`AI assistant requests: ${String(expired)} expired, ${String(settled)} cancelled after a disconnect.`
+				`Requests waiting for approval: ${String(expired)} expired, ${String(settled)} cancelled after a disconnect.`
 			);
 		}
 	};

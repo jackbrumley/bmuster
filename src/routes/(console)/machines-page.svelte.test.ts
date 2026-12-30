@@ -9,9 +9,10 @@ import { FakeEventSource, feed } from '#tests/helpers/fake-event-source.ts';
 import MachinesPage from './+page.svelte';
 import type { PageData } from './$types';
 
-const refreshAll = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+const refreshPage = vi.hoisted(() => vi.fn());
 const goto = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('$app/navigation', () => ({ refreshAll, goto }));
+vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('#lib/runes/page-refresh.ts', () => ({ refreshPage, holdRefresh: vi.fn() }));
 
 const NOW = Date.parse('2026-11-07T12:00:00.000Z');
 
@@ -102,7 +103,7 @@ function renderPage(
 
 beforeEach(async () => {
 	FakeEventSource.opened = [];
-	refreshAll.mockClear();
+	refreshPage.mockClear();
 	vi.stubGlobal('EventSource', FakeEventSource);
 	localStorage.clear();
 	await page.viewport(1280, 800);
@@ -542,7 +543,7 @@ describe('Machines list, live (SPEC-PRESENCE P5)', () => {
 			atIso: new Date(NOW + 90_000).toISOString()
 		});
 		await expect.element(card.getByText('Online')).toBeVisible();
-		expect(refreshAll).not.toHaveBeenCalled();
+		expect(refreshPage).not.toHaveBeenCalled();
 	});
 
 	it('updates a table row too, and ignores a status older than the loaded page', async () => {
@@ -582,9 +583,9 @@ describe('Machines list, live (SPEC-PRESENCE P5)', () => {
 			await renderPage();
 			feed().refuse();
 			vi.advanceTimersByTime(15_000);
-			expect(refreshAll).toHaveBeenCalledOnce();
+			expect(refreshPage).toHaveBeenCalledOnce();
 			vi.advanceTimersByTime(15_000);
-			expect(refreshAll).toHaveBeenCalledTimes(2);
+			expect(refreshPage).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.useRealTimers();
 		}

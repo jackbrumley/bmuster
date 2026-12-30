@@ -353,7 +353,7 @@ export const COMMAND_RUN_SUMMARY: RunSummary = {
 export const COMMAND_RUN: RunView = {
 	id: COMMAND_RUN_SUMMARY.id,
 	startedBy: LONG_PERSON,
-	origin: { kind: 'person' },
+	origin: { kind: 'person', held: null },
 	saved: { kind: 'none' },
 	startedIso: '2026-11-12T08:00:00.000Z',
 	endedIso: null,

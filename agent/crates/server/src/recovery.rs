@@ -36,6 +36,22 @@ pub enum Action {
     /// For the account with this email.
     ResetTwoFactor(String),
     LocalNetworkMode(OnOff),
+    /// Address blocking (SPEC-SECURITY-TAB part 4): what to do, and to which address.
+    Blocking(Blocking),
+    /// Lets the paused account with this email work again (SPEC-RISKY-ACTIONS).
+    ResumeAccount(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, clap::Subcommand)]
+pub enum Blocking {
+    /// Show the blocked addresses and the rules
+    Status,
+    /// Stop all blocking, until it is turned on in Settings
+    Off,
+    /// End an address's block
+    Unblock { address: String },
+    /// Never block an address again
+    Allow { address: String },
 }
 
 impl Action {
@@ -53,6 +69,16 @@ impl Action {
                 "--restart",
                 RESTART,
             ],
+            // `--` ends the options, so an address can never be read as one.
+            Action::Blocking(Blocking::Status) => vec!["blocking", "status"],
+            Action::Blocking(Blocking::Off) => vec!["blocking", "off"],
+            Action::Blocking(Blocking::Unblock { address }) => {
+                vec!["blocking", "unblock", "--", address]
+            }
+            Action::Blocking(Blocking::Allow { address }) => {
+                vec!["blocking", "allow", "--", address]
+            }
+            Action::ResumeAccount(email) => vec!["resume-account", "--email", email],
         }
     }
 }
@@ -194,6 +220,17 @@ mod tests {
         assert_eq!(
             Action::LocalNetworkMode(OnOff::Off).arguments(),
             ["local-network-mode", "off", "--restart", RESTART]
+        );
+        let allow = Blocking::Allow {
+            address: "203.0.113.5".into(),
+        };
+        assert_eq!(
+            Action::Blocking(allow).arguments(),
+            ["blocking", "allow", "--", "203.0.113.5"]
+        );
+        assert_eq!(
+            Action::ResumeAccount("ada@example.com".into()).arguments(),
+            ["resume-account", "--email", "ada@example.com"]
         );
         assert!(command
             .get_envs()

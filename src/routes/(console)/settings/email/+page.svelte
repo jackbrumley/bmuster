@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import PageHeader from '#lib/ui/page-header.svelte';
 	import SettingsTabs from '../settings-tabs.svelte';
 	import EmailServerForm from './email-server-form.svelte';
@@ -8,6 +9,7 @@
 
 	/** Settings → Email (SPEC-EMAIL E1–E3, E8). */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 </script>
 
 <PageHeader
@@ -27,4 +29,4 @@
 
 <TestEmail defaultTo={data.me.email} />
 
-<RecentEmails emails={data.recent} now={data.now} />
+<RecentEmails emails={data.recent} now={clock.now} />

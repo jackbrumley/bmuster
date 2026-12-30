@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { IconAlertTriangle, IconCheck, IconTrash, IconSearch } from '@tabler/icons-svelte-runes';
 	import {
 		CLEANUP_CATALOGUE,
@@ -32,7 +32,7 @@
 	 * ticked, confirmed, then run on the machine with progress and results. Only item ids are sent.
 	 * The clean-up runs on the machine, so a person can leave and come back to it.
 	 */
-	let { api }: { api: ReturnType<typeof storageApi> } = $props();
+	let { api, running }: { api: ReturnType<typeof storageApi>; running: string | null } = $props();
 
 	type View =
 		| { kind: 'loading' }
@@ -67,6 +67,23 @@
 		return () => {
 			clearInterval(timer);
 		};
+	});
+
+	/** Nothing under way here, or a clean-up that has ended while `other` runs. */
+	function showsNone(other: string): boolean {
+		return (
+			view.kind === 'idle' ||
+			view.kind === 'measured' ||
+			(view.kind === 'run' && view.run.kind !== 'running' && view.run.runId !== other)
+		);
+	}
+
+	/** Someone else started one while this panel was open. */
+	$effect(() => {
+		const other = running;
+		if (other !== null && untrack(() => showsNone(other))) {
+			void loadStatus(false);
+		}
 	});
 
 	/** On opening, a clean-up still running is shown; otherwise the panel waits to measure. */

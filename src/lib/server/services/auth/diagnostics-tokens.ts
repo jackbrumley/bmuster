@@ -10,7 +10,7 @@ import type { Queryable } from '../../database/connection.ts';
 import { diagnosticsTokens, users } from '../../database/schema.ts';
 import { canReadDiagnostics } from '../access/access.ts';
 import { recordAudit, type AuditActor } from '../audit/audit.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
+import { findUserById, toConsoleUser, mayAct } from '../users/users.ts';
 
 /**
  * Read-only diagnostics tokens (SPEC-AGENT-LOGS 4): `bmd_` and 32 random bytes in base64url,
@@ -158,7 +158,7 @@ export function authenticateDiagnosticsToken(
 		return { kind: 'invalid' };
 	}
 	const owner = findUserById(database, row.userId);
-	if (owner?.disabledAt !== null) {
+	if (!mayAct(owner)) {
 		return { kind: 'invalid' };
 	}
 	const user = toConsoleUser(owner);

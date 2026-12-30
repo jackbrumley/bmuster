@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { roleLabel } from '#lib/domain/users/user.ts';
 	import AiAssistantHelp from '#lib/ui/ai-assistant-help.svelte';
 	import PageHeader from '#lib/ui/page-header.svelte';
@@ -14,6 +15,7 @@
 	 * signed in (SPEC-SIGN-IN S21) and connected AI assistants.
 	 */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 </script>
 
 <PageHeader
@@ -44,12 +46,12 @@
 	hasPassword={data.hasPassword}
 	email={data.user.email}
 	origin={data.origin}
-	now={data.now}
+	now={clock.now}
 />
 
 <OtherSessionsPanel others={data.otherSessions} />
 
-<ConnectedAssistants grants={data.grants} now={data.now} showPerson={false} />
+<ConnectedAssistants grants={data.grants} now={clock.now} showPerson={false} />
 
 <AiAssistantHelp serverUrl={data.serverUrl} state={data.connect} />
 

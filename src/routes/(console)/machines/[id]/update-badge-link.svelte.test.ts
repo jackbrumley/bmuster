@@ -19,6 +19,7 @@ import ManagePage from './manage/+page.svelte';
  */
 
 vi.mock('$app/state', async () => ({
+	navigating: { to: null },
 	page: (await import('#tests/helpers/fake-app-page.svelte.ts')).fakeAppPage
 }));
 vi.mock('$app/navigation', () => ({
@@ -109,6 +110,7 @@ describe('Manage → Agent update (U15)', () => {
 				localPage: { kind: 'none' },
 				machineGroups: [],
 				verboseUntilIso: null,
+				runningSessions: [],
 				keepAwakeOnAc: false
 			}
 		});

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		sharePermissionsLabel,
@@ -20,21 +21,9 @@
 	 */
 	let { links, loadedAtMs }: { links: ShareLinkView[]; loadedAtMs: number } = $props();
 
-	let ticking = $state<number | undefined>(undefined);
-	let endedIds = $state<string[]>([]);
-	const now = $derived(ticking ?? loadedAtMs);
-	const shown = $derived(
-		links.filter((link) => !endedIds.includes(link.id) && Date.parse(link.expiresIso) > now)
-	);
-
-	onMount(() => {
-		const clock = setInterval(() => {
-			ticking = Date.now();
-		}, 1000);
-		return () => {
-			clearInterval(clock);
-		};
-	});
+	const clock = new ServerClock(() => loadedAtMs, 1000);
+	const now = $derived(clock.now);
+	const shown = $derived(links.filter((link) => Date.parse(link.expiresIso) > now));
 
 	async function endNow(link: ShareLinkView): Promise<void> {
 		const yes = await confirmAction({
@@ -55,7 +44,7 @@
 			showToast(result.message, 'error');
 			return;
 		}
-		endedIds = [...endedIds, link.id];
+		await refreshAll();
 		showToast(`The link for ${link.recipient} has ended.`, 'success');
 	}
 </script>

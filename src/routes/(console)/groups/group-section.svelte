@@ -68,6 +68,8 @@
 	let nameError = $state<string | undefined>(undefined);
 	let descriptionError = $state<string | undefined>(undefined);
 	let chosen = $state<string[]>([]);
+	/** Who was in the group when its members were opened. */
+	let openedWith: string[] = [];
 	let problem = $state<string | undefined>(undefined);
 	let busy = $state(false);
 
@@ -115,8 +117,19 @@
 		panel = group === undefined ? { kind: 'add' } : { kind: 'edit', id: group.id };
 	}
 
+	function membersOf(group: Group): string[] {
+		return group.membership.kind === 'chosen' ? [...group.membership.memberIds] : [];
+	}
+
+	/** The members now, with what was ticked and unticked here: a colleague's change stays. */
+	function membersToSave(group: Group): string[] {
+		const kept = membersOf(group).filter((id) => chosen.includes(id) || !openedWith.includes(id));
+		return [...new Set([...kept, ...chosen.filter((id) => !openedWith.includes(id))])];
+	}
+
 	function openMembers(group: Group): void {
-		chosen = group.membership.kind === 'chosen' ? [...group.membership.memberIds] : [];
+		chosen = membersOf(group);
+		openedWith = chosen;
 		problem = undefined;
 		panel = { kind: 'members', id: group.id };
 	}
@@ -163,7 +176,7 @@
 		const result = await apiRequest({
 			method: 'PATCH',
 			url: `${url}/${group.id}`,
-			body: { action: 'set-members', memberIds: chosen },
+			body: { action: 'set-members', memberIds: membersToSave(group) },
 			reply: changedReplySchema
 		});
 		busy = false;

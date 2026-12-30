@@ -8,6 +8,7 @@ import AiAssistantsPage from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: () => Promise.resolve(), goto: vi.fn() }));
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		url: new URL('https://bmuster.example.com/settings/ai-assistants'),
 		route: { id: '/(console)/settings/ai-assistants' },

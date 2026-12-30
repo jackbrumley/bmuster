@@ -17,7 +17,12 @@ import {
 	type MachineGroupChip
 } from '#lib/domain/machines/machine-row.ts';
 import { inUseLabel } from '#lib/domain/sessions/session.ts';
-import { roleLabel, signInSummary, type ConsoleUser } from '#lib/domain/users/user.ts';
+import {
+	roleLabel,
+	signInSummary,
+	userStatusLabel,
+	type ConsoleUser
+} from '#lib/domain/users/user.ts';
 import type { ActivityExportQuery, MachinesExportQuery } from '#lib/schemas/exports/exports.ts';
 import { formatBytes, formatDuration, percentOf } from '#lib/utils/format.ts';
 import type { AppDatabase } from '../../database/connection.ts';
@@ -293,7 +298,7 @@ function osName(machine: Machine): string {
 /** Users (admins only, X5). */
 export function exportUsers(database: AppDatabase, user: ConsoleUser, now: number): ListExport {
 	const groups = listUserGroups(database);
-	const header = ['Name', 'Email', 'Role', 'Sign-in method', 'Groups', 'Last sign-in', 'Disabled'];
+	const header = ['Name', 'Email', 'Role', 'Sign-in method', 'Groups', 'Last sign-in', 'Status'];
 	const rows = listUsers(database).map((person): CsvCell[] => [
 		person.name,
 		person.email,
@@ -304,7 +309,7 @@ export function exportUsers(database: AppDatabase, user: ConsoleUser, now: numbe
 			.map((group) => group.name)
 			.join(JOIN),
 		person.lastSignIn.kind === 'at' ? person.lastSignIn.iso : null,
-		person.status.kind === 'disabled' ? 'Yes' : 'No'
+		userStatusLabel(person.status)
 	]);
 	return finish(database, user, 'users', { header, rows, dataRows: rows.length, filters: {} }, now);
 }

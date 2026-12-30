@@ -136,39 +136,44 @@ const countsSchema: z.ZodType<RunCounts> = z.object({
 	cancelled: z.int()
 });
 
+const runDecisionSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('pending') }),
+	z.object({ kind: z.literal('pre-approved') }),
+	z.object({
+		kind: z.literal('approved'),
+		by: z.string(),
+		atIso: z.iso.datetime(),
+		edit: z.discriminatedUnion('kind', [
+			z.object({ kind: z.literal('unchanged') }),
+			z.object({
+				kind: z.literal('edited'),
+				requestedCommand: z.string(),
+				requestedTimeoutMs: z.int()
+			})
+		])
+	}),
+	z.object({
+		kind: z.literal('denied'),
+		by: z.string(),
+		atIso: z.iso.datetime(),
+		note: z.string()
+	}),
+	z.object({ kind: z.literal('expired') }),
+	z.object({ kind: z.literal('cancelled') })
+]);
+
 const runOriginSchema: z.ZodType<RunOrigin> = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('person') }),
+	z.object({
+		kind: z.literal('person'),
+		held: z.object({ rule: z.string(), decision: runDecisionSchema }).nullable()
+	}),
 	z.object({
 		kind: z.literal('assistant'),
 		assistant: z.string(),
 		verified: z.boolean(),
 		reason: z.string(),
 		expiresIso: z.iso.datetime(),
-		decision: z.discriminatedUnion('kind', [
-			z.object({ kind: z.literal('pending') }),
-			z.object({ kind: z.literal('pre-approved') }),
-			z.object({
-				kind: z.literal('approved'),
-				by: z.string(),
-				atIso: z.iso.datetime(),
-				edit: z.discriminatedUnion('kind', [
-					z.object({ kind: z.literal('unchanged') }),
-					z.object({
-						kind: z.literal('edited'),
-						requestedCommand: z.string(),
-						requestedTimeoutMs: z.int()
-					})
-				])
-			}),
-			z.object({
-				kind: z.literal('denied'),
-				by: z.string(),
-				atIso: z.iso.datetime(),
-				note: z.string()
-			}),
-			z.object({ kind: z.literal('expired') }),
-			z.object({ kind: z.literal('cancelled') })
-		])
+		decision: runDecisionSchema
 	})
 ]);
 

@@ -19,7 +19,7 @@ function view(state: CleanupApprovalView['state']): CleanupApprovalView {
 			id: '00000000-0000-4000-8000-000000000001',
 			name: 'mint',
 			osFamily: 'linux',
-			online: true
+			status: { kind: 'online' }
 		},
 		requestedBy: 'Jack Brumley',
 		assistant: 'Claude Code',

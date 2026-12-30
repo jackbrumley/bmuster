@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -45,6 +46,7 @@
 
 	let pushed = $state<RunView | undefined>(undefined);
 	const run = $derived(pushed ?? initial);
+	const serverClock = new ServerClock(() => now);
 
 	/** Without the live feed (a refused stream), the page asks every few seconds while it runs. */
 	const POLL_MS = 5_000;
@@ -73,6 +75,14 @@
 			void fetchOutput(row.machineId);
 		}
 	}
+
+	// The page's data, loaded again after any change, takes over from what was pushed before it.
+	$effect(() => {
+		const loaded = initial;
+		untrack(() => {
+			received(loaded);
+		});
+	});
 
 	/** The open output no longer matches what the run says of its machine. */
 	function outputMoved(output: RunMachineOutput, row: RunMachineView): boolean {
@@ -110,12 +120,12 @@
 			event: COMMAND_RUN_EVENT,
 			reply: runViewSchema,
 			onEvent: received,
-			onReconnect: () => {
-				void reload();
+			onOpen: (again) => {
+				if (again) void reload();
 			},
 			onFailure: () => {
 				poll ??= setInterval(() => {
-					if (run.status === 'running') {
+					if (run.status === 'running' || run.status === 'pending-approval') {
 						void reload();
 					}
 				}, POLL_MS);
@@ -322,15 +332,19 @@
 		return parts.join(' · ');
 	}
 
-	/** For an AI assistant's run (SPEC-MCP M28): what was decided, by whom, and the reason. */
+	/** What was decided about a run that waited, and by whom (SPEC-MCP M28, SPEC-RISKY-ACTIONS RA2). */
+	const decision = $derived(
+		run.origin.kind === 'assistant' ? run.origin.decision : (run.origin.held?.decision ?? null)
+	);
 	const decisionText = $derived.by((): string => {
-		if (run.origin.kind === 'person') {
+		if (decision === null) {
 			return '';
 		}
-		const decision = run.origin.decision;
 		switch (decision.kind) {
 			case 'pending':
-				return 'Waiting for approval';
+				return run.origin.kind === 'assistant'
+					? 'Waiting for approval'
+					: 'Waiting for another admin to approve it';
 			case 'pre-approved':
 				return 'Ran without approval: a saved command an admin let AI run';
 			case 'approved':
@@ -349,7 +363,9 @@
 	const startedText = $derived(
 		`Started by ${run.startedBy} ${new Date(run.startedIso).toLocaleString('en-AU')}`
 	);
-	const ago = $derived(Math.max(0, Math.round((now - Date.parse(run.startedIso)) / 60_000)));
+	const ago = $derived(
+		Math.max(0, Math.round((serverClock.now - Date.parse(run.startedIso)) / 60_000))
+	);
 </script>
 
 <div class="results">
@@ -365,8 +381,13 @@
 					{run.saved.values.map((value) => `${value.label}: ${value.value}`).join(' · ')}
 				</p>
 			{/if}
-			{#if run.origin.kind === 'assistant'}
+			{#if decision !== null}
 				<p class="decision">{decisionText}</p>
+			{/if}
+			{#if run.origin.kind === 'person' && run.origin.held !== null}
+				<p class="meta">Held by a rule for risky actions: {run.origin.held.rule}</p>
+			{/if}
+			{#if run.origin.kind === 'assistant'}
 				{#if run.origin.reason !== ''}
 					<p class="meta">{run.origin.assistant} said: {run.origin.reason}</p>
 				{/if}

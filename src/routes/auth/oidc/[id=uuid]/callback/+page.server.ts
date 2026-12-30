@@ -47,5 +47,5 @@ export const load: PageServerLoad = page.public(async (event) => {
 		result.kind === 'signed-in'
 			? { kind: 'session', session: result.session }
 			: { kind: 'challenge', challenge: result.challenge };
-	continueSignIn(event.cookies, next, safeReturnPath(result.returnTo));
+	continueSignIn(event, next, safeReturnPath(result.returnTo));
 });

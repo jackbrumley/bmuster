@@ -12,7 +12,7 @@ import { recordAudit } from '../audit/audit.ts';
 import { raiseNotification } from '../notifications/events.ts';
 import { isRefusal, type AgentRefusal } from './agent-refusal.ts';
 import { redeemJoinCode, type RedeemedCode } from './join-codes.ts';
-import { disconnectAgent } from './live-agents.ts';
+import { awaitFirstConnection, endConnection } from './presence.ts';
 
 const DEFAULT_CHECK_IN_SECONDS = 60;
 
@@ -43,10 +43,11 @@ export function enrolMachine(
 	if (isRefusal(result)) {
 		return result;
 	}
+	awaitFirstConnection();
 	if (result.reinstalled) {
 		// The old agent's live socket (if any) belongs to the replaced key: close it
 		// as revoked so that copy stops; its signed requests now fail the key check.
-		disconnectAgent(result.machineId, 4001, 'revoked');
+		endConnection(database, result.machineId, 4001, 'revoked', now);
 	}
 	return {
 		machineId: result.machineId,

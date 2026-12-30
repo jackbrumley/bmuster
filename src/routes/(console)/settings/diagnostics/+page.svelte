@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { IconKey, IconPlus } from '@tabler/icons-svelte-runes';
 	import Button from '#lib/ui/button.svelte';
@@ -47,7 +48,8 @@
 	let days = $state<DayChoice | null>('7');
 	let problem = $state<string | undefined>(undefined);
 	let busy = $state(false);
-	const now = Date.now();
+	const clock = new ServerClock(() => data.now);
+	const now = $derived(clock.now);
 
 	/** "9 Nov 2026": when a token stops working. */
 	function day(iso: string): string {

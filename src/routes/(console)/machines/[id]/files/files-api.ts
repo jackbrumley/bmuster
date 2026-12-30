@@ -86,11 +86,17 @@ export function filesApi(machineId: string) {
 				onProgress,
 				signal
 			}),
-		endUpload: (dir: string, name: string, size: number, sha256: string) =>
+		endUpload: (file: {
+			dir: string;
+			name: string;
+			size: number;
+			replace: boolean;
+			sha256: string;
+		}) =>
 			apiRequest({
 				method: 'POST',
 				url: base('upload/end'),
-				body: { dir, name, size, sha256 },
+				body: file,
 				reply: uploadEndReplySchema
 			}),
 		cancelUpload: (dir: string, name: string) =>

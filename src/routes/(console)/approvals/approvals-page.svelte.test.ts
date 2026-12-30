@@ -4,13 +4,12 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { ApprovalSummary } from '#lib/domain/commands/assistant-runs.ts';
 import { LIVE_EVENT } from '#lib/schemas/commands/approvals.ts';
-import { live } from '#lib/runes/live-events.svelte.ts';
 import ShellFrame from '#lib/shell/shell-frame.svelte';
 import { FakeEventSource, feed } from '#tests/helpers/fake-event-source.ts';
 import ApprovalsPage from './+page.svelte';
 
-const refreshAll = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('$app/navigation', () => ({ refreshAll }));
+const refreshPage = vi.hoisted(() => vi.fn());
+vi.mock('#lib/runes/page-refresh.ts', () => ({ refreshPage, holdRefresh: vi.fn() }));
 
 const NOW = Date.parse('2026-11-14T12:00:00.000Z');
 const MEMBER = {
@@ -30,6 +29,7 @@ function request(
 		runId,
 		requestedBy: 'Jack Brumley',
 		assistant: 'Claude Code',
+		heldRule: null,
 		machineNames,
 		firstLine,
 		requestedIso: new Date(NOW - 60_000).toISOString(),
@@ -47,7 +47,7 @@ function data(approvals: ApprovalSummary[]) {
 		serverUpdate: null,
 		runCommands: true,
 		assistant: { kind: 'none' as const },
-		approvals: { kind: 'shown' as const, pending: approvals.length },
+		approvals: { kind: 'shown' as const, pending: approvals.length, newest: null },
 		securityAlerts: [],
 		unknownProxy: null,
 		hosting: null,
@@ -59,10 +59,9 @@ function data(approvals: ApprovalSummary[]) {
 }
 
 beforeEach(async () => {
-	refreshAll.mockClear();
+	refreshPage.mockClear();
 	FakeEventSource.opened = [];
 	vi.stubGlobal('EventSource', FakeEventSource);
-	live.pending = null;
 	await page.viewport(1280, 800);
 });
 
@@ -127,7 +126,7 @@ describe('the Approvals page (SPEC-MCP M26)', () => {
 			localNetworkMode: false,
 			runCommands: true,
 			assistant: { kind: 'none' },
-			approvals: { kind: 'shown', pending: 0 },
+			approvals: { kind: 'shown', pending: 0, newest: null },
 			children
 		});
 		const nav = screen.getByRole('navigation', { name: 'Main' }).first();
@@ -135,17 +134,28 @@ describe('the Approvals page (SPEC-MCP M26)', () => {
 		await expect
 			.poll(() => FakeEventSource.opened.map((source) => source.url))
 			.toEqual(['/api/live']);
-		feed().send(LIVE_EVENT, { kind: 'approval-requested', approval: NEWER, pending: 1 });
-		await expect
-			.element(screen.getByText('Claude Code wants to run a command on mint'))
-			.toBeVisible();
+		feed().send(LIVE_EVENT, { kind: 'changed' });
+		await expect.poll(() => refreshPage.mock.calls.length).toBeGreaterThan(0);
+		// Count and notice are the server's own, loaded again: never one the browser keeps.
+		await screen.rerender({ approvals: { kind: 'shown', pending: 1, newest: NEWER } });
+		await expect.element(nav.getByLabelText('1 waiting')).toBeVisible();
+		const notice = screen.getByText('Claude Code wants to run a command on mint');
+		await expect.element(notice).toBeVisible();
 		await expect
 			.element(screen.getByRole('link', { name: 'Review' }))
 			.toHaveAttribute('href', `/commands/${NEWER.runId}`);
-		await expect.element(nav.getByLabelText('1 waiting')).toBeVisible();
+		// Decided by a colleague.
+		await screen.rerender({ approvals: { kind: 'shown', pending: 0, newest: null } });
+		await expect.element(notice).not.toBeInTheDocument();
+		// Dismissed here: only that one.
+		await screen.rerender({ approvals: { kind: 'shown', pending: 1, newest: NEWER } });
+		await screen.getByRole('button', { name: 'Dismiss' }).click();
+		await expect.element(notice).not.toBeInTheDocument();
+		await screen.rerender({ approvals: { kind: 'shown', pending: 2, newest: OLDER } });
+		await expect.element(screen.getByRole('link', { name: 'Review' })).toBeVisible();
 	});
 
-	it('M26: people who may not approve have no Approvals and no live channel', async () => {
+	it('M26: people who may not approve have no Approvals, and their pages still follow changes', async () => {
 		const children = createRawSnippet(() => ({ render: () => '<p>Page</p>' }));
 		const screen = await render(ShellFrame, {
 			user: MEMBER,
@@ -157,7 +167,9 @@ describe('the Approvals page (SPEC-MCP M26)', () => {
 		});
 		await expect.element(screen.getByText('Page')).toBeVisible();
 		expect(screen.getByRole('link', { name: 'Approvals' }).query()).toBeNull();
-		expect(FakeEventSource.opened).toEqual([]);
+		await expect
+			.poll(() => FakeEventSource.opened.map((source) => source.url))
+			.toEqual(['/api/live']);
 	});
 
 	it('M26: the page reloads its list when a request arrives or is decided', async () => {
@@ -168,11 +180,11 @@ describe('the Approvals page (SPEC-MCP M26)', () => {
 			localNetworkMode: false,
 			runCommands: true,
 			assistant: { kind: 'none' },
-			approvals: { kind: 'shown', pending: 1 },
+			approvals: { kind: 'shown', pending: 1, newest: null },
 			children
 		});
 		await expect.poll(() => FakeEventSource.opened.length).toBe(1);
-		feed().send(LIVE_EVENT, { kind: 'approval-decided', id: NEWER.runId, pending: 0 });
-		await expect.poll(() => refreshAll.mock.calls.length).toBe(1);
+		feed().send(LIVE_EVENT, { kind: 'changed' });
+		await expect.poll(() => refreshPage.mock.calls.length).toBe(1);
 	});
 });

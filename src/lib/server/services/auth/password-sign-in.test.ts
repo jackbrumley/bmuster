@@ -32,7 +32,7 @@ describe('password sign-in (S3)', () => {
 		);
 		if (result.kind !== 'signed-in') throw new Error(result.kind);
 		expect(result.user.id).toBe(user.id);
-		expect(findSession(database, result.session.token, NOW)).toEqual({
+		expect(findSession(database, result.session.token, true, NOW)).toEqual({
 			kind: 'active',
 			userId: user.id
 		});

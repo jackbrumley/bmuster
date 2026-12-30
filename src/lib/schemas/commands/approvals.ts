@@ -4,11 +4,7 @@
  */
 import { z } from 'zod';
 import { recheckSchema } from '../auth/recheck.ts';
-import {
-	ASSISTANT_RUN_LIMITS,
-	type ApprovalSummary,
-	type LiveEvent
-} from '#lib/domain/commands/assistant-runs.ts';
+import { ASSISTANT_RUN_LIMITS, type LiveEvent } from '#lib/domain/commands/assistant-runs.ts';
 import { COMMAND_LIMITS } from '#lib/domain/commands/commands.ts';
 
 /** The event name on GET /api/live. */
@@ -41,32 +37,11 @@ export const denyRequestSchema = z.object({
 		)
 });
 
+/** Approving a held file action: the password or code when the sign-in is not recent. */
+export const approveFileActionSchema = z.object({ recheck: recheckSchema });
+
+export const fileActionDecidedSchema = z.object({ requestId: z.uuid() });
+
 export const decidedReplySchema = z.object({ runId: z.uuid() });
 
-const asked = {
-	requestedBy: z.string(),
-	assistant: z.string(),
-	machineNames: z.array(z.string()),
-	requestedIso: z.iso.datetime(),
-	expiresIso: z.iso.datetime()
-};
-
-const approvalSummarySchema: z.ZodType<ApprovalSummary> = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('command'), runId: z.uuid(), firstLine: z.string(), ...asked }),
-	z.object({
-		kind: z.literal('clean-up'),
-		requestId: z.uuid(),
-		items: z.string(),
-		total: z.string(),
-		...asked
-	})
-]);
-
-export const liveEventSchema: z.ZodType<LiveEvent> = z.discriminatedUnion('kind', [
-	z.object({
-		kind: z.literal('approval-requested'),
-		approval: approvalSummarySchema,
-		pending: z.int()
-	}),
-	z.object({ kind: z.literal('approval-decided'), id: z.uuid(), pending: z.int() })
-]);
+export const liveEventSchema: z.ZodType<LiveEvent> = z.object({ kind: z.literal('changed') });

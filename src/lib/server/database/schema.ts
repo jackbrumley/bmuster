@@ -34,6 +34,15 @@ export {
 export { notificationEvents, notificationRules, securityAlerts } from './schema/notifications.ts';
 export { oauthClients, oauthCodes, oauthGrants, oauthTokens } from './schema/oauth.ts';
 export { passwordLinks } from './schema/password-links.ts';
+export { heldFileActions, riskAllowedCommands, riskEvents, riskRules } from './schema/risk.ts';
+export {
+	addressBlocks,
+	addressRules,
+	blockedAttempts,
+	knownDevices,
+	logForwarding,
+	securityAlertCounts
+} from './schema/security.ts';
 export { serverKeys } from './schema/server-keys.ts';
 export { consoleSessions, signInFailures } from './schema/sessions.ts';
 export { shareLinkFailures, shareLinks } from './schema/share-links.ts';

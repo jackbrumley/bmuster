@@ -49,6 +49,7 @@ function isLiveState(value: unknown): value is LiveState {
 
 const { peers, figures, watchTimers } = liveState();
 
+/** Only presence.ts calls this and the two below, so the machine's status always follows (P13). */
 export function agentConnected(machineId: string, peer: LivePeer): void {
 	// A second connection from the same machine replaces the first.
 	peers.get(machineId)?.close(4000, 'Replaced by a newer connection');
@@ -93,11 +94,11 @@ export function sendToAllAgents(message: ServerSocketMessage): void {
 	}
 }
 
-/** Closes an agent's socket, e.g. when its machine is removed. */
-export function disconnectAgent(machineId: string, code: number, reason: string): void {
-	peers.get(machineId)?.close(code, reason);
-	peers.delete(machineId);
-	figures.delete(machineId);
+/** Closes an agent's socket from here; false when none was open. */
+export function disconnectAgent(machineId: string, code: number, reason: string): boolean {
+	const peer = peers.get(machineId);
+	peer?.close(code, reason);
+	return peer !== undefined && agentDisconnected(machineId, peer);
 }
 
 export function recordLiveFigures(machineId: string, live: LiveFigures): void {

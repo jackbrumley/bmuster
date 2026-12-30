@@ -2,6 +2,7 @@ import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { sendToAgent } from '../agents/live-agents.ts';
 import { serverKey } from '../agents/server-keys.ts';
+import { pauseIfTooManyMachines } from '../risk/risk.ts';
 import type { OpenSession } from './files-channel.ts';
 import type { Relay } from './relay.ts';
 import type { SessionRecord } from './session-record.ts';
@@ -78,6 +79,7 @@ export function localSessionOpener(
 			relay.end(sessionId, 'agent-lost', 'This machine is offline.');
 			return { kind: 'refused', status: 503, message: 'This machine is offline.' };
 		}
+		pauseIfTooManyMachines(database, user.id, ip, now);
 		return { kind: 'opened', sessionId };
 	};
 }

@@ -181,6 +181,23 @@ export function parseRange(text: string): ParsedRange {
 	};
 }
 
+const PRIVATE: readonly AddressRange[] = [
+	{ family: 4, bits: 0x0a00_0000n, prefix: 8 },
+	{ family: 4, bits: 0xac10_0000n, prefix: 12 },
+	{ family: 4, bits: 0xc0a8_0000n, prefix: 16 },
+	{ family: 4, bits: 0x7f00_0000n, prefix: 8 },
+	{ family: 6, bits: 1n, prefix: 128 },
+	// fc00::/7 and fe80::/10
+	{ family: 6, bits: 0xfcn << 120n, prefix: 7 },
+	{ family: 6, bits: 0xfe80n << 112n, prefix: 10 }
+];
+
+/** An address inside someone's own network, where a reverse proxy usually is. */
+export function isPrivateAddress(address: string): boolean {
+	const parsed = parseAddress(address);
+	return parsed !== undefined && PRIVATE.some((range) => covers(range, single(parsed)));
+}
+
 export function rangeText(range: AddressRange): string {
 	const text = addressText(range);
 	return range.prefix === WIDTH[range.family] ? text : `${text}/${String(range.prefix)}`;

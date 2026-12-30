@@ -1,22 +1,30 @@
+import { announceChange } from '../live/changes.ts';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { reconnectingEvent, type MachineStatusEvent } from '#lib/domain/machines/machine-events.ts';
 import type { MachineStatus } from '#lib/domain/machines/machine.ts';
 import { machines } from '../../database/schema.ts';
-import type { AppDatabase } from '../../database/connection.ts';
+import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
+import { serverLog } from '../logs/server-log.ts';
 import { raiseNotification } from '../notifications/events.ts';
+import {
+	agentConnected,
+	agentDisconnected,
+	disconnectAgent,
+	isAgentConnected,
+	type LivePeer
+} from './live-agents.ts';
 
 /**
- * Online, reconnecting and offline from the agent's live socket
- * (SPEC-PRESENCE). An agent that has held a live socket is online while it is
- * connected, reconnecting from the moment the socket closes, and offline once
- * the socket has been gone for the grace period. Only going offline and coming
- * back are recorded in Activity and raised as notification events, so a quick
- * reconnect records nothing. Agents that never open a
- * socket (a proxy that blocks WebSockets) keep the check-in rule.
+ * Online, reconnecting and offline (SPEC-PRESENCE). There is one truth: a machine is online while
+ * its agent's live socket is open, which is exactly while a session can start on it (P13). So no
+ * page can say Online while another says the machine is offline. It is reconnecting from the moment
+ * the socket closes, and offline once it has been gone for the grace period. A check-in never makes
+ * a machine online. Only going offline and coming back are recorded in Activity and raised as
+ * notification events, so a quick reconnect records nothing.
  *
- * Who is connected lives in memory; the database keeps only what a restart
- * needs: whether the agent has ever used the socket, and since when it has
+ * Who is connected lives in memory (live-agents.ts), and only this file changes it. The database
+ * keeps what a restart needs: whether the agent has ever used the socket, and since when it has
  * been offline.
  */
 
@@ -29,24 +37,19 @@ export const PRESENCE_GRACE_MS = 60_000;
  */
 const RESTART_GRACE_MS = 2 * PRESENCE_GRACE_MS;
 
-/** An agent without a live socket shows Offline after this many missed check-ins. */
-const OFFLINE_AFTER_INTERVALS = 3;
-
-type Presence =
-	| { kind: 'connected' }
-	| {
-			kind: 'grace';
-			/** When the socket closed (or, after a restart, when it was last seen). */
-			disconnectedAt: number;
-			/** When it goes offline unless it reconnects. */
-			deadline: number;
-			timer: ReturnType<typeof setTimeout>;
-	  };
+/** A machine whose socket closed a moment ago. */
+type Grace = {
+	/** When the socket closed (or, after a restart, when it was last seen). */
+	disconnectedAt: number;
+	/** When it goes offline unless it reconnects. */
+	deadline: number;
+	timer: ReturnType<typeof setTimeout>;
+};
 
 type StatusListener = (event: MachineStatusEvent) => void;
 
 type PresenceState = {
-	presences: Map<string, Presence>;
+	graces: Map<string, Grace>;
 	listeners: Set<StatusListener>;
 };
 
@@ -58,7 +61,7 @@ function presenceState(): PresenceState {
 	if (isPresenceState(existing)) {
 		return existing;
 	}
-	const created: PresenceState = { presences: new Map(), listeners: new Set() };
+	const created: PresenceState = { graces: new Map(), listeners: new Set() };
 	Reflect.set(globalThis, STATE_KEY, created);
 	return created;
 }
@@ -67,47 +70,71 @@ function isPresenceState(value: unknown): value is PresenceState {
 	return (
 		typeof value === 'object' &&
 		value !== null &&
-		'presences' in value &&
-		value.presences instanceof Map &&
+		'graces' in value &&
+		value.graces instanceof Map &&
 		'listeners' in value &&
 		value.listeners instanceof Set
 	);
 }
 
-const { presences, listeners } = presenceState();
+const { graces, listeners } = presenceState();
 
 /** The columns presence reads from a machine row. */
+const PRESENCE_COLUMNS = {
+	id: machines.id,
+	enrolledAt: machines.enrolledAt,
+	lastSeenAt: machines.lastSeenAt,
+	socketConnectedAt: machines.socketConnectedAt,
+	socketOfflineSince: machines.socketOfflineSince
+};
+
 type PresenceRow = {
 	id: string;
+	enrolledAt: Date;
 	lastSeenAt: Date;
-	checkInSeconds: number;
 	socketConnectedAt: Date | null;
 	socketOfflineSince: Date | null;
 };
 
-/** Online, reconnecting or offline, and since when (SPEC-PRESENCE P1–P4, P9). */
+/** Online, reconnecting or offline, and since when (SPEC-PRESENCE P1–P4, P9, P13). */
 export function presenceOf(machine: PresenceRow, now: number): MachineStatus {
-	const live = presences.get(machine.id);
-	if (live !== undefined) {
-		switch (live.kind) {
-			case 'connected':
-				return { kind: 'online' };
-			case 'grace':
-				return now < live.deadline
-					? { kind: 'reconnecting', sinceIso: new Date(live.disconnectedAt).toISOString() }
-					: offlineSince(live.disconnectedAt);
-		}
+	if (isAgentConnected(machine.id)) {
+		return { kind: 'online' };
+	}
+	const grace = graces.get(machine.id);
+	if (grace !== undefined) {
+		return goneSince(grace.disconnectedAt, now < grace.deadline);
 	}
 	if (machine.socketOfflineSince !== null) {
 		return offlineSince(machine.socketOfflineSince.getTime());
 	}
-	// Never used the socket: the check-in rule. Used it, but not seen by this process yet: last seen plus the grace.
-	const window =
-		machine.socketConnectedAt === null
-			? OFFLINE_AFTER_INTERVALS * machine.checkInSeconds * 1000
-			: PRESENCE_GRACE_MS;
-	const lastSeen = machine.lastSeenAt.getTime();
-	return now - lastSeen < window ? { kind: 'online' } : offlineSince(lastSeen);
+	// Its socket has never opened, or not in this process yet.
+	const since = (
+		machine.socketConnectedAt === null ? machine.enrolledAt : machine.lastSeenAt
+	).getTime();
+	return goneSince(since, now - since < PRESENCE_GRACE_MS);
+}
+
+function goneSince(at: number, reconnecting: boolean): MachineStatus {
+	return reconnecting
+		? { kind: 'reconnecting', sinceIso: new Date(at).toISOString() }
+		: offlineSince(at);
+}
+
+/** Every one of these machines' status now: what a live feed starts with (P14). */
+export function statusesOf(
+	database: Queryable,
+	machineIds: ReadonlySet<string>,
+	now: number
+): MachineStatusEvent[] {
+	const atIso = new Date(now).toISOString();
+	return database
+		.select(PRESENCE_COLUMNS)
+		.from(machines)
+		.where(isNull(machines.removedAt))
+		.all()
+		.filter((row) => machineIds.has(row.id))
+		.map((row) => ({ machineId: row.id, status: presenceOf(row, now), atIso }));
 }
 
 function offlineSince(at: number): MachineStatus {
@@ -124,14 +151,14 @@ const HOST = /^[\w.:[\]-]{1,255}$/;
 export function socketOpened(
 	database: AppDatabase,
 	machineId: string,
+	peer: LivePeer,
 	host: string | null,
 	now: number
 ): void {
-	const previous = presences.get(machineId);
-	if (previous?.kind === 'grace') {
-		clearTimeout(previous.timer);
-	}
-	presences.set(machineId, { kind: 'connected' });
+	const wasConnected = isAgentConnected(machineId);
+	clearTimeout(graces.get(machineId)?.timer);
+	graces.delete(machineId);
+	agentConnected(machineId, peer);
 	const cameBack = database.transaction((tx) => {
 		const row = tx
 			.select({
@@ -184,31 +211,81 @@ export function socketOpened(
 		return true;
 	});
 	// A newer connection replacing an open one changes nothing anyone sees.
-	if (cameBack || previous?.kind !== 'connected') {
+	if (cameBack || !wasConnected) {
 		publish({ machineId, status: { kind: 'online' }, atIso: new Date(now).toISOString() });
 	}
 }
 
-/** The agent's live socket closed: reconnecting at once, offline when the grace runs out (P9). */
-export function socketClosed(database: AppDatabase, machineId: string, now: number): void {
-	database
+/**
+ * An agent's live socket closed. False when a newer one from the same machine had replaced it,
+ * which leaves the machine online.
+ */
+export function socketClosed(
+	database: AppDatabase,
+	machineId: string,
+	peer: LivePeer,
+	now: number
+): boolean {
+	const closed = agentDisconnected(machineId, peer);
+	if (closed) {
+		connectionLost(database, machineId, now);
+	}
+	return closed;
+}
+
+/** Closes an agent's socket from here: its machine was removed or left, or its key was replaced. */
+export function endConnection(
+	database: AppDatabase,
+	machineId: string,
+	code: number,
+	reason: string,
+	now: number
+): void {
+	if (disconnectAgent(machineId, code, reason)) {
+		connectionLost(database, machineId, now);
+	}
+}
+
+/** Reconnecting at once, offline when the grace runs out (P9). A removed machine is neither. */
+function connectionLost(database: AppDatabase, machineId: string, now: number): void {
+	const { changes } = database
 		.update(machines)
 		.set({ lastSeenAt: new Date(now) })
-		.where(eq(machines.id, machineId))
+		.where(and(eq(machines.id, machineId), isNull(machines.removedAt)))
 		.run();
-	startGrace(database, machineId, now, now + PRESENCE_GRACE_MS);
-	publish(reconnectingEvent(machineId, now));
+	if (changes > 0) {
+		startGrace(database, machineId, now, now + PRESENCE_GRACE_MS);
+		publish(reconnectingEvent(machineId, now));
+	}
+}
+
+/** One machine's status now (P13); undefined when there is no such machine. */
+export function machineStatus(
+	database: Queryable,
+	machineId: string,
+	now: number
+): MachineStatus | undefined {
+	const row = database
+		.select(PRESENCE_COLUMNS)
+		.from(machines)
+		.where(eq(machines.id, machineId))
+		.get();
+	return row === undefined ? undefined : presenceOf(row, now);
+}
+
+/** Why a session cannot start on a machine that is not online, in its status's words (P9). */
+export function unreachableMessage(database: Queryable, machineId: string, now: number): string {
+	return machineStatus(database, machineId, now)?.kind === 'reconnecting'
+		? 'This machine is reconnecting. Try again in a moment.'
+		: 'This machine is offline.';
 }
 
 /**
- * Why a session cannot start on a machine whose agent is not connected: it is
- * reconnecting (its socket closed less than the grace ago), or it is offline (P9).
+ * A machine that has just enrolled shows Reconnecting until its first connection, and Offline when
+ * none came: open pages hear when that time is up, as nothing is written then.
  */
-export function unreachableMessage(machineId: string, now: number): string {
-	const live = presences.get(machineId);
-	return live?.kind === 'grace' && now < live.deadline
-		? 'This machine is reconnecting. Try again in a moment.'
-		: 'This machine is offline.';
+export function awaitFirstConnection(): void {
+	setTimeout(announceChange, PRESENCE_GRACE_MS + 1_000).unref();
 }
 
 /**
@@ -230,12 +307,15 @@ export function restorePresence(database: AppDatabase, now: number): void {
 		)
 		.all();
 	for (const row of rows) {
-		if (!presences.has(row.id)) {
+		if (!graces.has(row.id) && !isAgentConnected(row.id)) {
 			const lastSeen = row.lastSeenAt.getTime();
 			startGrace(database, row.id, lastSeen, Math.max(lastSeen, now) + RESTART_GRACE_MS);
 		}
 	}
 }
+
+/** How soon a write that failed is tried again. */
+const GRACE_AGAIN_MS = 10_000;
 
 function startGrace(
 	database: AppDatabase,
@@ -243,27 +323,29 @@ function startGrace(
 	disconnectedAt: number,
 	deadline: number
 ): void {
-	const previous = presences.get(machineId);
-	if (previous?.kind === 'grace') {
-		clearTimeout(previous.timer);
-	}
+	clearTimeout(graces.get(machineId)?.timer);
 	const timer = setTimeout(
 		() => {
-			graceEnded(database, machineId, disconnectedAt);
+			try {
+				graceEnded(database, machineId, disconnectedAt);
+			} catch (caught) {
+				// An error in a timer would end the whole server; the machine is still to be recorded.
+				serverLog('error', 'agents', `Could not record a machine as offline: ${String(caught)}`);
+				startGrace(database, machineId, disconnectedAt, Date.now() + GRACE_AGAIN_MS);
+			}
 		},
 		Math.max(0, deadline - Date.now())
 	);
 	timer.unref();
-	presences.set(machineId, { kind: 'grace', disconnectedAt, deadline, timer });
+	graces.set(machineId, { disconnectedAt, deadline, timer });
 }
 
 /** The socket stayed away for the whole grace: offline, recorded once, since it closed. */
 function graceEnded(database: AppDatabase, machineId: string, disconnectedAt: number): void {
-	const presence = presences.get(machineId);
-	if (presence?.kind !== 'grace' || presence.disconnectedAt !== disconnectedAt) {
+	if (graces.get(machineId)?.disconnectedAt !== disconnectedAt) {
 		return;
 	}
-	presences.delete(machineId);
+	graces.delete(machineId);
 	const since = new Date(disconnectedAt);
 	const wentOffline = database.transaction((tx) => {
 		const row = tx
@@ -321,6 +403,7 @@ export function onStatusChange(listener: StatusListener): () => void {
 }
 
 function publish(event: MachineStatusEvent): void {
+	announceChange();
 	for (const listener of listeners) {
 		listener(event);
 	}

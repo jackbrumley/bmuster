@@ -67,6 +67,7 @@
 
 	.title {
 		font-weight: var(--weight-semibold);
+		overflow-wrap: anywhere;
 	}
 
 	.detail {

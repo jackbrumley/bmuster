@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { done } from '#tests/helpers/access.ts';
-import { addTestUser, NOW } from '#tests/helpers/people.ts';
+import { addAdminBeforePauses, NOW } from '#tests/helpers/people.ts';
 import { createGroup, listMachineGroups, setGroupMembers } from '../services/access/groups.ts';
 import { createRule } from '../services/access/rules.ts';
 import { MIGRATIONS_FOLDER, type AppDatabase } from './connection.ts';
@@ -93,13 +93,9 @@ describe('Early updates migration (SPEC-ACCESS A11, SPEC-AGENT-UPDATES U8)', () 
 		});
 	});
 
-	it('A11: turns an existing group of that name (any case) into the built-in one, keeping its machines and rules', async () => {
+	it('A11: turns an existing group of that name (any case) into the built-in one, keeping its machines and rules', () => {
 		const database = databaseBeforeEarlyUpdates();
-		const admin = await addTestUser(database, {
-			email: 'ada@example.com',
-			role: 'admin',
-			password: null
-		});
+		const admin = addAdminBeforePauses(database);
 		const first = insertMachineBeforeEarlyUpdates(database);
 		const second = insertMachineBeforeEarlyUpdates(database);
 		const early = done(
@@ -167,13 +163,9 @@ describe('Test group migration (SPEC-TEST-CHANNEL T3)', () => {
 		});
 	});
 
-	it('T3: turns an existing group called test (any case) into the built-in one, keeping its machines', async () => {
+	it('T3: turns an existing group called test (any case) into the built-in one, keeping its machines', () => {
 		const database = databaseBefore(TEST_GROUP_MIGRATION);
-		const admin = await addTestUser(database, {
-			email: 'ada@example.com',
-			role: 'admin',
-			password: null
-		});
+		const admin = addAdminBeforePauses(database);
 		const laptop = insertMachineBeforeEarlyUpdates(database);
 		const testers = done(
 			createGroup(database, 'machine', admin.id, { name: 'TEST', description: 'Laptops' }, NOW)

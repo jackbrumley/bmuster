@@ -11,6 +11,8 @@ import { trustedRanges } from '../services/settings/trusted-proxies.ts';
  * forget to. Nothing else reads X-Forwarded-For.
  */
 const traces = new WeakMap<Request, ClientTrace>();
+/** The same by event: the body limit gives an event another Request (body-limit.ts). */
+const byEvent = new WeakMap<RequestEvent, ClientTrace>();
 /** The proxy that passed a request on, for guidance only (SPEC-ADMIN-GUIDANCE). */
 const proxies = new WeakMap<Request, string>();
 
@@ -19,6 +21,7 @@ export const clientAddress: Handle = ({ event, resolve }) => {
 	const forwardedFor = event.request.headers.get('x-forwarded-for');
 	const trace = traceClient(connection, forwardedFor, trustedRanges(database));
 	traces.set(event.request, trace);
+	byEvent.set(event, trace);
 	if (forwardedFor !== null) {
 		proxies.set(event.request, connection.replace(/^::ffff:(?=[\d.]+$)/i, ''));
 	}
@@ -29,7 +32,7 @@ export const clientAddress: Handle = ({ event, resolve }) => {
 
 /** The address recorded for this request, and what its header says lies behind it. */
 export function clientTrace(event: RequestEvent): ClientTrace {
-	const trace = traces.get(event.request);
+	const trace = traces.get(event.request) ?? byEvent.get(event);
 	if (trace === undefined) {
 		throw new Error('The client address hook did not run for this request (hooks.server.ts)');
 	}

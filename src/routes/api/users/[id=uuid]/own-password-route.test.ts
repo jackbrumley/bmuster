@@ -50,8 +50,8 @@ describe('PATCH /api/users/<id>: your own password (SPEC-PHONE-SESSIONS part G)'
 		expect(await hasPassword(admin, PASSWORD)).toBe(true);
 		expect((await send(PASSWORD)).status).toBe(200);
 		expect(await hasPassword(admin, NEW)).toBe(true);
-		expect(findSession(database, here, Date.now()).kind).toBe('active');
-		expect(findSession(database, elsewhere, Date.now()).kind).toBe('none');
+		expect(findSession(database, here, true, Date.now()).kind).toBe('active');
+		expect(findSession(database, elsewhere, true, Date.now()).kind).toBe('none');
 	});
 
 	it('PS19: neither action stands in for the other', async () => {

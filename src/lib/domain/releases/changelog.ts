@@ -15,6 +15,39 @@ export type Release = {
 
 export const CHANGELOG = [
 	{
+		version: '0.9.0',
+		testing: {
+			kind: 'steps',
+			steps: [
+				'Update the server, then the agents. Sign in, open a desktop, run a command and send a file',
+				'Open one machine in two browsers as two people, on different tabs, and unplug it from the network: every tab shows Reconnecting, then Offline, at the same time, and Online again when it is back',
+				'Leave the Machines page open while a colleague renames a machine: the new name shows by itself',
+				'Open Settings → Security: read Status and fix what it names. Sign-in providers are there now, not in the menu',
+				'From a phone on mobile data, open the console address followed by /wp-login.php three times: the address shows under Address blocking as one it would block',
+				'Run cat /etc/shadow on a Linux machine with Risky actions on Watch only: it runs, and admins are told',
+				'Set Risky actions to On and run it again: it waits under Approvals until another admin decides',
+				'Sign in from a browser you have not used before: you and the admins get an alert',
+				'If you have a log server, fill in Log forwarding and press the test button: the message arrives there',
+				'On the server, run bmuster-server blocking status: it says the mode and who is blocked'
+			]
+		},
+		changes: [
+			'A machine shows the same status everywhere, for everyone: Online now means that a session can start on it. Before, a page could say Online while Terminal said offline',
+			'Every open page follows changes by itself, whoever makes them: machines, approvals, share links, sessions, settings and updates',
+			'A page left open no longer loses what you typed when the server restarts, and no longer keeps you signed in when nobody uses it',
+			'Times and countdowns follow the server’s clock, not the clock of your computer',
+			'Settings has a Security tab, with a status at the top that names what needs attention. Sign-in providers moved there from the menu',
+			'See who is trying to get in: what was refused in the last 7 days, and from which address',
+			'Address blocking stops an address that keeps trying, for longer each time. It is on for new servers; a server you update only watches until you turn it on',
+			'Risky actions: a command or file action that an intruder would use, such as reading passwords or turning off protection, waits for another admin. It is on for new servers; a server you update only watches until you turn it on',
+			'An account that suddenly runs risky actions is paused until another admin has looked',
+			'Alerts for a paused sign-in, a blocked address, a burst of attacks and a sign-in from a new device, each with its own switch',
+			'Send the security log to your own log server with standard syslog (RFC 5424), over TLS, TCP or UDP',
+			'bmuster-server blocking and resume-account let you back in from the server when an address is blocked or an account is paused',
+			'The users export has a Status column (Active, Disabled or Paused) in place of Disabled'
+		]
+	},
+	{
 		version: '0.8.0',
 		testing: {
 			kind: 'steps',

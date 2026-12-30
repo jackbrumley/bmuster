@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { IconLink } from '@tabler/icons-svelte-runes';
 	import {
@@ -36,11 +36,17 @@
 	 * shows its address once. Shown only to people with `share-links` here;
 	 * the server checks again on every request.
 	 */
-	let { machineId, machineName }: { machineId: string; machineName: string } = $props();
+	let {
+		machineId,
+		machineName,
+		loadedAtMs
+	}: { machineId: string; machineName: string; loadedAtMs: number } = $props();
 
 	let links = $state<ShareLinkView[]>([]);
 	let canControl = $state(false);
-	let now = $state(Date.now());
+	const clock = new ServerClock(() => loadedAtMs, 1000);
+	const now = $derived(clock.now);
+	const active = $derived(links.filter((link) => Date.parse(link.expiresIso) > now));
 
 	/** The modal: closed, the form, or the new link's address (shown this once). */
 	let dialog = $state<{ kind: 'closed' } | { kind: 'form' } | { kind: 'made'; url: string }>({
@@ -58,13 +64,21 @@
 		label: shareDurationShortLabel(value)
 	}));
 
+	/** The newest question asked: an older answer that comes later is not shown. */
+	let asked = 0;
+
 	async function load(): Promise<void> {
+		asked += 1;
+		const mine = asked;
 		const result = await apiRequest({
 			method: 'GET',
 			url: listUrl,
 			body: undefined,
 			reply: machineShareLinksReplySchema
 		});
+		if (mine !== asked) {
+			return;
+		}
 		if (!result.ok) {
 			showToast(result.message, 'error');
 			return;
@@ -73,17 +87,9 @@
 		canControl = result.data.canTick.control;
 	}
 
-	onMount(() => {
-		void load();
-		const clock = setInterval(() => {
-			now = Date.now();
-			if (links.some((link) => Date.parse(link.expiresIso) <= now)) {
-				links = links.filter((link) => Date.parse(link.expiresIso) > now);
-			}
-		}, 1000);
-		return () => {
-			clearInterval(clock);
-		};
+	// With the page's own data, so a link made or ended anywhere shows here too (SPEC-LIVE LV2).
+	$effect(() => {
+		if (loadedAtMs > 0) void load();
 	});
 
 	function openForm(): void {
@@ -120,10 +126,8 @@
 			problem = result.message;
 			return;
 		}
-		links = [...links, result.data.link].sort(
-			(a, b) => Date.parse(a.expiresIso) - Date.parse(b.expiresIso)
-		);
 		dialog = { kind: 'made', url: result.data.url };
+		await load();
 	}
 
 	async function endNow(link: ShareLinkView): Promise<void> {
@@ -146,7 +150,7 @@
 			await load();
 			return;
 		}
-		links = links.filter((each) => each.id !== link.id);
+		await load();
 		showToast(`The link for ${link.recipient} has ended.`, 'success');
 	}
 
@@ -183,7 +187,7 @@
 	heading="Share links"
 	actions={shareAction}
 	label="Active share links for {machineName}"
-	items={links}
+	items={active}
 	key={(link: ShareLinkView) => link.id}
 	row={linkRow}
 	empty="No active links. Share gives someone without an account this machine's screen for a while."

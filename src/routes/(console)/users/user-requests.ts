@@ -22,6 +22,17 @@ type UserUpdate =
 	  }
 	| { action: 'use-provider-only' };
 
+/** Lets a paused account work again (SPEC-RISKY-ACTIONS part 2). */
+export async function resumeUser(id: string, note: string): Promise<ApiResult<UserView>> {
+	const result = await apiRequest({
+		method: 'POST',
+		url: `/api/users/${id}/resume`,
+		body: { note },
+		reply: userReplySchema
+	});
+	return result.ok ? { ok: true, data: result.data.user } : result;
+}
+
 /** What the Edit form does to how a member signs in (SPEC-ADMIN-SAFETY part 12). */
 export type SignInChange = 'keep' | 'invite' | 'password' | 'provider';
 

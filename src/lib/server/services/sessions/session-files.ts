@@ -144,7 +144,7 @@ function allowed(context: SessionFilesContext, desktopSessionId: string): Outcom
 		return refused(409, 'Files can be sent only while you control this screen.');
 	}
 	if (!isAgentConnected(machineId)) {
-		return refused(503, unreachableMessage(machineId, Date.now()));
+		return refused(503, unreachableMessage(database, machineId, Date.now()));
 	}
 	return { kind: 'ok', value: { machineName: basics.name, grants } };
 }

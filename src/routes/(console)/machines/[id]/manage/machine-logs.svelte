@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
+	import { onMount, untrack } from 'svelte';
 	import { IconCopy, IconDownload, IconBug, IconPlayerStop } from '@tabler/icons-svelte-runes';
 	import Button from '#lib/ui/button.svelte';
 	import Checkbox from '#lib/ui/checkbox.svelte';
@@ -37,13 +38,15 @@
 		machineId,
 		machineName,
 		sendsLogs,
-		verboseUntilIso
+		verboseUntilIso,
+		loadedAtMs
 	}: {
 		machineId: string;
 		machineName: string;
 		/** False for an agent from before log shipping (it sent no display report). */
 		sendsLogs: boolean;
 		verboseUntilIso: string | null;
+		loadedAtMs: number;
 	} = $props();
 
 	const LIVE_EVERY_MS = 5000;
@@ -57,7 +60,8 @@
 	let loaded = $state(false);
 	let failure = $state<string | undefined>(undefined);
 	let live = $state<boolean>(false);
-	let now = $state(Date.now());
+	const clock = new ServerClock(() => loadedAtMs);
+	const now = $derived(clock.now);
 	// The page's verbose deadline, until this panel changes it.
 	let verbose = $derived(verboseUntilIso);
 
@@ -73,7 +77,12 @@
 	async function read(cursor: Cursor, chosen: Filters = filters) {
 		return apiRequest({
 			method: 'GET',
-			url: logsUrl(machineId, chosen, cursor, Date.now()),
+			url: logsUrl(
+				machineId,
+				chosen,
+				cursor,
+				untrack(() => clock.now)
+			),
 			body: undefined,
 			reply: agentLogPageSchema
 		});
@@ -123,7 +132,6 @@
 
 	onMount(() => {
 		const timer = setInterval(() => {
-			now = Date.now();
 			if (live && document.visibilityState === 'visible') {
 				void follow();
 			}
@@ -145,7 +153,6 @@
 			return;
 		}
 		verbose = result.data.untilIso;
-		now = Date.now();
 		const heard = result.data.delivered
 			? ''
 			: ' The machine is offline; it hears this when it reconnects.';
@@ -158,7 +165,7 @@
 	}
 
 	async function copyShown(): Promise<void> {
-		const result = await copyText(logText(machineName, records, Date.now()));
+		const result = await copyText(logText(machineName, records, clock.now));
 		if (result.ok) {
 			showToast(`${records.length} records copied.`, 'success');
 		} else {
@@ -167,7 +174,7 @@
 	}
 
 	function download(): void {
-		const file = new Blob([logText(machineName, records, Date.now())], {
+		const file = new Blob([logText(machineName, records, clock.now)], {
 			type: 'text/plain;charset=utf-8'
 		});
 		const url = URL.createObjectURL(file);

@@ -55,6 +55,13 @@ export type LiveSession = {
 	lastInputAt: number;
 	everAttached: boolean;
 	timers: Map<'agent' | 'browser' | 'idle', ReturnType<typeof setTimeout>>;
+	/** Sees what a terminal types and shows, and changes nothing (SPEC-RISKY-ACTIONS RA6). */
+	watcher: SessionWatcher | undefined;
+};
+
+export type SessionWatcher = {
+	typed: (data: Uint8Array) => void;
+	shown: (data: Uint8Array) => void;
 };
 
 /** A session just asked for: neither end is connected yet. */
@@ -83,7 +90,8 @@ export function liveSession(
 		sharedClipboard: noSharedClipboard(),
 		lastInputAt: Date.now(),
 		everAttached: false,
-		timers: new Map()
+		timers: new Map(),
+		watcher: undefined
 	};
 }
 

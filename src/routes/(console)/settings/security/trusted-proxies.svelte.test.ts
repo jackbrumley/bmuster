@@ -1,4 +1,4 @@
-import '../../../app.css';
+import '../../../../app.css';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrustedProxiesView } from '#lib/domain/settings/trusted-proxies.ts';

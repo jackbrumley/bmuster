@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
+	import { refreshPage } from '#lib/runes/page-refresh.ts';
 	import { resolve } from '$app/paths';
 	import { IconDevices, IconLockAccess, IconPlus, IconSearch } from '@tabler/icons-svelte-runes';
 	import ChipGroup from '#lib/ui/chip-group.svelte';
@@ -39,7 +41,7 @@
 	 * loaded list, so the scroll position and the batches drawn stay put.
 	 */
 	const statuses = new LiveStatuses();
-	onMount(() => statuses.connect(resolve('/api/machines/events'), refreshAll));
+	onMount(() => statuses.connect(resolve('/api/machines/events'), refreshPage));
 
 	const machines = $derived(
 		(data.view.kind === 'machines' ? data.view.machines : []).map((machine) => ({
@@ -48,7 +50,8 @@
 		}))
 	);
 	const rows = $derived(machines.map(toMachineRow));
-	const now = $derived(Math.max(data.now, statuses.latestAtMs));
+	const clock = new ServerClock(() => data.now);
+	const now = $derived(Math.max(clock.now, statuses.latestAtMs));
 
 	let query = $state('');
 	let filter = $state<MachineFilter | null>('all');

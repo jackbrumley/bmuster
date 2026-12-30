@@ -15,4 +15,7 @@ export type RecoveryFacts = {
 	commands: { resetPassword: string; resetTwoFactor: string };
 };
 
+/** Where the Recovery panel is on Settings → General: Status on the Security tab links to it. */
+export const RECOVERY_ANCHOR = 'recovery';
+
 export const RECOVERY_FAQ_URL = 'https://bmuster.com/faq#getting-back-in';

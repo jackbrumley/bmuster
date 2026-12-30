@@ -1,10 +1,11 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { SECRETS_KEY } from '#tests/helpers/email.ts';
 import { testDatabase } from '#tests/helpers/fake-agent.ts';
 import { addTestUser, CLIENT, NOW, PASSWORD } from '#tests/helpers/people.ts';
 import { codeFor, turnOnTwoFactor } from '#tests/helpers/two-factor.ts';
 import type { AppDatabase } from '../../database/connection.ts';
-import { consoleSessions } from '../../database/schema.ts';
+import { consoleSessions, users } from '../../database/schema.ts';
 import { listAudit } from '../audit/audit.ts';
 import { updateSettingAsSystem } from '../settings/settings.ts';
 import type { UserRow } from '../users/users.ts';
@@ -63,7 +64,7 @@ describe('the code step (SPEC-TWO-FACTOR TF5, TF7)', () => {
 			at
 		);
 		if (result.kind !== 'signed-in') throw new Error(result.kind);
-		expect(findSession(database, result.session.token, at)).toEqual({
+		expect(findSession(database, result.session.token, true, at)).toEqual({
 			kind: 'active',
 			userId: user.id
 		});
@@ -108,7 +109,7 @@ describe('the code step (SPEC-TWO-FACTOR TF5, TF7)', () => {
 	it('grants nothing: the challenge token is not a session', async () => {
 		const { database } = await withTwoFactor();
 		const challenge = await passwordStep(database, 'ada@example.com', NOW + STEP);
-		expect(findSession(database, challenge.token, NOW + STEP)).toEqual({ kind: 'none' });
+		expect(findSession(database, challenge.token, true, NOW + STEP)).toEqual({ kind: 'none' });
 		expect(authenticateSession(database, challenge.token, NOW + STEP)).toBeUndefined();
 	});
 
@@ -219,6 +220,14 @@ describe('required but not set up (TF8)', () => {
 			'timed-out'
 		);
 
+		// A paused account gets no new way in (SPEC-RISKY-ACTIONS).
+		const paused = (at: Date | null) => {
+			database.update(users).set({ pausedAt: at }).where(eq(users.id, admin.id)).run();
+		};
+		paused(new Date(NOW));
+		expect(setUpStepKey(database, SECRETS_KEY, challenge.token, NOW).kind).toBe('timed-out');
+		paused(null);
+
 		const shown = setUpStepKey(database, SECRETS_KEY, challenge.token, NOW);
 		if (shown.kind !== 'key') throw new Error(shown.kind);
 		expect(shown.key.otpauthUri).toContain('BMuster:ada%40example.com');
@@ -238,7 +247,7 @@ describe('required but not set up (TF8)', () => {
 		if (result.kind !== 'signed-in') throw new Error(result.kind);
 		expect(result.recoveryCodes).toHaveLength(10);
 		expect(isTwoFactorOn(database, admin.id)).toBe(true);
-		expect(findSession(database, result.session.token, NOW + STEP).kind).toBe('active');
+		expect(findSession(database, result.session.token, true, NOW + STEP).kind).toBe('active');
 		expect(listAudit(database, 5)).toContainEqual(
 			expect.objectContaining({
 				kind: 'two-factor-turned-on',

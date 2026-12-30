@@ -153,7 +153,24 @@ const AUDIT_KINDS = [
 	'two-factor-reset',
 	'recovery-code-used',
 	'recovery-codes-replaced',
-	'code-confirmed'
+	'code-confirmed',
+	// SPEC-SECURITY-TAB
+	'new-device',
+	'address-always-blocked',
+	'address-always-allowed',
+	'address-rule-removed',
+	'address-unblocked',
+	// SPEC-RISKY-ACTIONS
+	'account-paused',
+	'account-resumed',
+	'risky-action-noticed',
+	'risky-action-held',
+	'risky-action-approved',
+	'risky-action-denied',
+	'risky-action-expired',
+	'risk-rule-changed',
+	/** Never written: how an entry of a newer version shows after a rollback. */
+	'from-newer-version'
 ] as const;
 
 export type AuditKind = (typeof AUDIT_KINDS)[number];
@@ -176,6 +193,8 @@ export function activityLabel(kind: AuditKind): string {
 	switch (kind) {
 		case 'setup':
 			return 'Set up this server';
+		case 'from-newer-version':
+			return 'Something only a newer version knows';
 		case 'sign-in':
 			return 'Signed in';
 		case 'sign-in-failed':
@@ -442,5 +461,31 @@ export function activityLabel(kind: AuditKind): string {
 			return 'Made new recovery codes';
 		case 'code-confirmed':
 			return 'Typed an authenticator code again';
+		case 'new-device':
+			return 'Signed in with a new device';
+		case 'address-always-blocked':
+			return 'Always blocked an address';
+		case 'address-always-allowed':
+			return 'Always allowed an address';
+		case 'address-rule-removed':
+			return 'Removed an address rule';
+		case 'address-unblocked':
+			return 'Unblocked an address';
+		case 'account-paused':
+			return 'Paused an account';
+		case 'account-resumed':
+			return 'Resumed an account';
+		case 'risky-action-noticed':
+			return 'Did something risky';
+		case 'risky-action-held':
+			return 'Had a risky action held';
+		case 'risky-action-approved':
+			return 'Approved a risky action';
+		case 'risky-action-denied':
+			return 'Denied a risky action';
+		case 'risky-action-expired':
+			return 'A held risky action expired';
+		case 'risk-rule-changed':
+			return 'Changed a risky action rule';
 	}
 }

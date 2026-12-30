@@ -23,14 +23,15 @@ export const load: PageServerLoad = page.user(({ params }, { user }) => {
 	if (!hasPermission(grants, 'desktop-view')) {
 		error(403, 'You do not have access to this desktop.');
 	}
+	const now = Date.now();
 	const machine = findMachine(
 		database,
 		params.id,
-		Date.now(),
+		now,
 		signedReleases(env.releasesPath, env.agentTestBuildsPath)
 	);
 	if (machine === undefined) {
 		error(404, 'No machine with this id');
 	}
-	return { machine, grants };
+	return { now, machine, grants };
 });

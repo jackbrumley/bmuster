@@ -39,3 +39,20 @@ export function signedIn(database: AppDatabase, user: ConsoleUser, now = NOW): C
 export function changedBy(userId: string): ChangedBy {
 	return { userId, ip: '192.0.2.7' };
 }
+
+/**
+ * An admin in a database from before accounts could be paused (migration 0034), whose table has
+ * fewer columns than `addTestUser` writes.
+ */
+export function addAdminBeforePauses(database: AppDatabase): ConsoleUser {
+	const admin: ConsoleUser = {
+		id: crypto.randomUUID(),
+		name: 'ada',
+		email: 'ada@example.com',
+		role: 'admin'
+	};
+	database.$client
+		.prepare('INSERT INTO users (id, name, email, role, created_at) VALUES (?, ?, ?, ?, ?)')
+		.run(admin.id, admin.name, admin.email, admin.role, NOW);
+	return admin;
+}

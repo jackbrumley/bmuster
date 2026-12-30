@@ -40,7 +40,11 @@ function challengedUser(
 		return undefined;
 	}
 	const user = findUserById(database, found.userId);
-	return user?.disabledAt !== null ? undefined : { user, first: found.first };
+	// A paused account may sign in to read why, but nobody adds a way in to it (SPEC-RISKY-ACTIONS).
+	if (user?.disabledAt !== null || (step === 'set-up' && user.pausedAt !== null)) {
+		return undefined;
+	}
+	return { user, first: found.first };
 }
 
 /** The code step (TF5, TF6, TF10): an authenticator code or a recovery code. */

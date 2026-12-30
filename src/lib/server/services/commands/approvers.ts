@@ -1,15 +1,10 @@
-import type {
-	ApprovalsNav,
-	ApprovalSummary,
-	LiveEvent
-} from '#lib/domain/commands/assistant-runs.ts';
+import type { ApprovalsNav, ApprovalSummary } from '#lib/domain/commands/assistant-runs.ts';
 import { firstLine } from '#lib/domain/commands/commands.ts';
 import { assistantLabel } from '#lib/domain/mcp/mcp.ts';
 import { itemsText, totalText } from '#lib/domain/storage/cleanup-requests.ts';
 import type { ConsoleUser } from '#lib/domain/users/user.ts';
 import type { Queryable } from '../../database/connection.ts';
 import { machineIdsWith, visibleMachineIds } from '../access/access.ts';
-import type { LiveAudience } from '../live/live-events.ts';
 import { pendingCleanupRequests, type CleanupRequestRow } from '../machines/cleanup-requests.ts';
 import { findGrant } from '../oauth/grants.ts';
 import {
@@ -18,6 +13,10 @@ import {
 	mcpEnabled,
 	readApproverSettings
 } from '../oauth/mcp-settings.ts';
+import { pendingFileActionsFor } from '../risk/held-files.ts';
+import { ruleText } from '../risk/risk-rules.ts';
+import { riskMode } from '../risk/risk.ts';
+import { mayDecideHeld } from '../risk/second-admin.ts';
 import { machinesOf, pendingRuns, scriptsOf, type RunRow } from './command-runs.ts';
 
 /**
@@ -25,7 +24,7 @@ import { machinesOf, pendingRuns, scriptsOf, type RunRow } from './command-runs.
  * the person it acts as, the approvers group, or both. Approving also needs `run-commands` on every
  * machine (`files` for a clean-up, M54) and a recent sign-in, checked when the person approves
  * (assistant-runs.ts, cleanup-requests.ts); this decides who sees a request on the Approvals page
- * and hears of it live.
+ * and in the notice.
  */
 
 /** Whether the setting lets this person decide this run. */
@@ -46,9 +45,20 @@ export function approverByMode(
 	}
 }
 
+/** The same, for a run a risky-action rule may hold: then another admin decides (SPEC-RISKY-ACTIONS). */
+export function mayDecide(
+	database: Queryable,
+	user: ConsoleUser,
+	run: { startedBy: string; heldRule: string | null }
+): boolean {
+	return run.heldRule === null
+		? approverByMode(database, user, run)
+		: mayDecideHeld(database, user, run.startedBy);
+}
+
 /** Pending requests this person may decide and can see every machine of, newest first. */
 export function pendingFor(database: Queryable, user: ConsoleUser): RunRow[] {
-	const runs = pendingRuns(database).filter((run) => approverByMode(database, user, run));
+	const runs = pendingRuns(database).filter((run) => mayDecide(database, user, run));
 	if (runs.length === 0) {
 		return [];
 	}
@@ -75,7 +85,13 @@ export function approvalSummaries(database: Queryable, runs: readonly RunRow[]):
 			kind: 'command',
 			runId: run.id,
 			requestedBy: run.startedByName,
-			assistant: grant === undefined ? 'an AI assistant' : assistantLabel(grant.assistant),
+			assistant:
+				run.requester === 'person'
+					? null
+					: grant === undefined
+						? 'an AI assistant'
+						: assistantLabel(grant.assistant),
+			heldRule: run.heldRule === null ? null : ruleText(database, run.heldRule).name,
 			machineNames: machines
 				.filter((machine) => machine.runId === run.id)
 				.map((machine) => machine.machineName),
@@ -119,9 +135,21 @@ export function cleanupSummaries(
 	});
 }
 
-/** How many requests of either kind wait for this person. */
-function pendingCount(database: Queryable, user: ConsoleUser): number {
-	return pendingFor(database, user).length + pendingCleanupsFor(database, user).length;
+/** How many requests of any kind wait for this person, and the newest, for the notice. */
+function waiting(database: Queryable, user: ConsoleUser): ApprovalsNav {
+	const runs = pendingFor(database, user);
+	const cleanups = pendingCleanupsFor(database, user);
+	const files = pendingFileActionsFor(database, user);
+	const [newest] = [
+		...approvalSummaries(database, runs.slice(0, 1)),
+		...cleanupSummaries(database, cleanups.slice(0, 1)),
+		...files.slice(0, 1)
+	].sort((one, other) => other.requestedIso.localeCompare(one.requestedIso));
+	return {
+		kind: 'shown',
+		pending: runs.length + cleanups.length + files.length,
+		newest: newest ?? null
+	};
 }
 
 /**
@@ -131,6 +159,10 @@ function pendingCount(database: Queryable, user: ConsoleUser): number {
  * for them.
  */
 export function approvalsNav(database: Queryable, user: ConsoleUser): ApprovalsNav {
+	// Every admin may have to decide on what a risky-action rule holds.
+	if (user.role === 'admin' && riskMode(database) === 'on') {
+		return waiting(database, user);
+	}
 	if (
 		!mcpEnabled(database) ||
 		(machineIdsWith(database, user, 'run-commands').size === 0 &&
@@ -147,47 +179,5 @@ export function approvalsNav(database: Queryable, user: ConsoleUser): ApprovalsN
 			: approvers.mode === 'requester-or-group'
 				? asRequester || inGroup
 				: inGroup;
-	return shown ? { kind: 'shown', pending: pendingCount(database, user) } : { kind: 'hidden' };
-}
-
-/** What each open console hears of a new request: only people who may decide it (M26). */
-export function requestedAudience(database: Queryable, runId: string): LiveAudience {
-	return (user): LiveEvent | undefined => {
-		const pending = pendingFor(database, user);
-		const run = pending.find((candidate) => candidate.id === runId);
-		if (run === undefined) {
-			return undefined;
-		}
-		const [approval] = approvalSummaries(database, [run]);
-		return approval === undefined
-			? undefined
-			: { kind: 'approval-requested', approval, pending: pendingCount(database, user) };
-	};
-}
-
-/** What each open console hears of a new clean-up request: only people who may decide it (M54). */
-export function cleanupRequestedAudience(database: Queryable, requestId: string): LiveAudience {
-	return (user): LiveEvent | undefined => {
-		const request = pendingCleanupsFor(database, user).find(
-			(candidate) => candidate.id === requestId
-		);
-		const [approval] = request === undefined ? [] : cleanupSummaries(database, [request]);
-		return approval === undefined
-			? undefined
-			: { kind: 'approval-requested', approval, pending: pendingCount(database, user) };
-	};
-}
-
-/**
- * What each open console hears when a request (a run, or a clean-up request) is decided, expires
- * or is withdrawn.
- */
-export function decidedAudience(
-	database: Queryable,
-	request: { id: string; startedBy: string }
-): LiveAudience {
-	return (user): LiveEvent | undefined =>
-		approverByMode(database, user, request)
-			? { kind: 'approval-decided', id: request.id, pending: pendingCount(database, user) }
-			: undefined;
+	return shown ? waiting(database, user) : { kind: 'hidden' };
 }

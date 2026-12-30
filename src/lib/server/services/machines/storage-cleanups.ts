@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import {
 	cleanupAuditDetail,
 	cleanupStartDetail,
@@ -108,4 +108,16 @@ export function recordCleanupResult(
 		now
 	);
 	return true;
+}
+
+/** The machine's newest clean-up with no recorded result: it may still be running. */
+export function unfinishedCleanup(database: Queryable, machineId: string): string | null {
+	return (
+		database
+			.select({ id: storageCleanups.id })
+			.from(storageCleanups)
+			.where(and(eq(storageCleanups.machineId, machineId), isNull(storageCleanups.finishedAt)))
+			.orderBy(desc(storageCleanups.requestedAt))
+			.get()?.id ?? null
+	);
 }

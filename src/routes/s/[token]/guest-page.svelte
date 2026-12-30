@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { IconClock, IconLinkOff } from '@tabler/icons-svelte-runes';
@@ -16,15 +17,20 @@
 	/**
 	 * The guest page (SPEC-SHARE-LINKS SL18): no console, just the shared
 	 * machine's screen, who shared it, when it ends and a countdown. The page
-	 * asks the server every 30 seconds whether the link still works, so an
+	 * asks the server every 10 seconds whether the link still works and the machine can be reached, so an
 	 * ended link (End now, its creator losing access) shows at once as ended.
 	 */
-	let { token, guest, loadedAtMs }: { token: string; guest: GuestView; loadedAtMs: number } =
-		$props();
+	let {
+		token,
+		guest,
+		connected,
+		loadedAtMs
+	}: { token: string; guest: GuestView; connected: boolean; loadedAtMs: number } = $props();
 
-	/** The server's clock, as the countdown reads it: the browser's may be off. */
-	let ticking = $state<number | undefined>(undefined);
-	const now = $derived(ticking ?? loadedAtMs);
+	const clock = new ServerClock(() => loadedAtMs, 1000);
+	const now = $derived(clock.now);
+	/** What the server last said of the machine, after the page was loaded. */
+	let checked = $state<boolean | undefined>(undefined);
 	let endedByServer = $state(false);
 
 	const expiresMs = $derived(Date.parse(guest.expiresIso));
@@ -43,20 +49,18 @@
 		if (!result.ok && result.status === 404) {
 			endedByServer = true;
 		}
+		if (result.ok) {
+			checked = result.data.connected;
+		}
 	}
 
 	onMount(() => {
-		const offset = loadedAtMs - Date.now();
-		const clock = setInterval(() => {
-			ticking = Date.now() + offset;
-		}, 1000);
 		const poll = setInterval(() => {
 			if (!ended) {
 				void checkStatus();
 			}
-		}, 30_000);
+		}, 10_000);
 		return () => {
-			clearInterval(clock);
 			clearInterval(poll);
 		};
 	});
@@ -89,6 +93,7 @@
 				machineName={guest.machineName}
 				osFamily={guest.osFamily}
 				agentVersion={guest.agentVersion}
+				connected={checked ?? connected}
 				canControl={guest.permissions.includes('desktop-control')}
 			/>
 			<p class="note">

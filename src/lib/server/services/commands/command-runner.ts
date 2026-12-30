@@ -12,7 +12,7 @@ import { activeMachineBasics } from '../machines/machine-views.ts';
 import type { Relay } from '../sessions/relay.ts';
 import { findGrant, viaDetail } from '../oauth/grants.ts';
 import { mcpEnabled } from '../oauth/mcp-settings.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
+import { findUserById, toConsoleUser, mayAct } from '../users/users.ts';
 import { auditMachineResult, auditRunEnded } from './command-audit.ts';
 import { unattendedRefusal } from './saved-command-assistant.ts';
 import { runOnMachine, type LiveStreams } from './command-exec.ts';
@@ -189,8 +189,8 @@ export function createCommandRunner(deps: RunnerDeps) {
 			return 'The assistant was disconnected before its turn.';
 		}
 		const requester = findUserById(database, run.startedBy);
-		if (requester?.disabledAt !== null) {
-			return 'The person the assistant acts as was disabled.';
+		if (!mayAct(requester)) {
+			return 'The person the assistant acts as was disabled or paused.';
 		}
 		switch (useOf(permissionsFor(database, toConsoleUser(requester), machineId), ['ai-commands'])) {
 			case 'missing':
@@ -215,17 +215,17 @@ export function createCommandRunner(deps: RunnerDeps) {
 			return;
 		}
 		const owner = findUserById(database, run.runAs);
-		if (owner?.disabledAt !== null) {
+		if (!mayAct(owner)) {
 			notRun(
 				runId,
 				run,
 				machine,
 				'skipped',
 				run.origin.kind === 'person'
-					? 'The person who started the run was disabled.'
+					? 'The person who started the run was disabled or paused.'
 					: run.origin.unattended.kind === 'yes'
-						? 'The person the assistant acts as was disabled.'
-						: 'The person who approved the run was disabled.'
+						? 'The person the assistant acts as was disabled or paused.'
+						: 'The person who approved the run was disabled or paused.'
 			);
 			return;
 		}

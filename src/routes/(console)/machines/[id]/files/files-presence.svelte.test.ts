@@ -9,6 +9,7 @@ import FilesInLayout from './files-in-layout.svelte';
 const refreshAll = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('$app/navigation', () => ({ refreshAll }));
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: { url: new URL('https://bmuster.test/machines/11111111-1111-4111-8111-111111111111/files') }
 }));
 

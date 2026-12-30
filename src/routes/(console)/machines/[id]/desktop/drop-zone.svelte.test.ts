@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Grant } from '#lib/domain/access/access.ts';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import '#lib/ui/design-tokens.css';
 import GuestPage from '../../../../s/[token]/guest-page.svelte';
@@ -27,6 +28,7 @@ function dropFileOn(target: Element): { over: boolean; drop: boolean } {
 }
 
 beforeEach(async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
 	await stubDesktopServer();
 });
 
@@ -45,7 +47,7 @@ describe('a file dropped on a desktop page', () => {
 		const screen = await render(DesktopWindow, {
 			form: undefined,
 			params: { id: TEST_MACHINE.id },
-			data: { signedIn: true, machine: TEST_MACHINE, grants: CONTROL }
+			data: { signedIn: true, now: Date.now(), machine: TEST_MACHINE, grants: CONTROL }
 		});
 		const stage = screen.getByRole('application', { name: `Screen of ${TEST_MACHINE.name}` });
 		await expect.element(stage).toBeInTheDocument();
@@ -65,6 +67,7 @@ describe('a file dropped on a desktop page', () => {
 				permissions: ['desktop-view', 'desktop-control'],
 				expiresIso: new Date(Date.now() + 30 * 60_000).toISOString()
 			},
+			connected: true,
 			loadedAtMs: Date.now()
 		});
 		await expect.element(page.getByRole('heading', { name: 'Front desk' })).toBeVisible();

@@ -19,13 +19,8 @@ import {
 	visibleMachineIds
 } from '../access/access.ts';
 import { recordAudit } from '../audit/audit.ts';
-import {
-	approverByMode,
-	cleanupRequestedAudience,
-	decidedAudience
-} from '../commands/approvers.ts';
+import { approverByMode } from '../commands/approvers.ts';
 import { checkRecentSignIn } from '../commands/commands.ts';
-import { publishLive } from '../live/live-events.ts';
 import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import {
@@ -41,7 +36,7 @@ import {
 import { findGrant, viaDetail } from '../oauth/grants.ts';
 import { mcpEnabled } from '../oauth/mcp-settings.ts';
 import type { McpPrincipal } from '../oauth/tokens.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
+import { findUserById, toConsoleUser, mayAct } from '../users/users.ts';
 import type { FilesChannels } from './files-channel.ts';
 import type { FilesContext } from './files.ts';
 import type { Relay } from './relay.ts';
@@ -251,7 +246,6 @@ export async function requestCleanup(
 			now
 		);
 	});
-	publishLive(cleanupRequestedAudience(database, requestId));
 	return { kind: 'requested', requestId };
 }
 
@@ -277,9 +271,6 @@ export function expireRequest(database: AppDatabase, requestId: string, now: num
 		);
 		return true;
 	});
-	if (expired) {
-		publishLive(decidedAudience(database, { id: requestId, startedBy: request.userId }));
-	}
 	return expired;
 }
 
@@ -310,9 +301,6 @@ function withdraw(database: AppDatabase, request: CleanupRequestRow, now: number
 		);
 		return true;
 	});
-	if (withdrawn) {
-		publishLive(decidedAudience(database, { id: request.id, startedBy: request.userId }));
-	}
 	return withdrawn;
 }
 
@@ -400,8 +388,8 @@ function requesterRefusal(
 		return refused(409, 'The assistant is no longer connected, so this request cannot run.');
 	}
 	const requester = findUserById(context.database, request.userId);
-	if (requester?.disabledAt !== null) {
-		return refused(409, 'The person the assistant acts as was disabled.');
+	if (!mayAct(requester)) {
+		return refused(409, 'The person the assistant acts as was disabled or paused.');
 	}
 	const person = toConsoleUser(requester);
 	if (
@@ -481,7 +469,6 @@ export async function approveCleanupRequest(
 		return refused(started.status, started.message);
 	}
 	linkCleanup(context.database, requestId, started.value.runId);
-	publishLive(decidedAudience(context.database, { id: requestId, startedBy: request.userId }));
 	return { kind: 'approved', requestId, runId: started.value.runId };
 }
 
@@ -530,7 +517,6 @@ export function denyCleanupRequest(
 	if (!denied) {
 		return alreadyDecided(context.database, requestId);
 	}
-	publishLive(decidedAudience(context.database, { id: requestId, startedBy: request.userId }));
 	return { kind: 'denied', requestId };
 }
 

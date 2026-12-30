@@ -174,3 +174,19 @@ export function matchesSearch(machine: Machine, query: string): boolean {
 		field.toLowerCase().includes(wanted)
 	);
 }
+
+/** Agents check in every 5 minutes: this long without one, and it has stopped doing that too. */
+const CHECKED_IN_LATELY_MS = 15 * 60_000;
+
+/**
+ * An offline machine that still checks in: it is on, and something between it and the server stops
+ * its live connection (SPEC-PRESENCE P7). People are told so, rather than only "offline".
+ */
+export function checksInOnly(status: MachineStatus, lastSeenIso: string, now: number): boolean {
+	const lastSeen = Date.parse(lastSeenIso);
+	return (
+		status.kind === 'offline' &&
+		lastSeen > Date.parse(status.sinceIso) &&
+		now - lastSeen < CHECKED_IN_LATELY_MS
+	);
+}

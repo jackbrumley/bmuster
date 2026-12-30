@@ -21,6 +21,6 @@
 	<RestartNotice hosting={data.hosting} />
 	<BackupNotice health={data.backups} />
 	<ProxyNotice unknown={data.unknownProxy} />
-	<ServerUpdateNotice initial={data.serverUpdate} />
+	<ServerUpdateNotice view={data.serverUpdate} />
 	{@render children()}
 </ShellFrame>

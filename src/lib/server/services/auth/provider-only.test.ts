@@ -64,7 +64,7 @@ describe('signing in through a provider only (SPEC-ADMIN-SAFETY part 12)', () =>
 		const session = startSession(database, member.id, false, CLIENT, NOW);
 		expect(drop(member.id)).toMatchObject({ kind: 'done', user: { hasPassword: false } });
 		expect(isTwoFactorOn(database, member.id)).toBe(false);
-		expect(findSession(database, session.token, NOW).kind).toBe('none');
+		expect(findSession(database, session.token, true, NOW).kind).toBe('none');
 		expect(listAudit(database, 1)[0]).toMatchObject({
 			kind: 'user-details-changed',
 			target: 'bea@example.com',
@@ -122,8 +122,8 @@ describe('signing in through a provider only (SPEC-ADMIN-SAFETY part 12)', () =>
 		link(admin.id);
 		const elsewhere = startSession(database, admin.id, false, CLIENT, NOW);
 		expect(drop(admin.id).kind).toBe('done');
-		expect(findSession(database, token, NOW).kind).toBe('active');
-		expect(findSession(database, elsewhere.token, NOW).kind).toBe('none');
+		expect(findSession(database, token, true, NOW).kind).toBe('active');
+		expect(findSession(database, elsewhere.token, true, NOW).kind).toBe('none');
 	});
 
 	it('AS17: an admin in use gets no invitation, whose link would hand over the account', async () => {

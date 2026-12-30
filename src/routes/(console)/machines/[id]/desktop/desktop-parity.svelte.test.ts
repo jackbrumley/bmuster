@@ -6,6 +6,7 @@ import type { ClipboardOffer } from '#lib/domain/session-files/session-files.ts'
 import ConfirmDialog from '#lib/ui/confirm-dialog.svelte';
 import ToastHost from '#lib/ui/toast-host.svelte';
 import { showToast, toasts } from '#lib/ui/toast.svelte.ts';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import { FakeSocket } from '#tests/helpers/fake-socket.ts';
 import { TEST_MACHINE } from '#tests/helpers/machines.ts';
 import '#lib/ui/design-tokens.css';
@@ -45,6 +46,7 @@ const TWO_DISPLAYS = {
 let address = '';
 
 beforeEach(async () => {
+	vi.stubGlobal('EventSource', FakeEventSource);
 	await page.viewport(1280, 900);
 	sessionStorage.clear();
 	localStorage.clear();
@@ -126,7 +128,7 @@ async function openWindow(): Promise<FakeSocket> {
 	await render(DesktopWindow, {
 		form: undefined,
 		params: { id: MACHINE.id },
-		data: { signedIn: true, machine: MACHINE, grants: FILES }
+		data: { signedIn: true, now: Date.now(), machine: MACHINE, grants: FILES }
 	});
 	return serve();
 }
@@ -143,6 +145,7 @@ async function openGuest(): Promise<FakeSocket> {
 			permissions: ['desktop-view', 'desktop-control'],
 			expiresIso: new Date(Date.now() + 30 * 60_000).toISOString()
 		},
+		connected: true,
 		loadedAtMs: Date.now()
 	});
 	await page.getByRole('textbox', { name: 'Your name' }).fill('Dave');

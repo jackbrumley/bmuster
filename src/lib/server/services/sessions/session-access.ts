@@ -5,7 +5,7 @@ import { hasOpenSession } from '../auth/sessions.ts';
 import { repeat } from '../logs/repeat.ts';
 import { serverLog } from '../logs/server-log.ts';
 import { isActiveMachine } from '../machines/machine-views.ts';
-import { findUserById, toConsoleUser } from '../users/users.ts';
+import { findUserById, toConsoleUser, mayAct, isPaused } from '../users/users.ts';
 import type { Relay } from './relay.ts';
 import type { SessionRecord } from './session-record.ts';
 
@@ -57,8 +57,10 @@ const NO_ACCESS = 'You no longer have access to this on the machine.';
 /** Why the session is no longer allowed, in words for its viewer; undefined while it is. */
 function refusal(database: AppDatabase, record: SessionRecord, now: number): string | undefined {
 	const row = findUserById(database, record.userId);
-	if (row?.disabledAt !== null) {
-		return 'Your account on this BMuster server is turned off.';
+	if (!mayAct(row)) {
+		return isPaused(row)
+			? 'Your account is paused until another admin has looked.'
+			: 'Your account on this BMuster server is turned off.';
 	}
 	if (!isActiveMachine(database, record.machineId)) {
 		return 'The machine was removed from BMuster.';

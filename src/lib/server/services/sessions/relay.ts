@@ -1,3 +1,4 @@
+import { announceChange } from '../live/changes.ts';
 import { randomBytes } from 'node:crypto';
 import type {
 	ServerControl,
@@ -19,6 +20,7 @@ import {
 	withoutBrowser,
 	type LiveSession,
 	type RelayPeer,
+	type SessionWatcher,
 	type Side
 } from './relay-session.ts';
 import type { ClipboardTransfer, EndedSession, LocalEnd, SessionRecord } from './session-record.ts';
@@ -161,6 +163,7 @@ export function createRelay(limits: RelayLimits) {
 			return;
 		}
 		sessions.delete(sessionId);
+		announceChange();
 		// The server's side of every ending, so a dropped session shows both ends in diagnostics.
 		serverLog(
 			reason === 'agent-lost' || reason === 'failed' ? 'warn' : 'info',
@@ -222,6 +225,7 @@ export function createRelay(limits: RelayLimits) {
 	): LiveSession {
 		const session = liveSession(record, onEnded, onClipboard, local, limits.replayBytes);
 		sessions.set(record.id, session);
+		announceChange();
 		later(session, 'agent', limits.agentWaitMs, () => {
 			end(record.id, 'agent-timeout', 'The machine did not open the session in time.');
 		});
@@ -255,6 +259,14 @@ export function createRelay(limits: RelayLimits) {
 		): void {
 			// The server's own end never copies or pastes.
 			track(record, onEnded, () => undefined, local);
+		},
+
+		/** Lets a watcher see a session's bytes, if it still runs. */
+		watch(sessionId: string, watcher: SessionWatcher): void {
+			const session = live(sessionId);
+			if (session !== undefined) {
+				session.watcher = watcher;
+			}
 		},
 
 		/** Sends to a local session's agent; false before it is connected or once it has ended. */
@@ -371,6 +383,7 @@ export function createRelay(limits: RelayLimits) {
 			if (session.record.kind !== 'desktop') {
 				session.ring.push(data);
 			}
+			session.watcher?.shown(data);
 			forward(session.browser, session.agent, data);
 		},
 
@@ -447,6 +460,7 @@ export function createRelay(limits: RelayLimits) {
 			}
 			session.bytesIn += data.byteLength;
 			session.lastInputAt = Date.now();
+			session.watcher?.typed(data);
 			if (session.agent.peer === undefined) {
 				const held = session.earlyInput.reduce((sum, chunk) => sum + chunk.byteLength, 0);
 				if (held + data.byteLength <= limits.earlyInputBytes) {
@@ -517,6 +531,13 @@ export function createRelay(limits: RelayLimits) {
 			return [...sessions.values()]
 				.filter((session) => session.machineId === machineId)
 				.map((session) => inUseOf(session.record));
+		},
+
+		/** Which sessions those are, so a page knows when one ended and another began. */
+		runningOn(machineId: string): string[] {
+			return [...sessions.values()]
+				.filter((session) => session.machineId === machineId)
+				.map((session) => session.record.id);
 		},
 
 		/** How a recently ended session ended, for a page that comes back to it. */

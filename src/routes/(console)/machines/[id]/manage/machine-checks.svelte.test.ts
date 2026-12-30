@@ -47,7 +47,11 @@ const RESULTS: Checks = {
 describe('Manage tab: Checks card (SPEC-DIAGNOSTICS D10)', () => {
 	it('D10: lists pass, fail with the reason, and not applicable', async () => {
 		serve(() => reply(RESULTS));
-		const screen = await render(MachineChecks, { machineId: MACHINE_ID, machineName: 'fedora' });
+		const screen = await render(MachineChecks, {
+			machineId: MACHINE_ID,
+			machineName: 'fedora',
+			loadedAtMs: Date.now()
+		});
 		await expect.element(screen.getByText('Check terminal-pty')).toBeVisible();
 		await expect
 			.element(screen.getByText(/Failed to set up standard input: Permission denied/))
@@ -58,13 +62,21 @@ describe('Manage tab: Checks card (SPEC-DIAGNOSTICS D10)', () => {
 
 	it('D10: says when the agent is too old, or has not run them yet', async () => {
 		serve(() => reply({ kind: 'unreported' }));
-		const old = await render(MachineChecks, { machineId: MACHINE_ID, machineName: 'fedora' });
+		const old = await render(MachineChecks, {
+			machineId: MACHINE_ID,
+			machineName: 'fedora',
+			loadedAtMs: Date.now()
+		});
 		await expect
 			.element(old.getByText('This agent is too old to run checks; update it.'))
 			.toBeVisible();
 		await old.unmount();
 		serve(() => reply({ kind: 'pending', receivedIso: RECEIVED }));
-		const pending = await render(MachineChecks, { machineId: MACHINE_ID, machineName: 'fedora' });
+		const pending = await render(MachineChecks, {
+			machineId: MACHINE_ID,
+			machineName: 'fedora',
+			loadedAtMs: Date.now()
+		});
 		await expect.element(pending.getByText(/a minute after it starts/)).toBeVisible();
 	});
 
@@ -82,7 +94,11 @@ describe('Manage tab: Checks card (SPEC-DIAGNOSTICS D10)', () => {
 			}
 			return reply(RESULTS);
 		});
-		const screen = await render(MachineChecks, { machineId: MACHINE_ID, machineName: 'fedora' });
+		const screen = await render(MachineChecks, {
+			machineId: MACHINE_ID,
+			machineName: 'fedora',
+			loadedAtMs: Date.now()
+		});
 		await screen.getByRole('button', { name: 'Run checks' }).click();
 		await expect.poll(() => posts).toBe(1);
 		const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
@@ -103,7 +119,11 @@ describe('Manage tab: Checks card (SPEC-DIAGNOSTICS D10)', () => {
 				results: [result('audit', 'fail', `${'denied'.repeat(80)} /dev/pts/${'9'.repeat(120)}`)]
 			})
 		);
-		const screen = await render(MachineChecks, { machineId: MACHINE_ID, machineName: 'fedora' });
+		const screen = await render(MachineChecks, {
+			machineId: MACHINE_ID,
+			machineName: 'fedora',
+			loadedAtMs: Date.now()
+		});
 		await expect.element(screen.getByText('Check audit')).toBeVisible();
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
@@ -119,7 +139,11 @@ describe('Manage tab: Checks card (SPEC-DIAGNOSTICS D10)', () => {
 					})
 			)
 		);
-		const screen = await render(MachineChecks, { machineId: MACHINE_ID, machineName: 'fedora' });
+		const screen = await render(MachineChecks, {
+			machineId: MACHINE_ID,
+			machineName: 'fedora',
+			loadedAtMs: Date.now()
+		});
 		await expect.element(screen.getByRole('status').getByText('Reading the checks')).toBeVisible();
 		answer(reply(RESULTS));
 		await expect.element(screen.getByText('Check terminal-pty')).toBeVisible();

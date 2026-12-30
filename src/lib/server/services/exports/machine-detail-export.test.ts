@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryWire } from '#lib/schemas/agents/agent-protocol.ts';
+import { closeSocket, openSocket } from '#tests/helpers/live-socket.ts';
 import { NO_RELEASES, SAMPLE_INVENTORY } from '#tests/helpers/fake-agent.ts';
 import { NOW } from '#tests/helpers/people.ts';
 import type { AppDatabase } from '../../database/connection.ts';
 import { recordCheckIn } from '../agents/check-in.ts';
-import { socketClosed, socketOpened } from '../agents/presence.ts';
 import { csvLine } from './csv.ts';
 import { exportMachines } from './exports.ts';
 import { DAY, DETAIL_COLUMNS, machinesQuery, setUp } from './exports-test-setup.ts';
@@ -152,8 +152,8 @@ describe('Machines export (X5, X6)', () => {
 
 	it('SPEC-PRESENCE P9: a machine whose socket just closed exports as Reconnecting', async () => {
 		const { database, admin, reception } = await setUp();
-		socketOpened(database, reception, null, NOW);
-		socketClosed(database, reception, NOW);
+		openSocket(database, reception, null, NOW);
+		closeSocket(database, reception, NOW);
 		const result = exportMachines(database, admin, machinesQuery({}), NOW + 1000, NO_RELEASES);
 		const row = result.rows.find((cells) => cells[0] === 'Reception PC');
 		expect(row?.[result.header.indexOf('Status')]).toBe('Reconnecting');

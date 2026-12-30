@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { refreshAll } from '$app/navigation';
 	import { IconKey, IconPlus, IconShieldCheck, IconShieldLock } from '@tabler/icons-svelte-runes';
@@ -32,6 +33,7 @@
 	} from './user-requests.ts';
 	import SignInChangeField from './sign-in-change.svelte';
 	import InvitationLink from './invitation-link.svelte';
+	import ResumeAccount from './resume-account.svelte';
 	import OwnPassword from './own-password.svelte';
 	import SignInChoice from './sign-in-choice.svelte';
 	import type { InvitationLinkDialog, Invitation } from '#lib/domain/users/invitation.ts';
@@ -39,6 +41,7 @@
 
 	/** People who can sign in (SPEC-SIGN-IN S12): list → view → edit. */
 	let { data }: PageProps = $props();
+	const clock = new ServerClock(() => data.now);
 
 	type Panel =
 		| { kind: 'closed' }
@@ -88,6 +91,17 @@
 	/** The user groups someone is in, by name. */
 	function groupsOf(userId: string): { id: string; name: string }[] {
 		return data.userGroups.filter((group) => group.memberIds.includes(userId));
+	}
+
+	function statusText(user: UserView): string {
+		switch (user.status.kind) {
+			case 'active':
+				return 'Can sign in';
+			case 'disabled':
+				return 'Disabled';
+			case 'paused':
+				return 'Paused: can do nothing until an admin lets it work again';
+		}
 	}
 
 	function openEdit(user: UserView): void {
@@ -310,6 +324,8 @@
 				{/if}
 				{#if user.status.kind === 'disabled'}
 					<span class="badge off">Disabled</span>
+				{:else if user.status.kind === 'paused'}
+					<span class="badge off">Paused</span>
 				{/if}
 				{#if data.twoFactorOn[user.id] !== undefined}
 					<span class="badge on"><IconShieldLock size={14} /> Two-factor</span>
@@ -330,7 +346,7 @@
 				{signInSummary(user)}
 			</span>
 			<span class="meta">
-				{user.lastSignIn.kind === 'at' ? formatRelative(user.lastSignIn.iso, data.now) : 'Never'}
+				{user.lastSignIn.kind === 'at' ? formatRelative(user.lastSignIn.iso, clock.now) : 'Never'}
 			</span>
 		</span>
 	</ListRow>
@@ -378,7 +394,7 @@
 			<dt>Role</dt>
 			<dd>{roleLabel(selected.role)}</dd>
 			<dt>Status</dt>
-			<dd>{selected.status.kind === 'active' ? 'Can sign in' : 'Disabled'}</dd>
+			<dd>{statusText(selected)}</dd>
 			<dt>Groups</dt>
 			<dd>
 				{groupsOf(selected.id).length === 0
@@ -393,15 +409,28 @@
 			<dd>
 				{data.twoFactorOn[selected.id] === undefined
 					? 'Off'
-					: `On, turned on ${formatRelative(data.twoFactorOn[selected.id] ?? '', data.now)}`}
+					: `On, turned on ${formatRelative(data.twoFactorOn[selected.id] ?? '', clock.now)}`}
 			</dd>
 			<dt>Last sign-in</dt>
 			<dd>
 				{selected.lastSignIn.kind === 'at'
-					? formatRelative(selected.lastSignIn.iso, data.now)
+					? formatRelative(selected.lastSignIn.iso, clock.now)
 					: 'Never'}
 			</dd>
 		</dl>
+		{#if selected.status.kind === 'paused'}
+			<ResumeAccount
+				user={selected}
+				reason={selected.status.reason}
+				pausedIso={selected.status.pausedIso}
+				now={clock.now}
+				own={selected.id === data.me}
+				onresumed={() => {
+					close();
+					void refreshAll();
+				}}
+			/>
+		{/if}
 	{/if}
 	{#snippet footer()}
 		{#if selected !== undefined}
@@ -421,7 +450,7 @@
 					Send invitation
 				</Button>
 			{/if}
-			{#if user.status.kind === 'active'}
+			{#if user.status.kind !== 'disabled'}
 				{#if user.id !== data.me}
 					<Button
 						variant="secondary"

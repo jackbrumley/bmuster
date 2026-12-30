@@ -12,12 +12,15 @@ export function formatBytes(bytes: number): string {
 	return `${value.toFixed(digits)} ${BYTE_UNITS[unit] ?? 'B'}`;
 }
 
-/** Whole-number percentage of used out of total, clamped to 0–100. */
+/**
+ * Whole percent of used out of total, clamped to 0–100. Rounded down, as the nearly full warning
+ * is, so a bar and the warning beside it say the same, and 100 % means all of it.
+ */
 export function percentOf(used: number, total: number): number {
 	if (total <= 0) {
 		return 0;
 	}
-	return Math.min(100, Math.max(0, Math.round((used / total) * 100)));
+	return Math.min(100, Math.max(0, Math.floor((used / total) * 100)));
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */

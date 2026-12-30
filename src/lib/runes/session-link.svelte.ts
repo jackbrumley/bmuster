@@ -5,7 +5,7 @@ import {
 	type OpenSessionRequest
 } from '#lib/schemas/sessions/sessions.ts';
 import { apiRequest } from '#lib/utils/api-client.ts';
-import { announceAgentLost } from './machine-presence.svelte.ts';
+import { announceAgentLost, announceUnreachable } from './machine-presence.svelte.ts';
 
 /**
  * One session's link to the server, as a page sees it (SPEC-SESSIONS T4,
@@ -95,6 +95,9 @@ const TICKET_TIMEOUT_MS = 10_000;
 
 /** The reply status for a request with no console session behind it. */
 const SIGNED_OUT = 401;
+
+/** The reply status when the machine is not connected (sessions.ts). */
+const NOT_CONNECTED = 503;
 
 /** Close codes from the server (relay.ts). */
 const CLOSE_ENDED = 4000;
@@ -211,6 +214,9 @@ export class SessionLink {
 		});
 		if (!result.ok) {
 			this.connection = { kind: 'ended', message: result.message };
+			if (result.status === NOT_CONNECTED) {
+				announceUnreachable(this.#machineId);
+			}
 			return false;
 		}
 		this.#sessionId = result.data.sessionId;

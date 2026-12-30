@@ -211,7 +211,7 @@ describe('OpenID Connect sign-in (S10)', () => {
 		if (first.kind !== 'signed-in') throw new Error(first.kind);
 		expect(first.user.id).toBe(invited.id);
 		expect(first.returnTo).toBe('/users');
-		expect(findSession(database, first.session.token, Date.now())).toMatchObject({
+		expect(findSession(database, first.session.token, true, Date.now())).toMatchObject({
 			userId: invited.id
 		});
 		expect(database.select().from(userIdentities).all()).toMatchObject([
@@ -239,7 +239,7 @@ describe('OpenID Connect sign-in (S10)', () => {
 			.run();
 		const { result } = await signIn(database, providerId, PRIYA);
 		if (result.kind !== 'signed-in') throw new Error(result.kind);
-		expect(findSession(database, result.session.token, Date.now())).toMatchObject({
+		expect(findSession(database, result.session.token, true, Date.now())).toMatchObject({
 			userId: invited.id
 		});
 	});

@@ -3,6 +3,7 @@ import { sessionsQuerySchema } from '#lib/schemas/logs/checks.ts';
 import { database } from '#lib/server/database/app-database.ts';
 import { route } from '#lib/server/guards/route.ts';
 import { readMachineSessions } from '#lib/server/services/logs/machine-sessions.ts';
+import { sessionRelay } from '#lib/server/services/sessions/relay.ts';
 import { invalidRequest } from '../../../../replies.server.ts';
 import { noStore, readerOf } from '../../../diagnostics.server.ts';
 import type { RequestHandler } from './$types';
@@ -25,7 +26,8 @@ export const GET: RequestHandler = route.diagnostics(({ params, url }, { reader 
 		readerOf(reader),
 		params.id,
 		parsed.data,
-		Date.now()
+		Date.now(),
+		(sessionId) => sessionRelay().isRunning(sessionId)
 	);
 	if (sessions === undefined) {
 		error(404, 'No machine with this id');

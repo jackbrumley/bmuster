@@ -50,6 +50,7 @@ function urls(fetch: ReturnType<typeof serve>): URL[] {
 function props(overrides: Partial<{ sendsLogs: boolean; verboseUntilIso: string | null }>) {
 	return {
 		machineId: MACHINE_ID,
+		loadedAtMs: Date.now(),
 		machineName: 'fedora-desk',
 		sendsLogs: true,
 		verboseUntilIso: null,

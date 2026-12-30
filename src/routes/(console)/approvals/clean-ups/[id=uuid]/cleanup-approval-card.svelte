@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ServerClock } from '#lib/runes/server-clock.svelte.ts';
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -20,6 +21,7 @@
 	import Notice from '#lib/ui/notice.svelte';
 	import OsIcon from '#lib/ui/os-icon.svelte';
 	import Panel from '#lib/ui/panel.svelte';
+	import StatusBadge from '#lib/ui/status-badge.svelte';
 	import TextField from '#lib/ui/text-field.svelte';
 	import { showToast } from '#lib/ui/toast.svelte.ts';
 	import { apiRequest } from '#lib/utils/api-client.ts';
@@ -37,22 +39,18 @@
 	let note = $state('');
 	let busy = $state(false);
 	let armed = $state(false);
-	let elapsed = $state(0);
+	const clock = new ServerClock(() => now, 1000);
 
 	onMount(() => {
 		const arm = setTimeout(() => {
 			armed = true;
 		}, ASSISTANT_RUN_LIMITS.approveDelayMs);
-		const tick = setInterval(() => {
-			elapsed += 1000;
-		}, 1000);
 		return () => {
 			clearTimeout(arm);
-			clearInterval(tick);
 		};
 	});
 
-	const remaining = $derived(Math.max(0, Date.parse(view.expiresIso) - (now + elapsed)));
+	const remaining = $derived(Math.max(0, Date.parse(view.expiresIso) - clock.now));
 	const remainingText = $derived(
 		remaining === 0
 			? 'Expired'
@@ -130,9 +128,7 @@
 					<span>{view.machine.name}</span>
 				</h2>
 				<p class="facts">
-					<span class="chip" class:quiet={!view.machine.online}
-						>{view.machine.online ? 'Online' : 'Offline now'}</span
-					>
+					<StatusBadge status={view.machine.status} now={clock.now} since="hidden" />
 					<span class="chip strong">Deletes as {runsAs}</span>
 				</p>
 			</div>
@@ -279,10 +275,6 @@
 		color: var(--success);
 		font-size: var(--text-xs);
 		font-weight: var(--weight-medium);
-	}
-
-	.chip.quiet {
-		color: var(--muted);
 	}
 
 	.chip.strong {

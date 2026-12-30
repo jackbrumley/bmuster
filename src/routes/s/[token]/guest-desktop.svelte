@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/ui/notice.svelte';
 	import { resolve } from '$app/paths';
 	import { IconEye } from '@tabler/icons-svelte-runes';
 	import type { OsFamily } from '#lib/domain/machines/machine.ts';
@@ -26,12 +27,15 @@
 		machineName,
 		osFamily,
 		agentVersion,
+		connected,
 		canControl
 	}: {
 		token: string;
 		machineName: string;
 		osFamily: OsFamily;
 		agentVersion: string;
+		/** The machine can be reached now; a session that runs already is not touched. */
+		connected: boolean;
 		canControl: boolean;
 	} = $props();
 
@@ -106,26 +110,32 @@
 					bind:value={company}
 				/>
 			</div>
-			<div class="choose">
-				<Button
-					variant="primary"
-					size="compact"
-					type="button"
-					onclick={() => {
-						startAs('watch', begin);
-					}}><IconEye size={18} /> Watch the screen</Button
-				>
-				{#if canControl}
+			{#if !connected}
+				<Notice tone="warning" title="This computer cannot be reached now">
+					<p>It is off, asleep or has no network. You can connect here as soon as it is back.</p>
+				</Notice>
+			{:else}
+				<div class="choose">
 					<Button
-						variant="secondary"
+						variant="primary"
 						size="compact"
 						type="button"
 						onclick={() => {
-							startAs('control', begin);
-						}}>Control the screen</Button
+							startAs('watch', begin);
+						}}><IconEye size={18} /> Watch the screen</Button
 					>
-				{/if}
-			</div>
+					{#if canControl}
+						<Button
+							variant="secondary"
+							size="compact"
+							type="button"
+							onclick={() => {
+								startAs('control', begin);
+							}}>Control the screen</Button
+						>
+					{/if}
+				</div>
+			{/if}
 		{/snippet}
 	</DesktopView>
 </div>

@@ -166,9 +166,16 @@ describe('uploads (F6)', () => {
 		});
 		await uploadChunk(context(admin), { ...target, offset: 8 }, data.subarray(8));
 		expect(
-			await endUpload(context(admin), { ...target, size: 20, sha256: sha256(new Uint8Array(20)) })
+			await endUpload(context(admin), {
+				...target,
+				size: 20,
+				replace: false,
+				sha256: sha256(new Uint8Array(20))
+			})
 		).toMatchObject({ kind: 'refused', status: 422 });
-		expect(await endUpload(context(admin), { ...target, size: 20, sha256: sha256(data) })).toEqual({
+		expect(
+			await endUpload(context(admin), { ...target, size: 20, replace: false, sha256: sha256(data) })
+		).toEqual({
 			kind: 'ok',
 			value: { path: '/srv/up.bin', size: 20, sha256: sha256(data) }
 		});

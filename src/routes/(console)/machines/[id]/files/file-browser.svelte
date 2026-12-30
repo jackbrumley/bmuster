@@ -72,7 +72,13 @@
 			chunk: (upload, offset, ...rest) =>
 				api.uploadChunk({ dir: upload.destination.dir, name: upload.name, offset }, ...rest),
 			end: async (upload, sha256) => {
-				const ended = await api.endUpload(upload.destination.dir, upload.name, upload.size, sha256);
+				const ended = await api.endUpload({
+					dir: upload.destination.dir,
+					name: upload.name,
+					size: upload.size,
+					replace: upload.destination.replace,
+					sha256
+				});
 				return ended.ok ? { ok: true, data: { savedAs: ended.data.path } } : ended;
 			},
 			cancel: (upload) => api.cancelUpload(upload.destination.dir, upload.name)

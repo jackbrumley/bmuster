@@ -22,6 +22,7 @@ import {
 	SAMPLE_INVENTORY,
 	testDatabase
 } from '#tests/helpers/fake-agent.ts';
+import { openSocket } from '#tests/helpers/live-socket.ts';
 import { addTestUser, NOW } from '#tests/helpers/people.ts';
 import { machineInventory, machines } from '../../database/schema.ts';
 import { removeMachine } from '../machines/machine-views.ts';
@@ -39,6 +40,7 @@ async function setUp() {
 	const named = (name: string) => {
 		const id = enrolFakeAgent(database, NOW).machineId;
 		database.update(machines).set({ name, hostname: name }).where(eq(machines.id, id)).run();
+		openSocket(database, id, null, NOW);
 		return id;
 	};
 	const mint = named('mint');

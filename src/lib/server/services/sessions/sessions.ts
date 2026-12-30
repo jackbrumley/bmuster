@@ -13,6 +13,8 @@ import { unreachableMessage } from '../agents/presence.ts';
 import { serverKey } from '../agents/server-keys.ts';
 import { activeMachineBasics } from '../machines/machine-views.ts';
 import { openingRefusal, type ConsoleCaller, type RecheckRefused } from '../auth/recheck.ts';
+import { pauseIfTooManyMachines } from '../risk/risk.ts';
+import { watchTerminal } from '../risk/terminal-watch.ts';
 import { getSetting } from '../settings/settings.ts';
 import type { Relay } from './relay.ts';
 import type { SessionRecord } from './session-record.ts';
@@ -35,7 +37,7 @@ export const MAX_SESSIONS_PER_PERSON = 10;
 
 export type StartResult =
 	| { kind: 'opened'; reply: OpenSessionReply }
-	| { kind: 'refused'; status: 400 | 403 | 404 | 409; message: string };
+	| { kind: 'refused'; status: 400 | 403 | 404 | 409 | 503; message: string };
 
 /** A console user's: they may first have to prove who they are (SPEC-RECHECK A2). */
 type OpenSessionResult = StartResult | RecheckRefused;
@@ -65,7 +67,11 @@ function checkMachine(
 		return { kind: 'refused', status: 404, message: 'No machine with this id.' };
 	}
 	if (!isAgentConnected(machineId)) {
-		return { kind: 'refused', status: 409, message: unreachableMessage(machineId, Date.now()) };
+		return {
+			kind: 'refused',
+			status: 503,
+			message: unreachableMessage(database, machineId, Date.now())
+		};
 	}
 	if (relay.countFor(user.id) - leaving >= MAX_SESSIONS_PER_PERSON) {
 		return {
@@ -117,11 +123,14 @@ export function startSession(
 	auditSessionOpened(database, record, machineName);
 	if (!sendToAgent(record.machineId, { type: 'session-open', ...signed })) {
 		relay.end(record.id, 'agent-lost', 'This machine is offline.');
-		return { kind: 'refused', status: 409, message: 'This machine is offline.' };
+		return { kind: 'refused', status: 503, message: 'This machine is offline.' };
 	}
 	const browserTicket = relay.issueBrowserTicket(record.id, record.userId);
 	if (browserTicket === undefined) {
 		throw new Error(`Session ${record.id} ended before its first browser ticket`);
+	}
+	if (record.viewer.kind === 'user') {
+		pauseIfTooManyMachines(database, record.userId, record.ip, now);
 	}
 	return { kind: 'opened', reply: { sessionId: record.id, browserTicket } };
 }
@@ -176,7 +185,7 @@ export function openTerminalSession(
 		ip,
 		openedAt: now
 	};
-	return startSession(
+	const opened = startSession(
 		database,
 		relay,
 		secretsKey,
@@ -188,6 +197,8 @@ export function openTerminalSession(
 		},
 		now
 	);
+	relay.watch(record.id, watchTerminal(database, record, machine));
+	return opened;
 }
 
 /**

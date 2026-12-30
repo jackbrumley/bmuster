@@ -54,6 +54,11 @@ export function hasBidiControls(text: string): boolean {
 	return BIDI_CONTROLS.test(text);
 }
 
+/** A name with these can read as another one: the approver sees them written out. */
+export function withMarkedDirections(text: string): string {
+	return text.replace(/[\u202A-\u202E\u2066-\u2069]/gu, (found) => `[${codePointLabel(found)}]`);
+}
+
 const INVISIBLE: Record<string, string> = {
 	'\u200B': 'zero-width space',
 	'\u200C': 'zero-width non-joiner',
@@ -132,47 +137,6 @@ export function markedCount(pieces: readonly CommandPiece[]): number {
 	return pieces.filter((piece) => piece.kind !== 'text').length;
 }
 
-/**
- * Hints on the approval card (SPEC-MCP 11.1). They help a person read; they are never the
- * boundary, which is the person's approval.
- */
-export function commandWarnings(command: string): string[] {
-	const warnings: string[] = [];
-	if (
-		/\b(rm|rmdir|del|erase|mv|Remove-Item|Move-Item|Rename-Item|New-Item|Set-Content|Out-File|chmod|chown|truncate|mkfs|dd|kill|pkill|killall|taskkill|Stop-Process|shutdown|reboot|Restart-Computer|Stop-Computer|Stop-Service|Restart-Service|Set-Service|Set-ItemProperty|apt|apt-get|dnf|yum|pacman|snap|winget|choco|msiexec|useradd|userdel|passwd|net\s+user|crontab)\b/iu.test(
-			command
-		) ||
-		/\bsystemctl\s+(stop|start|restart|reload|disable|enable|mask|kill)\b/iu.test(command) ||
-		/\bsc(\.exe)?\s+(stop|start|config|delete|create)\b/iu.test(command) ||
-		/\breg(\.exe)?\s+(add|delete|import)\b/iu.test(command) ||
-		/(^|[^<>2&])>{1,2}\s*[^\s&|]/u.test(command)
-	) {
-		warnings.push('It may change files, settings or services.');
-	}
-	if (
-		/\b(curl|wget|Invoke-WebRequest|iwr|Invoke-RestMethod|irm|DownloadString|DownloadFile|Start-BitsTransfer|bitsadmin|certutil)\b/iu.test(
-			command
-		)
-	) {
-		warnings.push('It downloads something from the network, and may run it.');
-	}
-	if (
-		/(^|\s)-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\s/iu.test(command) ||
-		/base64\s+(-d|--decode)/iu.test(command) ||
-		/FromBase64String/iu.test(command) ||
-		/\b(iex|Invoke-Expression|eval)\b/iu.test(command) ||
-		/\|\s*(sh|bash|zsh|python3?|perl|powershell|pwsh)\b/iu.test(command)
-	) {
-		warnings.push('It runs hidden or generated content: what runs is not all written out here.');
-	}
-	if (/bmuster/iu.test(command)) {
-		warnings.push(
-			"It touches BMuster's own agent or service. If the agent stops, the result is lost."
-		);
-	}
-	return warnings;
-}
-
 /** One machine on the approval card: what will happen to it if approved now. */
 export type ApprovalMachine = {
 	id: string;
@@ -187,8 +151,11 @@ export type ApprovalDecide = { kind: 'yes'; signIn: SignInCheck } | { kind: 'no'
 export type ApprovalView = {
 	runId: string;
 	requestedBy: string;
-	assistant: string;
+	/** Null for a person's own command, which a rule holds. */
+	assistant: string | null;
 	verified: boolean;
+	/** The risky-action rule that holds it for another admin; null for none (SPEC-RISKY-ACTIONS). */
+	held: { name: string; reason: string } | null;
 	reason: string;
 	requestedIso: string;
 	expiresIso: string;
@@ -211,7 +178,10 @@ export type ApprovalSummary =
 			kind: 'command';
 			runId: string;
 			requestedBy: string;
-			assistant: string;
+			/** Null for a person's own command, which a rule holds. */
+			assistant: string | null;
+			/** The risky-action rule that holds it for another admin; null for none. */
+			heldRule: string | null;
 			machineNames: string[];
 			firstLine: string;
 			requestedIso: string;
@@ -228,7 +198,21 @@ export type ApprovalSummary =
 			total: string;
 			requestedIso: string;
 			expiresIso: string;
-	  };
+	  }
+	| HeldFileSummary;
+
+/** A file action a risky-action rule holds for another admin (SPEC-RISKY-ACTIONS). */
+export type HeldFileSummary = {
+	kind: 'file-action';
+	requestId: string;
+	requestedBy: string;
+	machineNames: string[];
+	/** "Download C:\\Users\\…": the action and its path. */
+	description: string;
+	heldRule: string;
+	requestedIso: string;
+	expiresIso: string;
+};
 
 /** The run's or the clean-up request's id. */
 export function approvalId(approval: ApprovalSummary): string {
@@ -236,6 +220,7 @@ export function approvalId(approval: ApprovalSummary): string {
 		case 'command':
 			return approval.runId;
 		case 'clean-up':
+		case 'file-action':
 			return approval.requestId;
 	}
 }
@@ -254,17 +239,23 @@ export function approvalText(approval: ApprovalSummary): string {
 	const where = machineNamesText(approval.machineNames);
 	switch (approval.kind) {
 		case 'command':
-			return `${approval.assistant} wants to run a command on ${where}`;
+			return `${approval.assistant ?? approval.requestedBy} wants to run a command on ${where}`;
 		case 'clean-up':
 			return `${approval.assistant} wants to clean up disk space on ${where}`;
+		case 'file-action':
+			return `${approval.requestedBy} wants to use a protected file on ${where}`;
 	}
 }
 
-/** The Approvals entry in the navigation: hidden for people who may not approve (M26). */
-export type ApprovalsNav = { kind: 'hidden' } | { kind: 'shown'; pending: number };
+/**
+ * The Approvals entry in the navigation: hidden for people who may not approve (M26). The newest
+ * request is also the notice on every page.
+ */
+export type ApprovalsNav =
+	{ kind: 'hidden' } | { kind: 'shown'; pending: number; newest: ApprovalSummary | null };
 
-/** What the console's live channel carries (`GET /api/live`, SPEC-MCP 10.3). */
-export type LiveEvent =
-	| { kind: 'approval-requested'; approval: ApprovalSummary; pending: number }
-	/** `id` is the run's or the clean-up request's (approvalId). */
-	| { kind: 'approval-decided'; id: string; pending: number };
+/**
+ * What the console's live channel carries (`GET /api/live`): something people see changed, so the
+ * page loads its data again (SPEC-LIVE).
+ */
+export type LiveEvent = { kind: 'changed' };

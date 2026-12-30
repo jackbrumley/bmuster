@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { FakeEventSource } from '#tests/helpers/fake-event-source.ts';
 import ShellFrame from '#lib/shell/shell-frame.svelte';
 import ConsoleError from './console-error.svelte';
 
@@ -17,6 +18,7 @@ function props(
 
 describe('console error (SPEC-ERROR-PAGES E2, E3)', () => {
 	beforeEach(async () => {
+		vi.stubGlobal('EventSource', FakeEventSource);
 		await page.viewport(1280, 800);
 	});
 

@@ -64,11 +64,11 @@ describe('console sessions (S5)', () => {
 		});
 		const { token } = startSession(database, user.id, false, CLIENT, NOW);
 		const nearlyIdle = NOW + SESSION_IDLE_MS - 1;
-		expect(findSession(database, token, nearlyIdle).kind).toBe('active');
+		expect(findSession(database, token, true, nearlyIdle).kind).toBe('active');
 		// That request counted: another 12 hours from it.
 		const later = nearlyIdle + SESSION_IDLE_MS - 1;
-		expect(findSession(database, token, later).kind).toBe('active');
-		expect(findSession(database, token, later + SESSION_IDLE_MS).kind).toBe('none');
+		expect(findSession(database, token, true, later).kind).toBe('active');
+		expect(findSession(database, token, true, later + SESSION_IDLE_MS).kind).toBe('none');
 		expect(sessionCount(database, user.id)).toBe(0);
 	});
 
@@ -81,9 +81,9 @@ describe('console sessions (S5)', () => {
 		});
 		const { token } = startSession(database, user.id, false, CLIENT, NOW);
 		for (let at = NOW; at < NOW + SESSION_MAX_MS; at += SESSION_IDLE_MS / 2) {
-			expect(findSession(database, token, at).kind).toBe('active');
+			expect(findSession(database, token, true, at).kind).toBe('active');
 		}
-		expect(findSession(database, token, NOW + SESSION_MAX_MS).kind).toBe('none');
+		expect(findSession(database, token, true, NOW + SESSION_MAX_MS).kind).toBe('none');
 	});
 });
 
@@ -104,10 +104,10 @@ describe('keep me signed in (SPEC-PHONE-SESSIONS part B)', () => {
 		const { database, user } = await person();
 		const kept = startSession(database, user.id, true, CLIENT, NOW);
 		const ordinary = startSession(database, user.id, false, CLIENT, NOW);
-		expect(findSession(database, ordinary.token, NOW + DAY / 2).kind).toBe('none');
-		expect(findSession(database, kept.token, NOW + 14 * DAY - 1).kind).toBe('active');
+		expect(findSession(database, ordinary.token, true, NOW + DAY / 2).kind).toBe('none');
+		expect(findSession(database, kept.token, true, NOW + 14 * DAY - 1).kind).toBe('active');
 		// That request counted: another 14 days from it.
-		expect(findSession(database, kept.token, NOW + 28 * DAY - 1).kind).toBe('none');
+		expect(findSession(database, kept.token, true, NOW + 28 * DAY - 1).kind).toBe('none');
 		expect(sessionCount(database, user.id)).toBe(0);
 	});
 
@@ -118,9 +118,9 @@ describe('keep me signed in (SPEC-PHONE-SESSIONS part B)', () => {
 		expect(kept.expiresAt.getTime()).toBe(NOW + 90 * DAY);
 		expect(ordinary.expiresAt.getTime()).toBe(NOW + 30 * DAY);
 		for (let at = NOW; at < NOW + 90 * DAY; at += 7 * DAY) {
-			expect(findSession(database, kept.token, at).kind).toBe('active');
+			expect(findSession(database, kept.token, true, at).kind).toBe('active');
 		}
-		expect(findSession(database, kept.token, NOW + 90 * DAY).kind).toBe('none');
+		expect(findSession(database, kept.token, true, NOW + 90 * DAY).kind).toBe('none');
 	});
 
 	it('PS6: pruning, counting and the open check use each session’s own limit', async () => {
@@ -131,12 +131,12 @@ describe('keep me signed in (SPEC-PHONE-SESSIONS part B)', () => {
 		expect(otherSessionCount(database, user.id, here.token, NOW + DAY)).toBe(1);
 		pruneSessions(database, NOW + DAY);
 		expect(sessionCount(database, user.id)).toBe(2);
-		expect(findSession(database, ordinary.token, NOW + DAY).kind).toBe('none');
+		expect(findSession(database, ordinary.token, true, NOW + DAY).kind).toBe('none');
 		signOut(database, here.token, user.id, user.email, NOW + DAY);
 		expect(hasOpenSession(database, user.id, NOW + REMEMBERED_IDLE_MS - 1)).toBe(true);
 		expect(hasOpenSession(database, user.id, NOW + REMEMBERED_IDLE_MS)).toBe(false);
 		pruneSessions(database, NOW + REMEMBERED_MAX_MS);
-		expect(findSession(database, kept.token, NOW).kind).toBe('none');
+		expect(findSession(database, kept.token, true, NOW).kind).toBe('none');
 	});
 });
 
@@ -161,10 +161,10 @@ describe('signing out everywhere else (S21)', () => {
 		expect(otherSessionCount(database, ada.id, here.token, NOW)).toBe(2);
 		expect(signOutOtherSessions(database, here.token, ada, NOW)).toBe(2);
 
-		expect(findSession(database, here.token, NOW).kind).toBe('active');
-		expect(findSession(database, phone.token, NOW).kind).toBe('none');
-		expect(findSession(database, laptop.token, NOW).kind).toBe('none');
-		expect(findSession(database, kims.token, NOW).kind).toBe('active');
+		expect(findSession(database, here.token, true, NOW).kind).toBe('active');
+		expect(findSession(database, phone.token, true, NOW).kind).toBe('none');
+		expect(findSession(database, laptop.token, true, NOW).kind).toBe('none');
+		expect(findSession(database, kims.token, true, NOW).kind).toBe('active');
 		expect(otherSessionCount(database, ada.id, here.token, NOW)).toBe(0);
 		expect(listAudit(database, 1)[0]).toMatchObject({
 			kind: 'sign-out',
@@ -199,8 +199,8 @@ describe('ending sessions (S6)', () => {
 		const first = startSession(database, user.id, false, CLIENT, NOW);
 		const second = startSession(database, user.id, false, CLIENT, NOW);
 		signOut(database, first.token, user.id, user.email, NOW);
-		expect(findSession(database, first.token, NOW).kind).toBe('none');
-		expect(findSession(database, second.token, NOW).kind).toBe('active');
+		expect(findSession(database, first.token, true, NOW).kind).toBe('none');
+		expect(findSession(database, second.token, true, NOW).kind).toBe('active');
 	});
 
 	it('disabling someone ends all their sessions at once', async () => {

@@ -5,5 +5,6 @@ import type { PageServerLoad } from './$types';
 
 /** Settings → Diagnostics tokens (SPEC-AGENT-LOGS 4): every token, without its secret. Admins only. */
 export const load: PageServerLoad = page.admin(() => ({
+	now: Date.now(),
 	tokens: listDiagnosticsTokens(database, Date.now())
 }));

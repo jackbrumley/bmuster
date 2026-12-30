@@ -10,6 +10,9 @@ export const users = sqliteTable('users', {
 	/** Argon2id hash; null for someone who signs in only through a provider. */
 	passwordHash: text(),
 	disabledAt: integer({ mode: 'timestamp_ms' }),
+	/** Stopped until another admin has looked (SPEC-RISKY-ACTIONS part 2); null for an active account. */
+	pausedAt: integer({ mode: 'timestamp_ms' }),
+	pausedReason: text(),
 	createdAt: integer({ mode: 'timestamp_ms' }).notNull(),
 	lastSignInAt: integer({ mode: 'timestamp_ms' })
 });

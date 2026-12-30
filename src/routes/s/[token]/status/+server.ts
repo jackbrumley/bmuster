@@ -1,4 +1,5 @@
 import { route } from '#lib/server/guards/route.ts';
+import { isAgentConnected } from '#lib/server/services/agents/live-agents.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -8,7 +9,11 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = route.guest((_event, { grant }) =>
 	Response.json(
-		{ kind: 'active', expiresIso: new Date(grant.expiresAt).toISOString() },
+		{
+			kind: 'active',
+			connected: isAgentConnected(grant.machineId),
+			expiresIso: new Date(grant.expiresAt).toISOString()
+		},
 		{ headers: { 'cache-control': 'no-store' } }
 	)
 );

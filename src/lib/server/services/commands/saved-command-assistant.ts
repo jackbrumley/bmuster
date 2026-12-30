@@ -14,6 +14,7 @@ import { askingFirst, machineIdsWith, permissionsFor, useOf } from '../access/ac
 import { activeMachineNames, machineAgentFacts } from '../machines/machine-views.ts';
 import { findGrant, viaDetail } from '../oauth/grants.ts';
 import { unattendedAllowed } from '../oauth/mcp-settings.ts';
+import { checkCommand, pauseIfTooRisky, recordRisk } from '../risk/risk.ts';
 import {
 	holdForApproval,
 	machinePlans,
@@ -286,7 +287,11 @@ export function runSavedForAssistant(
 		effect: command.effect,
 		values: values.values
 	};
-	const reasons = approvalReasons(context, command, resolved.ids);
+	const risk = checkCommand(database, principal.user.id, [script], saved, now);
+	const reasons = [
+		...approvalReasons(context, command, resolved.ids),
+		...(risk.kind === 'held' ? [`it matches the rule ${risk.rule.name}`] : [])
+	];
 	if (reasons.length > 0) {
 		const whyApproval = `It needs approval because ${reasons.join('; ')}.`;
 		const held = holdForApproval(context, {
@@ -295,7 +300,8 @@ export function runSavedForAssistant(
 			timeoutMs: command.timeoutMs,
 			reason: request.reason,
 			saved,
-			whyApproval
+			whyApproval,
+			risk
 		});
 		return held.kind === 'refused' ? held : { ...held, whyApproval };
 	}
@@ -303,7 +309,16 @@ export function runSavedForAssistant(
 	const plans = machinePlans(database, resolved.ids);
 	const via = viaDetail(principal.assistant, principal.clientId);
 	const tooOld = plans.filter((plan) => plan.plan === 'agent-too-old').map((plan) => plan.id);
+	const ip = findGrant(database, principal.grantId)?.lastIp ?? '';
 	database.transaction((transaction) => {
+		if (risk.kind !== 'clear') {
+			recordRisk(
+				transaction,
+				risk,
+				{ id: runId, userId: principal.user.id, way: 'assistant', machines: plans, ip },
+				now
+			);
+		}
 		insertRun(transaction, {
 			id: runId,
 			startedBy: principal.user.id,
@@ -311,6 +326,7 @@ export function runSavedForAssistant(
 			timeoutMs: command.timeoutMs,
 			rerunOf: null,
 			origin: { kind: 'pre-approved', grantId: principal.grantId, reason: request.reason },
+			heldRule: null,
 			saved,
 			scripts: [script],
 			machines: resolved.ids.map((machineId) =>
@@ -335,7 +351,10 @@ export function runSavedForAssistant(
 			now
 		);
 	});
-	context.runner.begin(runId, findGrant(database, principal.grantId)?.lastIp ?? '');
+	context.runner.begin(runId, ip);
+	if (risk.kind !== 'clear') {
+		pauseIfTooRisky(database, principal.user.id, ip, now);
+	}
 	return { kind: 'started', runId };
 }
 

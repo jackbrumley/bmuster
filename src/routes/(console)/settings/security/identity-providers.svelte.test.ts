@@ -3,8 +3,7 @@ import { render } from 'vitest-browser-svelte';
 import { SECRET_NEEDED_AGAIN } from '#lib/domain/auth/identity-provider.ts';
 import { confirmation } from '#lib/ui/confirm-action.svelte.ts';
 import { toasts } from '#lib/ui/toast.svelte.ts';
-import { CONSOLE } from '../phone-overflow-harness.ts';
-import SignInPage from './+page.svelte';
+import IdentityProviders from './identity-providers.svelte';
 
 vi.mock('$app/navigation', () => ({ refreshAll: () => Promise.resolve() }));
 
@@ -27,11 +26,7 @@ afterEach(() => {
 });
 
 function show(providers: (typeof PROVIDER)[], onlyWayIn: Record<string, string[]> = {}) {
-	return render(SignInPage, {
-		params: {},
-		form: undefined,
-		data: { ...CONSOLE, providers, onlyWayIn }
-	});
+	return render(IdentityProviders, { providers, onlyWayIn });
 }
 
 describe('the saved client secret stays with its provider (SPEC-SECURITY-HARDENING A1)', () => {
@@ -86,7 +81,7 @@ describe('saving and deleting a provider (SPEC-ADMIN-GUIDANCE AG9)', () => {
 		await screen.getByRole('button', { name: 'Add provider' }).click();
 		await screen.getByRole('button', { name: 'Save' }).click();
 		await expect.poll(() => toasts.list.length).toBe(1);
-		await screen.rerender({ data: { ...CONSOLE, providers: [PROVIDER], onlyWayIn: {} } });
+		await screen.rerender({ providers: [PROVIDER], onlyWayIn: {} });
 		await expect.element(screen.getByRole('heading', { name: 'Edit Authentik' })).toBeVisible();
 		await expect
 			.element(screen.getByText('Redirect URI to register with the provider'))

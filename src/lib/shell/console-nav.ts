@@ -6,7 +6,6 @@ import {
 	IconCloudDownload,
 	IconDevices,
 	IconLock,
-	IconLogin2,
 	IconPlus,
 	IconTerminal2,
 	IconUsers,
@@ -30,7 +29,6 @@ type NavRoute =
 	| '/(console)/users'
 	| '/(console)/groups'
 	| '/(console)/access'
-	| '/(console)/sign-in'
 	| '/(console)/updates'
 	| '/(console)/settings';
 
@@ -90,7 +88,6 @@ export function adminNav(role: ConsoleRole): NavItem[] {
 				item('/(console)/users', 'Users', IconUsers),
 				item('/(console)/groups', 'Groups', IconUsersGroup),
 				item('/(console)/access', 'Access rules', IconLock),
-				item('/(console)/sign-in', 'Sign-in', IconLogin2),
 				item('/(console)/updates', 'Updates', IconCloudDownload),
 				item('/(console)/settings', 'Settings', IconAdjustments)
 			];

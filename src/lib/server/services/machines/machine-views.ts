@@ -21,8 +21,8 @@ import type { AppDatabase, Queryable } from '../../database/connection.ts';
 import { recordAudit } from '../audit/audit.ts';
 import { raiseNotification } from '../notifications/events.ts';
 import { updateStates } from '../agents/agent-updates.ts';
-import { disconnectAgent, liveFigures } from '../agents/live-agents.ts';
-import { presenceOf } from '../agents/presence.ts';
+import { liveFigures } from '../agents/live-agents.ts';
+import { endConnection, presenceOf } from '../agents/presence.ts';
 import { sessionRelay } from '../sessions/relay.ts';
 import type { ReleaseLookup } from '../agents/releases.ts';
 
@@ -205,7 +205,7 @@ export function removeMachine(
 		);
 		return true;
 	});
-	disconnectAgent(id, 4001, 'revoked');
+	endConnection(database, id, 4001, 'revoked', now);
 	return removed;
 }
 
@@ -217,7 +217,7 @@ function toMachine(
 	updates: ReadonlyMap<string, MachineUpdateState>,
 	now: number
 ): Machine {
-	const known = toInventory(inventory);
+	const known = withReportedSpace(toInventory(inventory), storage);
 	return {
 		id: machine.id,
 		name: machine.name,
@@ -241,28 +241,51 @@ function toMachine(
 		enrolledIso: machine.enrolledAt.toISOString(),
 		lastSeenIso: machine.lastSeenAt.toISOString(),
 		inUse: sessionRelay().inUse(machine.id),
-		lowDisk: toLowDisk(storage, known)
+		lowDisk: toLowDisk(known)
 	};
 }
 
 /**
- * Nearly full drives (SPEC-STORAGE 12): from the latest check-in's per-drive summary, or from the
- * inventory's disks for an agent before 0.4.17 that reports none.
+ * The disks' space, from one place for every page, export and warning: a check-in's per-drive
+ * summary is newer than the inventory, which an agent sends only when it changes. An agent before
+ * 0.4.17 reports none, so its inventory counts.
  */
-function toLowDisk(storage: StorageRow | null, inventory: MachineInventory): LowDisk[] {
-	if (storage !== null) {
-		return lowDiskDrives(storedDrivesSchema.parse(JSON.parse(storage.drives)));
+function withReportedSpace(
+	inventory: MachineInventory,
+	storage: StorageRow | null
+): MachineInventory {
+	if (inventory.kind !== 'known' || storage === null) {
+		return inventory;
 	}
-	if (inventory.kind === 'known') {
-		return lowDiskDrives(
-			inventory.disks.map((disk) => ({
-				mount: disk.mount,
-				sizeBytes: disk.sizeBytes,
-				freeBytes: disk.sizeBytes - disk.usedBytes
-			}))
-		);
-	}
-	return [];
+	const drives = new Map(
+		storedDrivesSchema.parse(JSON.parse(storage.drives)).map((drive) => [drive.mount, drive])
+	);
+	return {
+		...inventory,
+		disks: inventory.disks.map((disk) => {
+			const drive = drives.get(disk.mount);
+			return drive === undefined
+				? disk
+				: {
+						...disk,
+						sizeBytes: drive.sizeBytes,
+						usedBytes: Math.max(0, drive.sizeBytes - drive.freeBytes)
+					};
+		})
+	};
+}
+
+/** Nearly full drives (SPEC-STORAGE 12). */
+function toLowDisk(inventory: MachineInventory): LowDisk[] {
+	return inventory.kind === 'known'
+		? lowDiskDrives(
+				inventory.disks.map((disk) => ({
+					mount: disk.mount,
+					sizeBytes: disk.sizeBytes,
+					freeBytes: disk.sizeBytes - disk.usedBytes
+				}))
+			)
+		: [];
 }
 
 function toLive(machineId: string, status: StatusRow | null, now: number): LiveFigures {
